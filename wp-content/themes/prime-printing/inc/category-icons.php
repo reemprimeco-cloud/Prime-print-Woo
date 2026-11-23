@@ -177,6 +177,14 @@ function prime_category_icons() {
 			. '<rect x="36" y="38" width="22" height="3" fill="url(#%1$shl)" opacity=".4"/>'
 			. '</g>',
 
+		'kids' => $defs . '<g filter="url(#%1$ssh)"><g transform="translate(32 32) scale(.88) rotate(40) translate(-32 -32)">'
+			. '<path d="M23 16h18v44a3 3 0 0 1-3 3H26a3 3 0 0 1-3-3z" fill="url(#%1$sa)"/>'
+			. '<path d="M23 16L32 1l9 15z" fill="url(#%1$sb)"/>'
+			. '<path d="M23 28h18v20H23z" fill="url(#%1$sb)"/>'
+			. '<path d="M27 34h10M27 38h10M27 42h10" stroke="url(#%1$sa)" stroke-width="2" stroke-linecap="round"/>'
+			. '<path d="M23 16h6l-3 47h-.5a2.5 2.5 0 0 1-2.5-2.5z" fill="url(#%1$shl)" opacity=".6"/>'
+			. '</g></g>',
+
 		'digital download' => $defs . '<g filter="url(#%1$ssh)">'
 			. '<path d="M32 8v26" stroke="url(#%1$sa)" stroke-width="6" stroke-linecap="round"/>'
 			. '<path d="M20 26l12 12 12-12" stroke="url(#%1$sb)" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
