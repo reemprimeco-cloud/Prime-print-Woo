@@ -35,6 +35,64 @@
 		} );
 	}
 
+	/* ---- Variation image ------------------------------------------------------
+	 * A variable product's variations can each carry their own image. This
+	 * gallery is theme markup, not WooCommerce's, so WooCommerce's own image
+	 * swap never runs; wire the variation form's jQuery events to the main
+	 * <img> ourselves. found_variation hands over the chosen variation's image
+	 * (the parent's, when the variation has none); reset_data puts the product's
+	 * own main image back. srcset/sizes are replaced too — left behind, the
+	 * browser would keep picking the old image from them.
+	 */
+
+	var variationForm = document.querySelector( 'form.variations_form' );
+	var jq = window.jQuery;
+	var galleryMain = gallery ? gallery.querySelector( '[data-prime-gallery-main]' ) : null;
+
+	if ( variationForm && jq && galleryMain ) {
+		var original = {
+			src: galleryMain.getAttribute( 'src' ),
+			srcset: galleryMain.getAttribute( 'srcset' ),
+			sizes: galleryMain.getAttribute( 'sizes' )
+		};
+
+		var setMain = function ( src, srcset, sizes ) {
+			if ( ! src ) {
+				return;
+			}
+
+			galleryMain.setAttribute( 'src', src );
+
+			if ( srcset ) {
+				galleryMain.setAttribute( 'srcset', srcset );
+			} else {
+				galleryMain.removeAttribute( 'srcset' );
+			}
+
+			if ( sizes ) {
+				galleryMain.setAttribute( 'sizes', sizes );
+			} else {
+				galleryMain.removeAttribute( 'sizes' );
+			}
+
+			Array.prototype.forEach.call( gallery.querySelectorAll( '[data-prime-gallery-thumb]' ), function ( thumb ) {
+				thumb.classList.remove( 'is-on' );
+			} );
+		};
+
+		jq( variationForm )
+			.on( 'found_variation', function ( event, variation ) {
+				var image = variation && variation.image;
+
+				if ( image && ( image.src || image.full_src ) ) {
+					setMain( image.src || image.full_src, image.srcset, image.sizes );
+				}
+			} )
+			.on( 'reset_data', function () {
+				setMain( original.src, original.srcset, original.sizes );
+			} );
+	}
+
 	/* ---- Configurator preview ------------------------------------------------ */
 
 	var calc = document.querySelector( '[data-prime-pricing]' );

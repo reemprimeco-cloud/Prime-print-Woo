@@ -169,7 +169,7 @@ function prime_enqueue_assets() {
 	}
 
 	if ( prime_has_woocommerce() && is_product() ) {
-		wp_enqueue_script( 'prime-product', PRIME_URI . '/assets/js/product.js', array(), prime_asset_version( '/assets/js/product.js' ), true );
+		wp_enqueue_script( 'prime-product', PRIME_URI . '/assets/js/product.js', array( 'jquery' ), prime_asset_version( '/assets/js/product.js' ), true );
 	}
 
 	if ( prime_has_woocommerce() && is_checkout() && ! is_wc_endpoint_url() ) {
