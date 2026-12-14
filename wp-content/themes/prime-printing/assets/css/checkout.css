@@ -535,6 +535,17 @@
     gap: 24px;
   }
 
+  /* Validation errors: WooCommerce's checkout script prepends a
+     `.woocommerce-NoticeGroup` into the form on a failed place-order. As a
+     grid child it took the first (wide) cell, pushing the form card into
+     the narrow summary column and the order card down beside it — fields
+     crushed, page lopsided (Reem, 2026-12-14, screenshot). It spans the
+     whole row instead. */
+  .checkout.woocommerce-checkout > .woocommerce-NoticeGroup,
+  .checkout.woocommerce-checkout > .woocommerce-notices-wrapper {
+    grid-column: 1 / -1;
+  }
+
   /* Direct child only: `.prime-sec` is also the class on the "Your details"
      and "Address" sections *inside* the form card (form-billing.php), and
      an unscoped rule gave those a second border and padding nested inside
