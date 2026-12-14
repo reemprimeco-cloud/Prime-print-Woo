@@ -743,3 +743,12 @@ msgstr ""
 
 msgid "Only needed if the key starts with sk_. It will be visible in the page source of the cart and checkout."
 msgstr ""
+
+msgid "This order amount is outside the range Deema allows. Please choose another payment method, such as KNET or card."
+msgstr ""
+
+msgid "Deema could not approve this order for your account. Please choose another payment method, such as KNET or card."
+msgstr ""
+
+msgid "Deema is not available right now, so your order was not placed. Please choose KNET or card and try again."
+msgstr ""

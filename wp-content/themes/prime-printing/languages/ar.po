@@ -840,3 +840,12 @@ msgstr "ديما أصدرت هذا المفتاح كمفتاح الأداة"
 
 msgid "Only needed if the key starts with sk_. It will be visible in the page source of the cart and checkout."
 msgstr "مطلوب فقط إذا كان المفتاح يبدأ بـ sk_. سيكون ظاهرًا في مصدر صفحتي السلة والدفع."
+
+msgid "This order amount is outside the range Deema allows. Please choose another payment method, such as KNET or card."
+msgstr "مبلغ هذا الطلب خارج الحدود المسموح بها في ديما. يرجى اختيار طريقة دفع أخرى مثل كي نت أو البطاقة."
+
+msgid "Deema could not approve this order for your account. Please choose another payment method, such as KNET or card."
+msgstr "لم تتمكن ديما من الموافقة على هذا الطلب لحسابك. يرجى اختيار طريقة دفع أخرى مثل كي نت أو البطاقة."
+
+msgid "Deema is not available right now, so your order was not placed. Please choose KNET or card and try again."
+msgstr "خدمة ديما غير متاحة حالياً، لذلك لم يتم تنفيذ طلبك. يرجى اختيار كي نت أو البطاقة والمحاولة مرة أخرى."

@@ -91,6 +91,9 @@ add_action( 'customize_register', 'prime_deema_customize' );
  * @return bool
  */
 function prime_deema_widget_enabled() {
+	if ( get_transient( 'prime_deema_unavailable' ) ) {
+		return false;
+	}
 	$key = trim( (string) get_theme_mod( 'prime_deema_widget_key', '' ) );
 
 	if ( '' === $key ) {
@@ -215,6 +218,12 @@ function prime_deema_log_api_call( $response, $context, $class, $args, $url ) {
 		return;
 	}
 
+	$code = (int) wp_remote_retrieve_response_code( $response );
+	if ( $code >= 200 && $code < 300 ) {
+		return;
+	}
+	$body = (string) wp_remote_retrieve_body( $response );
+
 	prime_deema_log(
 		sprintf(
 			'%s %s%s%s -> HTTP %s: %s',
@@ -222,15 +231,17 @@ function prime_deema_log_api_call( $response, $context, $class, $args, $url ) {
 			$where,
 			$auth,
 			$sent,
-			wp_remote_retrieve_response_code( $response ),
-			substr( preg_replace( '/\s+/', ' ', (string) wp_remote_retrieve_body( $response ) ), 0, 600 )
+			$code,
+			substr( preg_replace( '/\s+/', ' ', $body ), 0, 600 )
 		)
 	);
+
+	prime_deema_handle_failure( $code, $body );
 }
 add_action( 'http_api_debug', 'prime_deema_log_api_call', 10, 5 );
 
 /**
- * Write one diagnostics line where this host's PHP log captures it
+ * Write one line where this host's PHP log captures it
  * (error_log() output does not show up there; trigger_error() does).
  *
  * @param string $line Message.
@@ -239,111 +250,61 @@ function prime_deema_log( $line ) {
 	trigger_error( '[prime-deema] ' . $line, E_USER_WARNING ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_trigger_error
 }
 
+/* ---- Deema unavailable: tell the customer, then hide Deema for a while ------- */
+
 /**
- * Find who raises "We are unable to process this request online": when that
- * checkout error is added, log the plugin/theme files on the call stack.
+ * React to a failed Deema API call.
  *
- * @param string $message Notice text.
- * @return string Unchanged.
- */
-function prime_deema_trace_checkout_error( $message ) {
-	if ( false !== stripos( wp_strip_all_tags( (string) $message ), 'unable to process this request online' ) ) {
-		$files = array();
-		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 25 ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace
-			if ( ! empty( $frame['file'] ) && false === strpos( $frame['file'], 'deema-notice.php' ) && preg_match( '#/plugins/(.+)$#', $frame['file'], $m ) ) {
-				$files[] = $m[1] . ':' . $frame['line'] . ' ' . ( isset( $frame['class'] ) ? $frame['class'] . '::' : '' ) . ( isset( $frame['function'] ) ? $frame['function'] : '' );
-			}
-		}
-		$method = isset( $_POST['payment_method'] ) ? sanitize_key( wp_unslash( $_POST['payment_method'] ) ) : '-'; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-		prime_deema_log( 'checkout error raised (payment_method=' . $method . ') from: ' . implode( ' <- ', array_slice( array_unique( $files ), 0, 10 ) ) );
-		prime_deema_log( 'after_validation hooks now: ' . prime_deema_describe_hook( 'woocommerce_after_checkout_validation' ) );
-	}
-
-	return $message;
-}
-add_filter( 'woocommerce_add_error', 'prime_deema_trace_checkout_error' );
-
-/**
- * Checkout stage markers (Deema diagnostics): which stage is reached before
- * the error, so a validation-time block can be told from a payment-time one.
- */
-function prime_deema_stage_markers() {
-	$describe = static function ( $hook ) {
-		global $wp_filter;
-		$out = array();
-		if ( isset( $wp_filter[ $hook ] ) ) {
-			foreach ( $wp_filter[ $hook ]->callbacks as $prio => $cbs ) {
-				foreach ( $cbs as $cb ) {
-					$f = $cb['function'];
-					if ( is_array( $f ) ) {
-						$out[] = $prio . ':' . ( is_object( $f[0] ) ? get_class( $f[0] ) : $f[0] ) . '::' . $f[1];
-					} elseif ( is_string( $f ) ) {
-						$out[] = $prio . ':' . $f;
-					} else {
-						$out[] = $prio . ':closure';
-					}
-				}
-			}
-		}
-		return implode( ', ', $out );
-	};
-
-	add_action(
-		'woocommerce_before_checkout_process',
-		static function () use ( $describe ) {
-			prime_deema_log( 'stage: before_checkout_process | checkout_process hooks: ' . $describe( 'woocommerce_checkout_process' ) . ' | after_validation hooks: ' . $describe( 'woocommerce_after_checkout_validation' ) );
-		},
-		1
-	);
-	add_action( 'woocommerce_checkout_process', static function () { prime_deema_log( 'stage: checkout_process (start)' ); }, 1 );
-	add_action( 'woocommerce_after_checkout_validation', static function ( $data, $errors ) { prime_deema_log( 'stage: after_validation, errors=' . implode( ' | ', $errors->get_error_messages() ) ); }, 9999, 2 );
-	add_action( 'woocommerce_checkout_order_created', static function ( $order ) { prime_deema_log( 'stage: order_created #' . $order->get_id() ); }, 1 );
-	add_action( 'woocommerce_checkout_order_processed', static function ( $id, $posted, $order ) use ( $describe ) { prime_deema_log( 'stage: order_processed #' . $id . ' (next: gateway process_payment) | order_processed hooks: ' . $describe( 'woocommerce_checkout_order_processed' ) ); }, 9999, 3 );
-}
-add_action( 'woocommerce_init', 'prime_deema_stage_markers' );
-
-/**
- * Describe the callbacks on a hook, with the file each one lives in.
+ * - Shows the customer a clear message instead of WooCommerce's generic
+ *   "There was an error processing your order…".
+ * - When the failure is about the merchant account itself (not activated,
+ *   unauthorised, daily limit reached), hides Deema at checkout for 30
+ *   minutes so other customers don't run into the same wall. It comes back
+ *   on its own once Deema works again.
  *
- * @param string $hook Hook name.
- * @return string
+ * @param int    $code HTTP status.
+ * @param string $body Response body.
  */
-function prime_deema_describe_hook( $hook ) {
-	global $wp_filter;
-	$out = array();
-	if ( ! isset( $wp_filter[ $hook ] ) ) {
-		return '';
+function prime_deema_handle_failure( $code, $body ) {
+	$account_level = 401 === $code || 403 === $code
+		|| false !== stripos( $body, 'activate your account' )
+		|| false !== stripos( $body, 'maximum daily limit' );
+
+	if ( $account_level ) {
+		set_transient( 'prime_deema_unavailable', 1, 30 * MINUTE_IN_SECONDS );
 	}
-	foreach ( $wp_filter[ $hook ]->callbacks as $prio => $cbs ) {
-		foreach ( $cbs as $cb ) {
-			$f    = $cb['function'];
-			$name = 'closure';
-			$file = '';
-			try {
-				if ( is_array( $f ) ) {
-					$name = ( is_object( $f[0] ) ? get_class( $f[0] ) : $f[0] ) . '::' . $f[1];
-					$r    = new ReflectionMethod( $f[0], $f[1] );
-				} else {
-					if ( is_string( $f ) ) {
-						$name = $f;
-					}
-					$r = new ReflectionFunction( $f );
-				}
-				$file = preg_replace( '#^.*/(plugins|themes|mu-plugins)/#', '$1/', (string) $r->getFileName() ) . ':' . $r->getStartLine();
-			} catch ( Exception $e ) {
-				$file = '?';
-			}
-			$out[] = $prio . ':' . $name . '@' . $file;
+
+	static $notified = false;
+	if ( ! $notified && function_exists( 'wc_add_notice' ) && wp_doing_ajax() ) {
+		$notified = true;
+		if ( false !== stripos( $body, 'credit limit' ) ) {
+			$msg = __( 'This order amount is outside the range Deema allows. Please choose another payment method, such as KNET or card.', 'prime-printing' );
+		} elseif ( false !== stripos( $body, 'not able to procced' ) || false !== stripos( $body, 'not able to proceed' ) ) {
+			$msg = __( 'Deema could not approve this order for your account. Please choose another payment method, such as KNET or card.', 'prime-printing' );
+		} else {
+			$msg = __( 'Deema is not available right now, so your order was not placed. Please choose KNET or card and try again.', 'prime-printing' );
 		}
+		wc_add_notice( $msg, 'error' );
 	}
-	return implode( ', ', $out );
 }
 
-add_action(
-	'woocommerce_after_checkout_validation',
-	static function ( $data, $errors ) {
-		prime_deema_log( 'stage: after_validation@MAX codes=' . implode( ',', $errors->get_error_codes() ) . ' msgs=' . implode( ' | ', $errors->get_error_messages() ) );
-	},
-	PHP_INT_MAX,
-	2
-);
+/**
+ * Hide Deema while it is known to be unavailable.
+ *
+ * @param array $gateways Available gateways.
+ * @return array
+ */
+function prime_deema_hide_when_unavailable( $gateways ) {
+	if ( is_admin() && ! wp_doing_ajax() ) {
+		return $gateways;
+	}
+	if ( get_transient( 'prime_deema_unavailable' ) ) {
+		foreach ( array_keys( $gateways ) as $id ) {
+			if ( false !== stripos( $id, 'deema' ) ) {
+				unset( $gateways[ $id ] );
+			}
+		}
+	}
+	return $gateways;
+}
+add_filter( 'woocommerce_available_payment_gateways', 'prime_deema_hide_when_unavailable', 50 );
