@@ -149,3 +149,82 @@ function prime_deema_widget_cart() {
 	}
 }
 add_action( 'woocommerce_after_cart_totals', 'prime_deema_widget_cart' );
+
+/* ---- Diagnostics: Deema's real API reply ------------------------------------ */
+
+/**
+ * Write every call the Deema plugin makes to deema.me into the PHP error log,
+ * with Deema's actual reply. The plugin swaps that reply for a generic
+ * message at checkout, so without this the real reason ("activate your
+ * account", "credit limit", 401, …) is invisible.
+ *
+ * Never logged: the API key. Only the auth scheme, the key's length and its
+ * environment prefix (sk_live / sk_test), which is enough to spot a pasted
+ * space or a sandbox/live mismatch. The request body is reduced to its field
+ * names plus amount and currency, so no customer details reach the log.
+ *
+ * @param array|WP_Error $response HTTP response.
+ * @param string         $context  Always 'response'.
+ * @param string         $class    Transport class.
+ * @param array          $args     Request arguments.
+ * @param string         $url      Request URL.
+ */
+function prime_deema_log_api_call( $response, $context, $class, $args, $url ) {
+	if ( false === stripos( (string) wp_parse_url( $url, PHP_URL_HOST ), 'deema.me' ) ) {
+		return;
+	}
+
+	$method = isset( $args['method'] ) ? $args['method'] : 'GET';
+	$where  = wp_parse_url( $url, PHP_URL_HOST ) . wp_parse_url( $url, PHP_URL_PATH );
+
+	// Auth header, described without its value.
+	$auth = '';
+	if ( ! empty( $args['headers'] ) && is_array( $args['headers'] ) ) {
+		foreach ( $args['headers'] as $name => $value ) {
+			if ( 'authorization' === strtolower( $name ) ) {
+				$value  = (string) $value;
+				$parts  = explode( ' ', trim( $value ), 2 );
+				$token  = count( $parts ) > 1 ? $parts[1] : $parts[0];
+				$auth   = sprintf(
+					' auth[scheme=%s len=%d prefix=%s ws=%s]',
+					count( $parts ) > 1 ? $parts[0] : 'none',
+					strlen( $token ),
+					preg_match( '/^(sk|pk)_(live|test)/i', $token, $m ) ? strtolower( $m[0] ) : 'other',
+					preg_match( '/\s/', $token ) || $value !== trim( $value ) ? 'yes' : 'no'
+				);
+			}
+		}
+	}
+
+	// Request body: field names only, plus amount and currency.
+	$sent = '';
+	if ( ! empty( $args['body'] ) ) {
+		$body = is_string( $args['body'] ) ? json_decode( $args['body'], true ) : $args['body'];
+		if ( is_array( $body ) ) {
+			$sent = sprintf(
+				' sent[fields=%s amount=%s currency=%s]',
+				implode( ',', array_keys( $body ) ),
+				isset( $body['amount'] ) ? wp_json_encode( $body['amount'] ) : '-',
+				isset( $body['currency_code'] ) ? $body['currency_code'] : ( isset( $body['currency'] ) ? $body['currency'] : '-' )
+			);
+		}
+	}
+
+	if ( is_wp_error( $response ) ) {
+		error_log( sprintf( '[prime-deema] %s %s%s%s -> WP_Error: %s', $method, $where, $auth, $sent, $response->get_error_message() ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		return;
+	}
+
+	error_log( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		sprintf(
+			'[prime-deema] %s %s%s%s -> HTTP %s: %s',
+			$method,
+			$where,
+			$auth,
+			$sent,
+			wp_remote_retrieve_response_code( $response ),
+			substr( preg_replace( '/\s+/', ' ', (string) wp_remote_retrieve_body( $response ) ), 0, 600 )
+		)
+	);
+}
+add_action( 'http_api_debug', 'prime_deema_log_api_call', 10, 5 );
