@@ -256,6 +256,7 @@ function prime_deema_trace_checkout_error( $message ) {
 		}
 		$method = isset( $_POST['payment_method'] ) ? sanitize_key( wp_unslash( $_POST['payment_method'] ) ) : '-'; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		prime_deema_log( 'checkout error raised (payment_method=' . $method . ') from: ' . implode( ' <- ', array_slice( array_unique( $files ), 0, 10 ) ) );
+		prime_deema_log( 'after_validation hooks now: ' . prime_deema_describe_hook( 'woocommerce_after_checkout_validation' ) );
 	}
 
 	return $message;
@@ -300,3 +301,49 @@ function prime_deema_stage_markers() {
 	add_action( 'woocommerce_checkout_order_processed', static function ( $id, $posted, $order ) use ( $describe ) { prime_deema_log( 'stage: order_processed #' . $id . ' (next: gateway process_payment) | order_processed hooks: ' . $describe( 'woocommerce_checkout_order_processed' ) ); }, 9999, 3 );
 }
 add_action( 'woocommerce_init', 'prime_deema_stage_markers' );
+
+/**
+ * Describe the callbacks on a hook, with the file each one lives in.
+ *
+ * @param string $hook Hook name.
+ * @return string
+ */
+function prime_deema_describe_hook( $hook ) {
+	global $wp_filter;
+	$out = array();
+	if ( ! isset( $wp_filter[ $hook ] ) ) {
+		return '';
+	}
+	foreach ( $wp_filter[ $hook ]->callbacks as $prio => $cbs ) {
+		foreach ( $cbs as $cb ) {
+			$f    = $cb['function'];
+			$name = 'closure';
+			$file = '';
+			try {
+				if ( is_array( $f ) ) {
+					$name = ( is_object( $f[0] ) ? get_class( $f[0] ) : $f[0] ) . '::' . $f[1];
+					$r    = new ReflectionMethod( $f[0], $f[1] );
+				} else {
+					if ( is_string( $f ) ) {
+						$name = $f;
+					}
+					$r = new ReflectionFunction( $f );
+				}
+				$file = preg_replace( '#^.*/(plugins|themes|mu-plugins)/#', '$1/', (string) $r->getFileName() ) . ':' . $r->getStartLine();
+			} catch ( Exception $e ) {
+				$file = '?';
+			}
+			$out[] = $prio . ':' . $name . '@' . $file;
+		}
+	}
+	return implode( ', ', $out );
+}
+
+add_action(
+	'woocommerce_after_checkout_validation',
+	static function ( $data, $errors ) {
+		prime_deema_log( 'stage: after_validation@MAX codes=' . implode( ',', $errors->get_error_codes() ) . ' msgs=' . implode( ' | ', $errors->get_error_messages() ) );
+	},
+	PHP_INT_MAX,
+	2
+);
