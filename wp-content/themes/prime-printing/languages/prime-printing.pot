@@ -722,3 +722,18 @@ msgstr ""
 
 msgid "Cancel this order? This cannot be undone."
 msgstr ""
+
+msgid "Deema widget"
+msgstr ""
+
+msgid "Widget Key (public)"
+msgstr ""
+
+msgid "Sandbox (testing)"
+msgstr ""
+
+msgid "Live"
+msgstr ""
+
+msgid "Environment"
+msgstr ""

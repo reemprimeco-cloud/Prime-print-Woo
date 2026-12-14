@@ -819,3 +819,18 @@ msgstr "إلغاء الطلب"
 
 msgid "Cancel this order? This cannot be undone."
 msgstr "إلغاء هذا الطلب؟ لا يمكن التراجع عن ذلك."
+
+msgid "Deema widget"
+msgstr "أداة ديما"
+
+msgid "Widget Key (public)"
+msgstr "مفتاح الأداة (عام)"
+
+msgid "Sandbox (testing)"
+msgstr "تجريبي (Sandbox)"
+
+msgid "Live"
+msgstr "مباشر"
+
+msgid "Environment"
+msgstr "البيئة"

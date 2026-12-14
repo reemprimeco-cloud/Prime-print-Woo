@@ -638,3 +638,5 @@
 
   .woocommerce-cart .prime-prose table.cart tr.woocommerce-cart-form__cart-item td.product-price { margin-block-start: var(--sp-4); }
 }
+
+.prime-deema-widget { margin-block: 14px 4px; }

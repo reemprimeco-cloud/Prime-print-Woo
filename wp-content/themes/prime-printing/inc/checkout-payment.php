@@ -124,6 +124,13 @@ function prime_render_payment_tiles() {
 					<?php $gateway->payment_fields(); ?>
 				</div>
 			<?php endif; ?>
+			<?php
+			// Deema's instalments card, with the live order total (the payment
+			// section is re-rendered whenever totals change, so it stays current).
+			if ( false !== stripos( $gateway->id, 'deema' ) && function_exists( 'prime_deema_widget_markup' ) && WC()->cart ) {
+				echo prime_deema_widget_markup( (float) WC()->cart->get_total( 'edit' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in prime_deema_widget_markup().
+			}
+			?>
 		</div>
 	<?php endforeach; ?>
 	<?php

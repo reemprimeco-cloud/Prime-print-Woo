@@ -632,3 +632,5 @@
    (twice) above the checkout form. The theme's header/tab bar already has
    the account link; this one is noise. */
 body.woocommerce-checkout .checkout-my-account-link { display: none; }
+
+.prime-deema-widget { margin-block: 12px 4px; }
