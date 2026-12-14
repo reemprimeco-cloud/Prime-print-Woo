@@ -273,6 +273,22 @@
 
 .prime-tile.is-on .prime-tile__label { color: var(--navy); font-weight: var(--fw-medium); }
 
+/* Payment methods: one full-width row each, stacked, instead of the 3-up cards. */
+#prime-payment-tiles.prime-tiles { grid-template-columns: 1fr; }
+
+#prime-payment-tiles .prime-tile {
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: start;
+  gap: 14px;
+  padding: 14px 16px;
+  min-block-size: 58px;
+}
+
+#prime-payment-tiles .prime-tile__icon { inline-size: 40px; text-align: center; flex: none; }
+#prime-payment-tiles .prime-tile__logo { max-inline-size: 76px; max-block-size: 30px; flex: none; }
+#prime-payment-tiles .prime-tile__label { flex: 1; font-size: var(--fs-body, 15px); }
+
 /* ---- Delivery pin (map) --------------------------------------------------- */
 .prime-geo {
   border: 1px solid var(--line);
