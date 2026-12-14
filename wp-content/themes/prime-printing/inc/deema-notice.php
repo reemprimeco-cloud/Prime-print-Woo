@@ -250,12 +250,12 @@ function prime_deema_trace_checkout_error( $message ) {
 	if ( false !== stripos( wp_strip_all_tags( (string) $message ), 'unable to process this request online' ) ) {
 		$files = array();
 		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 25 ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace
-			if ( ! empty( $frame['file'] ) && preg_match( '#wp-content/(plugins|themes|mu-plugins)/(.+)$#', $frame['file'], $m ) ) {
-				$files[] = $m[2] . ':' . $frame['line'] . ( isset( $frame['function'] ) ? ' ' . $frame['function'] : '' );
+			if ( ! empty( $frame['file'] ) && false === strpos( $frame['file'], 'deema-notice.php' ) && preg_match( '#/plugins/(.+)$#', $frame['file'], $m ) ) {
+				$files[] = $m[1] . ':' . $frame['line'] . ' ' . ( isset( $frame['class'] ) ? $frame['class'] . '::' : '' ) . ( isset( $frame['function'] ) ? $frame['function'] : '' );
 			}
 		}
 		$method = isset( $_POST['payment_method'] ) ? sanitize_key( wp_unslash( $_POST['payment_method'] ) ) : '-'; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-		prime_deema_log( 'checkout error raised (payment_method=' . $method . ') from: ' . implode( ' <- ', array_slice( array_unique( $files ), 0, 8 ) ) );
+		prime_deema_log( 'checkout error raised (payment_method=' . $method . ') from: ' . implode( ' <- ', array_slice( array_unique( $files ), 0, 10 ) ) );
 	}
 
 	return $message;
