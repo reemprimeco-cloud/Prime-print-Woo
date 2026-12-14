@@ -261,3 +261,42 @@ function prime_deema_trace_checkout_error( $message ) {
 	return $message;
 }
 add_filter( 'woocommerce_add_error', 'prime_deema_trace_checkout_error' );
+
+/**
+ * Checkout stage markers (Deema diagnostics): which stage is reached before
+ * the error, so a validation-time block can be told from a payment-time one.
+ */
+function prime_deema_stage_markers() {
+	$describe = static function ( $hook ) {
+		global $wp_filter;
+		$out = array();
+		if ( isset( $wp_filter[ $hook ] ) ) {
+			foreach ( $wp_filter[ $hook ]->callbacks as $prio => $cbs ) {
+				foreach ( $cbs as $cb ) {
+					$f = $cb['function'];
+					if ( is_array( $f ) ) {
+						$out[] = $prio . ':' . ( is_object( $f[0] ) ? get_class( $f[0] ) : $f[0] ) . '::' . $f[1];
+					} elseif ( is_string( $f ) ) {
+						$out[] = $prio . ':' . $f;
+					} else {
+						$out[] = $prio . ':closure';
+					}
+				}
+			}
+		}
+		return implode( ', ', $out );
+	};
+
+	add_action(
+		'woocommerce_before_checkout_process',
+		static function () use ( $describe ) {
+			prime_deema_log( 'stage: before_checkout_process | checkout_process hooks: ' . $describe( 'woocommerce_checkout_process' ) . ' | after_validation hooks: ' . $describe( 'woocommerce_after_checkout_validation' ) );
+		},
+		1
+	);
+	add_action( 'woocommerce_checkout_process', static function () { prime_deema_log( 'stage: checkout_process (start)' ); }, 1 );
+	add_action( 'woocommerce_after_checkout_validation', static function ( $data, $errors ) { prime_deema_log( 'stage: after_validation, errors=' . implode( ' | ', $errors->get_error_messages() ) ); }, 9999, 2 );
+	add_action( 'woocommerce_checkout_order_created', static function ( $order ) { prime_deema_log( 'stage: order_created #' . $order->get_id() ); }, 1 );
+	add_action( 'woocommerce_checkout_order_processed', static function ( $id, $posted, $order ) use ( $describe ) { prime_deema_log( 'stage: order_processed #' . $id . ' (next: gateway process_payment) | order_processed hooks: ' . $describe( 'woocommerce_checkout_order_processed' ) ); }, 9999, 3 );
+}
+add_action( 'woocommerce_init', 'prime_deema_stage_markers' );
