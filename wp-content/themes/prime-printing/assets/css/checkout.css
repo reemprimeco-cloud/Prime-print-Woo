@@ -267,6 +267,8 @@
 
 .prime-tile__icon { font-size: 19px; line-height: 1; color: var(--navy); }
 
+.prime-tile__logo { display: block; max-inline-size: 78%; max-block-size: 34px; inline-size: auto; block-size: auto; object-fit: contain; }
+
 .prime-tile__label { font-size: var(--fs-nav); color: var(--ink-soft); line-height: 1.35; }
 
 .prime-tile.is-on .prime-tile__label { color: var(--navy); font-weight: var(--fw-medium); }

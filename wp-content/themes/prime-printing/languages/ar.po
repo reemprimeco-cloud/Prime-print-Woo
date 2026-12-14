@@ -807,3 +807,6 @@ msgstr "تذكّر بياناتي وعنواني للمرة القادمة."
 
 msgid "Deema is not available right now, so your order was not placed. Please choose another payment method, such as KNET, card or cash on delivery, and try again."
 msgstr "ديما غير متاحة حاليًا، لذلك لم يتم تسجيل طلبك. الرجاء اختيار وسيلة دفع أخرى مثل كي نت أو البطاقة أو الدفع عند الاستلام والمحاولة مجددًا."
+
+msgid "KNET & cards"
+msgstr "كي نت والبطاقات"

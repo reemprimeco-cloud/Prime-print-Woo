@@ -37,6 +37,39 @@ function prime_payment_tile_map() {
 }
 
 /**
+ * A payment method's logo, if the theme has one.
+ *
+ * Looks for assets/img/payment/<name>.svg|png|webp, where <name> is "deema"
+ * for any gateway whose id contains "deema", "upayments" for any containing
+ * "upayment", otherwise the gateway id itself (e.g. cod.svg). No file, no
+ * logo: the tile falls back to its text icon.
+ *
+ * @param string $gateway_id Gateway id.
+ * @return string Logo URL, or '' if there is none.
+ */
+function prime_payment_logo_url( $gateway_id ) {
+	$names = array( $gateway_id );
+
+	if ( false !== stripos( $gateway_id, 'deema' ) ) {
+		array_unshift( $names, 'deema' );
+	} elseif ( false !== stripos( $gateway_id, 'upayment' ) ) {
+		array_unshift( $names, 'upayments' );
+	}
+
+	foreach ( $names as $name ) {
+		foreach ( array( 'svg', 'png', 'webp' ) as $ext ) {
+			$rel = '/assets/img/payment/' . sanitize_file_name( $name ) . '.' . $ext;
+
+			if ( file_exists( PRIME_DIR . $rel ) ) {
+				return PRIME_URI . $rel . '?v=' . filemtime( PRIME_DIR . $rel );
+			}
+		}
+	}
+
+	return '';
+}
+
+/**
  * Render available gateways as tiles instead of WooCommerce's default radio
  * list. Overrides woocommerce/checkout/payment.php's method-list markup only;
  * the surrounding "Place order" button and payment box are untouched, so
@@ -57,7 +90,15 @@ function prime_render_payment_tiles() {
 	?>
 	<div class="prime-tiles" id="prime-payment-tiles" role="radiogroup" aria-label="<?php esc_attr_e( 'Payment method', 'prime-printing' ); ?>">
 		<?php foreach ( $gateways as $gateway ) : ?>
-			<?php $meta = isset( $map[ $gateway->id ] ) ? $map[ $gateway->id ] : array( 'label' => $gateway->get_title(), 'icon' => '○' ); ?>
+			<?php
+			$meta = isset( $map[ $gateway->id ] ) ? $map[ $gateway->id ] : array( 'label' => trim( wp_strip_all_tags( $gateway->get_title() ) ), 'icon' => '○' );
+			$logo = prime_payment_logo_url( $gateway->id );
+
+			// A gateway with no title (UPayments ships one with none) rendered as an empty box.
+			if ( '' === $meta['label'] ) {
+				$meta['label'] = false !== stripos( $gateway->id, 'upayment' ) ? __( 'KNET & cards', 'prime-printing' ) : $gateway->id;
+			}
+			?>
 			<label class="prime-tile <?php echo $gateway->id === $chosen ? 'is-on' : ''; ?>" data-prime-payment-tile>
 				<input
 					type="radio"
@@ -66,7 +107,11 @@ function prime_render_payment_tiles() {
 					class="screen-reader-text"
 					<?php checked( $gateway->id, $chosen ); ?>
 				>
-				<span class="prime-tile__icon" aria-hidden="true"><?php echo esc_html( $meta['icon'] ); ?></span>
+				<?php if ( $logo ) : ?>
+					<img class="prime-tile__logo" src="<?php echo esc_url( $logo ); ?>" alt="" loading="lazy" decoding="async">
+				<?php else : ?>
+					<span class="prime-tile__icon" aria-hidden="true"><?php echo esc_html( $meta['icon'] ); ?></span>
+				<?php endif; ?>
 				<span class="prime-tile__label"><?php echo esc_html( $meta['label'] ); ?></span>
 			</label>
 		<?php endforeach; ?>
