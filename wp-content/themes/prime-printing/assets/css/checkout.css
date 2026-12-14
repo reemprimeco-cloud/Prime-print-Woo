@@ -286,7 +286,7 @@
 }
 
 #prime-payment-tiles .prime-tile__icon { inline-size: 40px; text-align: center; flex: none; }
-#prime-payment-tiles .prime-tile__logo { max-inline-size: 76px; max-block-size: 30px; flex: none; }
+#prime-payment-tiles .prime-tile__logo { max-inline-size: 104px; max-block-size: 30px; flex: none; }
 #prime-payment-tiles .prime-tile__label { flex: 1; font-size: var(--fs-body, 15px); }
 
 /* ---- Delivery pin (map) --------------------------------------------------- */
