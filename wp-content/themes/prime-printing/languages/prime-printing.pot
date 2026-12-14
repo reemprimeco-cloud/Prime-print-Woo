@@ -713,3 +713,12 @@ msgstr ""
 
 msgid "KNET & cards"
 msgstr ""
+
+msgid "Log in"
+msgstr ""
+
+msgid "Cancel order"
+msgstr ""
+
+msgid "Cancel this order? This cannot be undone."
+msgstr ""

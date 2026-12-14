@@ -148,6 +148,23 @@ function prime_cart_link() {
 }
 
 /**
+ * "Log in" (guests) or "My account" (customers) button, for the site header
+ * and the checkout header. Logging in from the checkout page returns the
+ * customer to it, because WooCommerce sends them back to the referring page.
+ */
+function prime_account_link() {
+	if ( ! prime_has_woocommerce() ) {
+		return;
+	}
+
+	printf(
+		'<a class="prime-langbtn prime-account-link" href="%1$s">%2$s</a>',
+		esc_url( wc_get_page_permalink( 'myaccount' ) ),
+		esc_html( is_user_logged_in() ? __( 'My account', 'prime-printing' ) : __( 'Log in', 'prime-printing' ) )
+	);
+}
+
+/**
  * Keep the header cart count in step with WooCommerce's AJAX fragments.
  *
  * @param array $fragments Fragments keyed by selector.

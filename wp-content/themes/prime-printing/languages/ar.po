@@ -810,3 +810,12 @@ msgstr "ديما غير متاحة حاليًا، لذلك لم يتم تسجي�
 
 msgid "KNET & cards"
 msgstr "كي نت والبطاقات"
+
+msgid "Log in"
+msgstr "تسجيل الدخول"
+
+msgid "Cancel order"
+msgstr "إلغاء الطلب"
+
+msgid "Cancel this order? This cannot be undone."
+msgstr "إلغاء هذا الطلب؟ لا يمكن التراجع عن ذلك."

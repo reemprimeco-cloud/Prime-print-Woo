@@ -35,7 +35,14 @@ if ( ! WC()->cart || WC()->cart->is_empty() ) {
 	<div class="prime-checkout-head__in">
 		<a class="prime-back" href="<?php echo esc_url( wc_get_cart_url() ); ?>" aria-label="<?php esc_attr_e( 'Back to cart', 'prime-printing' ); ?>">←</a>
 		<h1><?php esc_html_e( 'Checkout', 'prime-printing' ); ?></h1>
-		<?php prime_language_switcher( 'button' ); ?>
+		<div class="prime-checkout-head__tools">
+			<?php
+			if ( ! is_user_logged_in() ) {
+				prime_account_link();
+			}
+			prime_language_switcher( 'button' );
+			?>
+		</div>
 	</div>
 </div>
 

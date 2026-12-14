@@ -54,6 +54,7 @@ $prime_announcement = get_theme_mod(
 
 		<div class="prime-navtools">
 			<?php
+			prime_account_link();
 			prime_language_switcher( 'button' );
 			prime_cart_link();
 			?>

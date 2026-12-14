@@ -462,3 +462,7 @@ body.woocommerce-account .woocommerce-MyAccount-content {
     max-inline-size: 1160px;
   }
 }
+
+/* Cancel an unpaid order: same outlined button, danger colour. */
+.prime-order__acts .button.prime-order__cancel { color: var(--danger); border-color: var(--danger); }
+.prime-order__acts .button.prime-order__cancel:hover { background: var(--danger); color: var(--paper); border-color: var(--danger); }

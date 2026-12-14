@@ -699,3 +699,9 @@ body.woocommerce-page span.onsale {
   .prime-cart-link:focus-visible { background: rgba(124, 165, 196, .22); }
 }
 .prime-cart-link:active { background: var(--sky); color: var(--navy-deep); transform: scale(.97); }
+
+/* The burger menu carries the Log in / My account link on small screens, so the
+   header button would only crowd the logo, language and cart. */
+@media (max-width: 1000px) {
+  .prime-nav .prime-account-link { display: none; }
+}

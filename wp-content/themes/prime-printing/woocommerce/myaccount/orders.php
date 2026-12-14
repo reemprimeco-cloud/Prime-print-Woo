@@ -89,6 +89,19 @@ do_action( 'woocommerce_before_account_orders', $has_orders );
 							<?php esc_html_e( 'Reorder', 'prime-printing' ); ?>
 						</a>
 
+						<?php
+						// Unpaid orders (pending, or failed after a declined payment) can be
+						// cancelled by the customer — WooCommerce's own signed cancel link, so
+						// stock is restored and the order is marked Cancelled, not deleted.
+						$cancellable = apply_filters( 'woocommerce_valid_order_statuses_for_cancel', array( 'pending', 'failed' ), $order );
+						if ( $order->has_status( $cancellable ) && current_user_can( 'cancel_order', $order->get_id() ) ) :
+							$cancel_url = $order->get_cancel_order_url( wc_get_endpoint_url( 'orders', '', wc_get_page_permalink( 'myaccount' ) ) );
+							?>
+							<a class="button prime-order__cancel" href="<?php echo esc_url( $cancel_url ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Cancel this order? This cannot be undone.', 'prime-printing' ) ); ?>');">
+								<?php esc_html_e( 'Cancel order', 'prime-printing' ); ?>
+							</a>
+						<?php endif; ?>
+
 						<?php $whatsapp_url = prime_order_whatsapp_link( $order ); ?>
 						<?php if ( $whatsapp_url ) : ?>
 							<a class="button" href="<?php echo esc_url( $whatsapp_url ); ?>" target="_blank" rel="noopener">

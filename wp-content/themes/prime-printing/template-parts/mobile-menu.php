@@ -34,6 +34,13 @@ if ( prime_has_woocommerce() ) {
 	}
 }
 
+if ( prime_has_woocommerce() ) {
+	$prime_menu_items[] = array(
+		'title' => is_user_logged_in() ? __( 'My account', 'prime-printing' ) : __( 'Log in', 'prime-printing' ),
+		'url'   => wc_get_page_permalink( 'myaccount' ),
+	);
+}
+
 if ( function_exists( 'prime_app_lab_url' ) && prime_app_lab_url() ) {
 	$prime_menu_items[] = array(
 		'title' => is_rtl() ? 'مختبر الصور' : 'Image Lab',
