@@ -352,6 +352,25 @@
 		} );
 	}
 
+	/* ---- Deema failure message ------------------------------------------------- */
+
+	/*
+	 * If the Deema gateway fails it returns no message, and WooCommerce shows
+	 * its generic "error processing your order" text. While Deema is the chosen
+	 * method, swap that fallback for a message the customer can act on
+	 * (inc/deema-notice.php). The original text is restored for other methods.
+	 */
+	if ( window.jQuery && window.wc_checkout_params && window.wc_checkout_params.prime_deema_error ) {
+		var genericError = window.wc_checkout_params.i18n_checkout_error;
+
+		window.jQuery( document.body ).on( 'checkout_place_order', function () {
+			var picked = form.querySelector( 'input[name="payment_method"]:checked' );
+			var isDeema = !! picked && /deema/i.test( picked.value );
+
+			window.wc_checkout_params.i18n_checkout_error = isDeema ? window.wc_checkout_params.prime_deema_error : genericError;
+		} );
+	}
+
 	/* ---- Payment tiles --------------------------------------------------------- */
 
 	var paymentTiles = document.querySelectorAll( '[data-prime-payment-tile]' );

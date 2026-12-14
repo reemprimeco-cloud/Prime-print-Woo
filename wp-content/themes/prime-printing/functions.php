@@ -74,6 +74,7 @@ $prime_modules = array(
 	'checkout-pickup',
 	'checkout-fields',
 	'remember-address',
+	'deema-notice',
 	'checkout-location',
 	'checkout-payment',
 	'checkout-admin',
