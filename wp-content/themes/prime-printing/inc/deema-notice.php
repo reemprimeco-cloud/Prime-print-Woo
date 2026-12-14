@@ -211,13 +211,13 @@ function prime_deema_log_api_call( $response, $context, $class, $args, $url ) {
 	}
 
 	if ( is_wp_error( $response ) ) {
-		error_log( sprintf( '[prime-deema] %s %s%s%s -> WP_Error: %s', $method, $where, $auth, $sent, $response->get_error_message() ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		prime_deema_log( sprintf( '%s %s%s%s -> WP_Error: %s', $method, $where, $auth, $sent, $response->get_error_message() ) );
 		return;
 	}
 
-	error_log( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+	prime_deema_log(
 		sprintf(
-			'[prime-deema] %s %s%s%s -> HTTP %s: %s',
+			'%s %s%s%s -> HTTP %s: %s',
 			$method,
 			$where,
 			$auth,
@@ -228,3 +228,36 @@ function prime_deema_log_api_call( $response, $context, $class, $args, $url ) {
 	);
 }
 add_action( 'http_api_debug', 'prime_deema_log_api_call', 10, 5 );
+
+/**
+ * Write one diagnostics line where this host's PHP log captures it
+ * (error_log() output does not show up there; trigger_error() does).
+ *
+ * @param string $line Message.
+ */
+function prime_deema_log( $line ) {
+	trigger_error( '[prime-deema] ' . $line, E_USER_WARNING ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_trigger_error
+}
+
+/**
+ * Find who raises "We are unable to process this request online": when that
+ * checkout error is added, log the plugin/theme files on the call stack.
+ *
+ * @param string $message Notice text.
+ * @return string Unchanged.
+ */
+function prime_deema_trace_checkout_error( $message ) {
+	if ( false !== stripos( wp_strip_all_tags( (string) $message ), 'unable to process this request online' ) ) {
+		$files = array();
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 25 ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace
+			if ( ! empty( $frame['file'] ) && preg_match( '#wp-content/(plugins|themes|mu-plugins)/(.+)$#', $frame['file'], $m ) ) {
+				$files[] = $m[2] . ':' . $frame['line'] . ( isset( $frame['function'] ) ? ' ' . $frame['function'] : '' );
+			}
+		}
+		$method = isset( $_POST['payment_method'] ) ? sanitize_key( wp_unslash( $_POST['payment_method'] ) ) : '-'; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		prime_deema_log( 'checkout error raised (payment_method=' . $method . ') from: ' . implode( ' <- ', array_slice( array_unique( $files ), 0, 8 ) ) );
+	}
+
+	return $message;
+}
+add_filter( 'woocommerce_add_error', 'prime_deema_trace_checkout_error' );
