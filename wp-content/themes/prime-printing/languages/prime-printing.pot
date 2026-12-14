@@ -737,3 +737,9 @@ msgstr ""
 
 msgid "Environment"
 msgstr ""
+
+msgid "Deema issued this key as the Widget Key"
+msgstr ""
+
+msgid "Only needed if the key starts with sk_. It will be visible in the page source of the cart and checkout."
+msgstr ""

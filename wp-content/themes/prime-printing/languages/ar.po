@@ -834,3 +834,9 @@ msgstr "مباشر"
 
 msgid "Environment"
 msgstr "البيئة"
+
+msgid "Deema issued this key as the Widget Key"
+msgstr "ديما أصدرت هذا المفتاح كمفتاح الأداة"
+
+msgid "Only needed if the key starts with sk_. It will be visible in the page source of the cart and checkout."
+msgstr "مطلوب فقط إذا كان المفتاح يبدأ بـ sk_. سيكون ظاهرًا في مصدر صفحتي السلة والدفع."

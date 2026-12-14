@@ -48,13 +48,24 @@ function prime_deema_customize( $wp_customize ) {
 		)
 	);
 
-	$wp_customize->add_setting( 'prime_deema_widget_key', array( 'default' => '', 'sanitize_callback' => static function ( $v ) { $v = sanitize_text_field( $v ); return 0 === stripos( $v, 'sk_' ) ? '' : $v; } ) );
+	$wp_customize->add_setting( 'prime_deema_widget_key', array( 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ) );
 	$wp_customize->add_control(
 		'prime_deema_widget_key',
 		array(
 			'label'   => __( 'Widget Key (public)', 'prime-printing' ),
 			'section' => 'prime_deema',
 			'type'    => 'text',
+		)
+	);
+
+	$wp_customize->add_setting( 'prime_deema_widget_key_confirmed', array( 'default' => false, 'sanitize_callback' => 'rest_sanitize_boolean' ) );
+	$wp_customize->add_control(
+		'prime_deema_widget_key_confirmed',
+		array(
+			'label'       => __( 'Deema issued this key as the Widget Key', 'prime-printing' ),
+			'description' => __( 'Only needed if the key starts with sk_. It will be visible in the page source of the cart and checkout.', 'prime-printing' ),
+			'section'     => 'prime_deema',
+			'type'        => 'checkbox',
 		)
 	);
 
@@ -82,9 +93,14 @@ add_action( 'customize_register', 'prime_deema_customize' );
 function prime_deema_widget_enabled() {
 	$key = trim( (string) get_theme_mod( 'prime_deema_widget_key', '' ) );
 
-	// A secret key (sk_…) must never be printed into a public page. Refuse it
-	// outright: the widget only ever takes the public Widget Key.
-	if ( '' === $key || 0 === stripos( $key, 'sk_' ) ) {
+	if ( '' === $key ) {
+		return false;
+	}
+
+	// A key that looks secret (sk_…) is printed into a public page, so it is
+	// refused unless the owner has ticked the box confirming Deema issued it as
+	// the Widget Key.
+	if ( 0 === stripos( $key, 'sk_' ) && ! get_theme_mod( 'prime_deema_widget_key_confirmed', false ) ) {
 		return false;
 	}
 
