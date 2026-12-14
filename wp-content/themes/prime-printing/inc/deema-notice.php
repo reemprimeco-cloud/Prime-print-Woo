@@ -48,7 +48,7 @@ function prime_deema_customize( $wp_customize ) {
 		)
 	);
 
-	$wp_customize->add_setting( 'prime_deema_widget_key', array( 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ) );
+	$wp_customize->add_setting( 'prime_deema_widget_key', array( 'default' => '', 'sanitize_callback' => static function ( $v ) { $v = sanitize_text_field( $v ); return 0 === stripos( $v, 'sk_' ) ? '' : $v; } ) );
 	$wp_customize->add_control(
 		'prime_deema_widget_key',
 		array(
@@ -80,7 +80,15 @@ add_action( 'customize_register', 'prime_deema_customize' );
  * @return bool
  */
 function prime_deema_widget_enabled() {
-	return '' !== trim( (string) get_theme_mod( 'prime_deema_widget_key', '' ) ) && 'KWD' === get_woocommerce_currency();
+	$key = trim( (string) get_theme_mod( 'prime_deema_widget_key', '' ) );
+
+	// A secret key (sk_…) must never be printed into a public page. Refuse it
+	// outright: the widget only ever takes the public Widget Key.
+	if ( '' === $key || 0 === stripos( $key, 'sk_' ) ) {
+		return false;
+	}
+
+	return 'KWD' === get_woocommerce_currency();
 }
 
 /**
