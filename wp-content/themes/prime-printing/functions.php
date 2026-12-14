@@ -73,6 +73,7 @@ $prime_modules = array(
 	'armada',
 	'checkout-pickup',
 	'checkout-fields',
+	'remember-address',
 	'checkout-location',
 	'checkout-payment',
 	'checkout-admin',

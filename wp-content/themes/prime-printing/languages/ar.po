@@ -801,3 +801,6 @@ msgstr "تواصل معنا عبر واتساب"
 
 msgid "About Prime Printing"
 msgstr "عن برايم للطباعة"
+
+msgid "Remember my details and address for next time."
+msgstr "تذكّر بياناتي وعنواني للمرة القادمة."

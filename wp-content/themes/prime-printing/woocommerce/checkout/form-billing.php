@@ -164,6 +164,8 @@ $field = static function ( $key ) use ( $checkout, $fields ) {
 		<?php $field( 'billing_geo_acc' ); ?>
 	</div>
 
+	<?php prime_render_remember_address(); ?>
+
 	<div data-prime-address-panel="gift" class="prime-gift <?php echo 'gift' === $address_type ? 'is-active' : 'is-hidden'; ?>">
 		<p class="prime-gift__hint"><?php esc_html_e( 'We will call the recipient to confirm the exact delivery address before dispatch.', 'prime-printing' ); ?></p>
 		<?php $field( 'prime_gift_name' ); ?>

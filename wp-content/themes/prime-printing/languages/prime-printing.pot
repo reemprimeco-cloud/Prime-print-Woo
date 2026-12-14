@@ -704,3 +704,6 @@ msgstr ""
 
 msgid "Prime Printing Co. — pickup location"
 msgstr ""
+
+msgid "Remember my details and address for next time."
+msgstr ""

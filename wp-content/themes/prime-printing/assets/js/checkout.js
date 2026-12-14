@@ -261,6 +261,97 @@
 		$( form ).on( 'change input', refreshOn, scheduleRefresh );
 	}
 
+	/* ---- Remember my address ---------------------------------------------------- */
+
+	/*
+	 * Fills the form from the last order. Logged-in customers get their saved
+	 * address from the server (JSON printed by prime_render_remember_address(),
+	 * written when the order is created); guests get it from localStorage,
+	 * written here when the order is placed. Only empty fields are filled, so
+	 * nothing the customer or WooCommerce already put in is overwritten.
+	 * Unticking the box forgets the saved address on the next order.
+	 */
+	var rememberBox = form.querySelector( '[data-prime-remember]' );
+
+	if ( rememberBox && window.jQuery ) {
+		var $r = window.jQuery;
+		var STORE_KEY = 'prime_saved_address_v1';
+		var FIELDS = [ 'billing_first_name', 'billing_phone', 'billing_email', 'billing_state', 'billing_area', 'prime_area_other', 'prime_block', 'prime_street', 'prime_house_no', 'prime_avenue', 'prime_floor', 'prime_apartment_no', 'prime_house_notes' ];
+
+		var readSaved = function () {
+			var serverEl = document.getElementById( 'prime-saved-address' );
+
+			try {
+				if ( serverEl ) {
+					return JSON.parse( serverEl.textContent || '{}' );
+				}
+				return JSON.parse( window.localStorage.getItem( STORE_KEY ) || 'null' );
+			} catch ( e ) {
+				return null;
+			}
+		};
+
+		var setField = function ( id, val ) {
+			var el = document.getElementById( id );
+
+			if ( el && val && '' === el.value ) {
+				$r( el ).val( val ).trigger( 'change' );
+			}
+		};
+
+		$r( function () {
+			var saved = readSaved();
+
+			if ( ! saved ) {
+				return;
+			}
+
+			// Address type first, so the right panels are showing.
+			if ( saved.prime_address_type ) {
+				var typeInput = form.querySelector( 'input[name="prime_address_type"][value="' + saved.prime_address_type + '"]' );
+				if ( typeInput && ! typeInput.checked ) {
+					typeInput.checked = true;
+					$r( typeInput ).trigger( 'change' );
+				}
+			}
+
+			// Governorate before area: changing it rebuilds the area list.
+			[ 'billing_first_name', 'billing_phone', 'billing_email', 'billing_state' ].forEach( function ( id ) {
+				setField( id, saved[ id ] );
+			} );
+
+			[ 'billing_area', 'prime_area_other', 'prime_block', 'prime_street', 'prime_house_no', 'prime_avenue', 'prime_floor', 'prime_apartment_no', 'prime_house_notes' ].forEach( function ( id ) {
+				setField( id, saved[ id ] );
+			} );
+
+			checkSectionDone();
+		} );
+
+		$r( document.body ).on( 'checkout_place_order', function () {
+			try {
+				if ( ! rememberBox.checked ) {
+					window.localStorage.removeItem( STORE_KEY );
+					return;
+				}
+
+				var out = {};
+				FIELDS.forEach( function ( id ) {
+					var el = document.getElementById( id );
+					if ( el && el.value.trim() ) {
+						out[ id ] = el.value.trim();
+					}
+				} );
+
+				var picked = form.querySelector( 'input[name="prime_address_type"]:checked' );
+				if ( picked ) {
+					out.prime_address_type = picked.value;
+				}
+
+				window.localStorage.setItem( STORE_KEY, JSON.stringify( out ) );
+			} catch ( e ) { /* storage blocked — the feature just doesn't persist */ }
+		} );
+	}
+
 	/* ---- Payment tiles --------------------------------------------------------- */
 
 	var paymentTiles = document.querySelectorAll( '[data-prime-payment-tile]' );
