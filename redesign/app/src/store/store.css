@@ -207,6 +207,22 @@ body { background: var(--bg); }
 .sheet-l { position: absolute; inset-inline-start: 10px; bottom: 10px; background: rgba(255, 255, 255, .96); border-radius: 9px; padding: 5px 11px; font-size: 13px; font-weight: 600; color: var(--navy); }
 .deck-ctrl { position: absolute; bottom: 0; display: flex; gap: 8px; z-index: 20; }
 @media (max-width: 860px) { .hero-card { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-bottom: 24px; } .deck { min-height: 380px; margin-top: 4px; } .hero h1 { max-width: none; } }
+/* Phone: copy, one row of buttons, then the deck above the fold; trust ticks follow the deck */
+@media (max-width: 860px) {
+  .hero-card { gap: 14px; padding: 20px 18px 22px; justify-items: stretch; }
+  .hero-copy { display: contents; }
+  .hero-copy > :nth-child(1) { order: 1; justify-self: start; }
+  .hero-copy > :nth-child(2) { order: 2; }
+  .hero-copy > :nth-child(3) { order: 3; }
+  .hero-copy > :nth-child(4) { order: 4; }
+  .deck { order: 5; min-height: 330px; margin-top: 0; }
+  .hero-copy > :nth-child(5) { order: 6; }
+  .hero h1 { font-size: clamp(32px, 9vw, 40px); }
+  .hero .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .hero .btns .btn { justify-content: center; padding-inline: 12px; white-space: nowrap; }
+  .hero .lead { margin: 0; }
+}
+
 .sec { padding-block: clamp(36px, 6vw, 72px); }
 .sec-h { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 22px; flex-wrap: wrap; }
 .sec-h h2, .page-h h1 { font-size: clamp(28px, 3.4vw, 42px); font-weight: 300; }
