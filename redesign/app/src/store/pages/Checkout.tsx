@@ -4,6 +4,7 @@ import { AlertCircle, Building2, Check, CheckCircle2, FileText, Lock, MapPin, Me
 import { useLang, useMoney } from '../../shared/i18n';
 import { governorates, img, type Address } from '../../shared/data';
 import { go } from '../../shared/router';
+import { plural } from '../../shared/plural';
 import { A, Arrow, Deema, Empty, WaLink } from '../ui';
 import { COUPONS, lineView, productById, useStore } from '../state';
 
@@ -11,7 +12,7 @@ const DELIVERY_FEE = 2;
 
 /* ============================== CART ============================== */
 export function CartPage() {
-  const { t, tx } = useLang();
+  const { t, tx, lang } = useLang();
   const money = useMoney();
   const { cart, remove, subtotal, coupon, setCoupon, discount } = useStore();
   const [code, setCode] = useState(coupon ?? '');
@@ -25,7 +26,7 @@ export function CartPage() {
   const total = subtotal - discount;
   return (
     <div className="wrap page">
-      <div className="page-h"><h1>{t('Your cart', 'سلتك')}</h1><p className="muted"><span className="num">{cart.length}</span> {t('items', 'منتجات')}</p></div>
+      <div className="page-h"><h1>{t('Your cart', 'سلتك')}</h1><p className="muted"><span className="num">{plural(lang, cart.length, ['item', 'items'], { one: 'منتج واحد', two: 'منتجان', few: 'منتجات', many: 'منتجاً' })}</span></p></div>
       <div className="two-col">
         <div className="lines">
           <AnimatePresence initial={false}>

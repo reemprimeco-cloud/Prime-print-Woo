@@ -5,6 +5,7 @@ import { ArrowRight, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package,
 import { waUrl } from '../shared/contact';
 import { useLang, useMoney } from '../shared/i18n';
 import { go } from '../shared/router';
+import { plural } from '../shared/plural';
 import { categories, fromPrice, img, type Product } from '../shared/data';
 import { useStore } from './state';
 
@@ -136,11 +137,11 @@ export function ProductCard({ p }: { p: Product }) {
 }
 
 export function CategoryTile({ c }: { c: typeof categories[number] }) {
-  const { t, tx } = useLang();
+  const { tx, lang } = useLang();
   return (
     <A to={`shop/${c.id}`} className="ctile">
       <img src={img(c.img)} alt="" loading="lazy" />
-      <span className="ctile-l"><b>{tx(c.name)}</b><small>{c.count} {t('products', 'منتجات')}</small></span>
+      <span className="ctile-l"><b>{tx(c.name)}</b><small>{plural(lang, c.count, ['product', 'products'], { one: 'منتج واحد', two: 'منتجان', few: 'منتجات', many: 'منتجاً' })}</small></span>
     </A>
   );
 }
