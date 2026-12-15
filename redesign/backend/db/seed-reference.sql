@@ -1,16 +1,30 @@
 -- Reference data. Run after schema.sql. Kuwait is on by default; everything else is off until Reem opens it.
-INSERT INTO countries(code, name_en, name_ar, dial_code, is_gcc, enabled, needs_postcode) VALUES
- ('KW','Kuwait','الكويت','+965',true,true,false),
- ('SA','Saudi Arabia','السعودية','+966',true,false,true),
- ('AE','United Arab Emirates','الإمارات','+971',true,false,false),
- ('QA','Qatar','قطر','+974',true,false,false),
- ('BH','Bahrain','البحرين','+973',true,false,true),
- ('OM','Oman','عُمان','+968',true,false,true),
- ('US','United States','الولايات المتحدة','+1',false,false,true),
- ('GB','United Kingdom','المملكة المتحدة','+44',false,false,true),
- ('DE','Germany','ألمانيا','+49',false,false,true),
- ('EG','Egypt','مصر','+20',false,false,true),
- ('IN','India','الهند','+91',false,false,true);
+-- Currencies: only KWD is enabled. The rates below are placeholders, set real ones in the admin before enabling.
+INSERT INTO currencies(code,name_en,name_ar,symbol_en,symbol_ar,decimals,enabled,rate_per_kwd) VALUES
+ ('KWD','Kuwaiti dinar','دينار كويتي','KWD','د.ك',3,true,1),
+ ('SAR','Saudi riyal','ريال سعودي','SAR','ر.س',2,false,12.2),
+ ('AED','UAE dirham','درهم إماراتي','AED','د.إ',2,false,11.9),
+ ('QAR','Qatari riyal','ريال قطري','QAR','ر.ق',2,false,11.8),
+ ('BHD','Bahraini dinar','دينار بحريني','BHD','د.ب',3,false,1.22),
+ ('OMR','Omani rial','ريال عُماني','OMR','ر.ع',3,false,1.25),
+ ('USD','US dollar','دولار أمريكي','USD','$',2,false,3.25),
+ ('EUR','Euro','يورو','EUR','€',2,false,3.0),
+ ('GBP','Pound sterling','جنيه إسترليني','GBP','£',2,false,2.55),
+ ('EGP','Egyptian pound','جنيه مصري','EGP','ج.م',2,false,160),
+ ('INR','Indian rupee','روبية هندية','INR','₹',2,false,270);
+
+INSERT INTO countries(code, name_en, name_ar, dial_code, is_gcc, enabled, needs_postcode, currency_code) VALUES
+ ('KW','Kuwait','الكويت','+965',true,true,false,'KWD'),
+ ('SA','Saudi Arabia','السعودية','+966',true,false,true,'SAR'),
+ ('AE','United Arab Emirates','الإمارات','+971',true,false,false,'AED'),
+ ('QA','Qatar','قطر','+974',true,false,false,'QAR'),
+ ('BH','Bahrain','البحرين','+973',true,false,true,'BHD'),
+ ('OM','Oman','عُمان','+968',true,false,true,'OMR'),
+ ('US','United States','الولايات المتحدة','+1',false,false,true,'USD'),
+ ('GB','United Kingdom','المملكة المتحدة','+44',false,false,true,'GBP'),
+ ('DE','Germany','ألمانيا','+49',false,false,true,'EUR'),
+ ('EG','Egypt','مصر','+20',false,false,true,'EGP'),
+ ('IN','India','الهند','+91',false,false,true,'INR');
 -- (The full ISO list is loaded by the import; these are the starting set.)
 
 INSERT INTO carriers(key, name, kind, enabled, position) VALUES

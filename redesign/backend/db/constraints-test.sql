@@ -23,5 +23,9 @@ INSERT INTO addresses(customer_id, recipient, phone, country_code, line1) VALUES
 INSERT INTO addresses(customer_id, recipient, phone, country_code, line1, city) VALUES (1,'A','+96555501234','KW','x','y');     -- FAIL: Kuwait needs governorate/area/block/street
 INSERT INTO shipping_zone_countries VALUES (1, 'SA');   -- FAIL: country already in a zone
 INSERT INTO shipping_rates(zone_id, carrier_id, label_en, label_ar, mode) VALUES (2,3,'DHL','دي إتش إل','flat');   -- FAIL: flat rate needs a price
+-- Currency rules
+INSERT INTO orders(guest_email, ship_country, subtotal, total, currency, fx_rate, charge_total) VALUES ('f@example.com','US',10,10,'USD',3.25,32.50);   -- ok: charged in USD
+INSERT INTO orders(guest_email, subtotal, total, currency, fx_rate, charge_total) VALUES ('g2@example.com',10,10,'KWD',1,11);            -- FAIL: KWD order must charge exactly its total
+INSERT INTO orders(guest_email, subtotal, total, currency) VALUES ('h@example.com',10,10,'XXX');                                         -- FAIL: unknown currency
 SELECT number, ship_country, length(access_token) AS token_len FROM orders ORDER BY id;
 SELECT c.code, c.enabled FROM countries c WHERE enabled;

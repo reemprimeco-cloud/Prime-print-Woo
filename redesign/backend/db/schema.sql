@@ -140,6 +140,32 @@ CREATE TABLE glossary (
   term_ar     text NOT NULL
 );
 
+-- ───────────── currencies ─────────────
+-- Prices are stored once, in KWD. A customer in another country can be shown and charged in their
+-- own currency: price × rate (with a margin), rounded by the currency's rule. The rate used is copied
+-- onto the order, so history never changes when rates move. Today only KWD is enabled; turning
+-- currencies on later is a setting, not a rebuild.
+CREATE TABLE currencies (
+  code          char(3) PRIMARY KEY,                    -- ISO 4217
+  name_en       text NOT NULL,
+  name_ar       text NOT NULL,
+  symbol_en     text NOT NULL,
+  symbol_ar     text NOT NULL,
+  decimals      smallint NOT NULL CHECK (decimals BETWEEN 0 AND 3),   -- KWD/BHD/OMR 3, USD/EUR/SAR 2, JPY 0
+  enabled       boolean NOT NULL DEFAULT false,         -- customers can be charged in it
+  rate_per_kwd  numeric(14,6) NOT NULL CHECK (rate_per_kwd > 0),     -- 1 KWD = rate units of this currency
+  margin_pct    numeric(5,2) NOT NULL DEFAULT 0,         -- added to the market rate to cover gateway FX and drift
+  rounding      text NOT NULL DEFAULT 'nearest' CHECK (rounding IN ('nearest', 'up_0_05', 'up_0_5', 'up_1')),
+  rate_source   text NOT NULL DEFAULT 'manual' CHECK (rate_source IN ('manual', 'auto')),
+  rate_updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE exchange_rate_history (
+  id            bigserial PRIMARY KEY,
+  currency_code char(3) NOT NULL REFERENCES currencies(code),
+  rate_per_kwd  numeric(14,6) NOT NULL,
+  at            timestamptz NOT NULL DEFAULT now()
+);
+
 -- ───────────── where we sell and how we ship ─────────────
 -- Reem can sell to Kuwait only, the Gulf, or the world. `enabled` is the single source of truth;
 -- the admin presets ("Kuwait only", "Gulf", "Worldwide") just switch countries on or off in bulk.
@@ -150,7 +176,8 @@ CREATE TABLE countries (
   dial_code   text NOT NULL,                       -- '+965'
   is_gcc      boolean NOT NULL DEFAULT false,
   enabled     boolean NOT NULL DEFAULT false,      -- orders accepted from this country
-  needs_postcode boolean NOT NULL DEFAULT false
+  needs_postcode boolean NOT NULL DEFAULT false,
+  currency_code char(3) NOT NULL DEFAULT 'KWD' REFERENCES currencies(code)   -- default currency for this country
 );
 
 CREATE TABLE carriers (
@@ -332,8 +359,9 @@ CREATE TABLE orders (
   ship_country     char(2) NOT NULL DEFAULT 'KW' REFERENCES countries(code),
   shipping_rate_id bigint REFERENCES shipping_rates(id) ON DELETE SET NULL,
   shipping_label   text,                                     -- method name as the customer saw it
-  display_currency char(3) NOT NULL DEFAULT 'KWD',           -- shown to the customer; we always charge KWD
-  fx_rate          numeric(12,6) NOT NULL DEFAULT 1,
+  currency         char(3) NOT NULL DEFAULT 'KWD' REFERENCES currencies(code),   -- what the customer is charged in
+  fx_rate          numeric(14,6) NOT NULL DEFAULT 1,         -- 1 KWD = fx_rate units of `currency`, frozen at order time
+  charge_total     numeric(14,3) NOT NULL DEFAULT 0,         -- total in `currency`, rounded by its rule
   incoterm         text NOT NULL DEFAULT 'DAP' CHECK (incoterm IN ('DAP', 'DDP')),  -- DAP: the receiver pays import duties and taxes
   stage            order_stage NOT NULL DEFAULT 'new',
   proof_status     proof_status NOT NULL DEFAULT 'none',     -- 'none' = no proof for this order: proof/approved stages are skipped
@@ -344,7 +372,6 @@ CREATE TABLE orders (
   delivery_fee     numeric(10,3) NOT NULL DEFAULT 0 CHECK (delivery_fee >= 0),
   total            numeric(10,3) NOT NULL CHECK (total >= 0),
   coupon_id        bigint REFERENCES coupons(id) ON DELETE SET NULL,
-  currency         char(3) NOT NULL DEFAULT 'KWD',
   company_name     text,                                     -- company invoice
   tax_number       text,
   gift_name        text,                                     -- gift delivery
@@ -358,7 +385,8 @@ CREATE TABLE orders (
   cancelled_at     timestamptz,
   woo_id           bigint UNIQUE,
   CHECK (customer_id IS NOT NULL OR guest_email IS NOT NULL),
-  CHECK (total = subtotal - discount + delivery_fee)
+  CHECK (total = subtotal - discount + delivery_fee),            -- all order amounts are KWD
+  CHECK (currency <> 'KWD' OR (fx_rate = 1 AND charge_total = total))
 );
 CREATE INDEX orders_country_idx  ON orders(ship_country);
 CREATE INDEX orders_stage_idx    ON orders(stage, placed_at DESC);
@@ -448,7 +476,9 @@ CREATE TABLE payments (
   method        payment_method NOT NULL,
   gateway       text,                                       -- 'upayments' | 'deema' | 'myfatoorah' | …
   status        payment_status NOT NULL DEFAULT 'pending',
-  amount        numeric(10,3) NOT NULL CHECK (amount >= 0),
+  currency      char(3) NOT NULL DEFAULT 'KWD' REFERENCES currencies(code),
+  amount        numeric(14,3) NOT NULL CHECK (amount >= 0),               -- in `currency`, what the gateway charged
+  amount_kwd    numeric(10,3) NOT NULL CHECK (amount_kwd >= 0),           -- the same, in KWD, for reports and QuickBooks
   gateway_ref   text,                                       -- gateway transaction / invoice id
   instalments_paid smallint,                                -- Deema: 0–4
   raw_webhook   jsonb,                                      -- last gateway payload, for disputes
@@ -461,7 +491,7 @@ CREATE INDEX payments_order_idx ON payments(order_id);
 CREATE TABLE refunds (
   id          bigserial PRIMARY KEY,
   payment_id  bigint NOT NULL REFERENCES payments(id) ON DELETE CASCADE,
-  amount      numeric(10,3) NOT NULL CHECK (amount > 0),
+  amount      numeric(14,3) NOT NULL CHECK (amount > 0),               -- in the payment's currency
   reason      text,
   gateway_ref text,
   by_staff    bigint REFERENCES staff(id) ON DELETE SET NULL,
@@ -520,6 +550,7 @@ CREATE TABLE settings (                                    -- store phone, shipp
 );
 INSERT INTO settings(key, value) VALUES
   ('store',  '{"phone": "+965 6506 8000", "whatsapp": "96565068000", "currency": "KWD"}'),
+  ('currency', '{"mode": "kwd_only", "note": "kwd_only = charge KWD everywhere; by_country = charge in the country default currency"}'),
   ('selling', '{"preset": "kuwait", "guest_checkout": true, "account_optional": true}'),
   ('orders', '{"proof_on_every_order": false, "max_online_bag_qty": 2000}');
 
@@ -551,6 +582,13 @@ CREATE TABLE import_runs (                                 -- one row per WooCom
 
 -- Keep updated_at honest.
 CREATE FUNCTION touch_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at = now(); RETURN NEW; END $$;
+-- KWD orders need no conversion: fill charge_total from total when the app leaves it unset.
+CREATE FUNCTION order_fill_charge() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.currency = 'KWD' AND NEW.charge_total = 0 THEN NEW.charge_total = NEW.total; END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER orders_fill_charge BEFORE INSERT ON orders FOR EACH ROW EXECUTE FUNCTION order_fill_charge();
 CREATE TRIGGER products_touch BEFORE UPDATE ON products FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
 COMMIT;

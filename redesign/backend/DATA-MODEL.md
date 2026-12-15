@@ -1,6 +1,6 @@
 # Database design: standalone Prime Printing store
 
-Status: **design only**. `db/schema.sql` loads cleanly into PostgreSQL 16 (38 tables), `db/seed-reference.sql` adds the starting countries, carriers and zones, and `db/constraints-test.sql` passes. Nothing here touches the live WooCommerce store.
+Status: **design only**. `db/schema.sql` loads cleanly into PostgreSQL 16 (40 tables), `db/seed-reference.sql` adds the starting countries, carriers and zones, and `db/constraints-test.sql` passes. Nothing here touches the live WooCommerce store.
 
 ## Principles
 - **KWD with 3 decimals**: `NUMERIC(10,3)` everywhere. `orders.total = subtotal − discount + delivery_fee` is enforced by the database.
@@ -16,13 +16,14 @@ Status: **design only**. `db/schema.sql` loads cleanly into PostgreSQL 16 (38 ta
 - **Shipping:** `carriers` (own drivers, pickup, DHL, FedEx, Aramex…) → `shipping_zones` (Kuwait, Gulf, Rest of world) → `shipping_rates` (flat, weight table, or live carrier rate with a markup). Own drivers stay for Kuwait. Carriers serve everywhere else, per the agreement with each one. One order can ship in several parcels (`shipments`: tracking, label, what the customer paid vs what the carrier billed, customs data).
 - **Products know how to ship:** unit weight, packed size, HS code, and a *Kuwait only* flag for bulky or fragile items.
 - **Addresses:** Kuwait keeps the structured fields (governorate → area → block / street / house…). Other countries use generic lines (street, city, region, postcode). The database enforces the right set per country. Phones are any valid international number.
-- **Currency:** we always charge in KWD. An order can record a display currency and rate for the customer's convenience (`display_currency`, `fx_rate`). Charging in other currencies is an open decision (see below).
+- **Currency by country (built in, switched off).** Prices are stored once, in KWD. `currencies` holds each currency's decimals, rate, margin and rounding rule; `countries.currency_code` is each country's default. Today only KWD is enabled (`settings.currency.mode = 'kwd_only'`). Turning on `by_country` later means enabling currencies and entering rates, not rebuilding. An order freezes `currency`, `fx_rate` and `charge_total`, and a payment records both what the gateway charged (`amount`, in `currency`) and its KWD value (`amount_kwd`), so history and QuickBooks never shift when rates move. `exchange_rate_history` keeps the rates. Order amounts (`subtotal`, `discount`, `delivery_fee`, `total`) stay in KWD.
 - **Duties and taxes:** international orders default to DAP (the receiver pays import duties and taxes on delivery); `incoterm` can be DDP if the store ever prepays them.
 
-## Tables by area (38)
+## Tables by area (40)
 | Area | Tables |
 |---|---|
 | Catalogue | `categories`, `media`, `products`, `product_images`, `price_tiers`, `option_groups`, `option_values`, `glossary` |
+| Currencies | `currencies`, `exchange_rate_history` |
 | Where and how we ship | `countries`, `carriers`, `shipping_zones`, `shipping_zone_countries`, `shipping_rates`, `shipments` |
 | People | `customers`, `login_codes`, `sessions`, `staff`, `drivers`, `governorates`, `areas`, `addresses` |
 | Orders | `orders`, `order_items`, `order_files`, `order_events`, `proofs`, `quote_requests` |
@@ -50,7 +51,7 @@ Status: **design only**. `db/schema.sql` loads cleanly into PostgreSQL 16 (38 ta
 Email + password (`argon2id`) or a 6-digit emailed code (`login_codes`: hashed, expires, limited attempts, single use), plus Sign in with Apple (`apple_sub`). Imported WooCommerce customers have no password and sign in by code, so old password hashes are not migrated.
 
 ## Open decisions (they change the design)
-1. **Charge currency.** Charging only in KWD is simplest and works with UPayments for international cards. Charging in USD/EUR/SAR needs a gateway that settles in those currencies.
+1. **Which gateway can charge which currency.** The schema supports charging in each country's currency, but UPayments and Deema must be checked for which currencies they settle in before `by_country` is switched on. Until then everyone is charged in KWD.
 2. **Prohibited or restricted destinations and products** (sanctions, items some countries do not allow). Needs Reem's list.
 3. **Live carrier rates versus fixed tables.** DHL and FedEx APIs give exact rates but need accounts and keys. A weight table is the starting point.
 4. **Customs paperwork** for commercial parcels (invoice, HS codes) is supported by the data model, but the document generation is not designed yet.

@@ -1,3 +1,4 @@
+import { CURRENCIES, convert, getCurrency, type CurrencyCode } from './currency';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { glossaryAr } from './glossary';
 
@@ -40,14 +41,17 @@ export function useLang() {
   return c;
 }
 
-/** KWD always has three decimals. Latin digits in both languages (the norm on
- *  Kuwaiti receipts and in the current store), currency label localised. */
+/** Prices are stored in KWD (3 decimals). Each currency formats with its own decimals; KWD is the only one on today
+ *  (see shared/currency.ts). Latin digits in both languages (the norm on Kuwaiti receipts and in the current store),
+ *  currency label localised. */
 export function useMoney() {
   const { lang } = useLang();
-  return useCallback((n: number, opts: { bare?: boolean } = {}) => {
-    const v = n.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  return useCallback((n: number, opts: { bare?: boolean; currency?: CurrencyCode } = {}) => {
+    const code = opts.currency ?? getCurrency();
+    const c = CURRENCIES[code];
+    const v = convert(n, code).toLocaleString('en-US', { minimumFractionDigits: c.decimals, maximumFractionDigits: c.decimals });
     if (opts.bare) return v;
-    return lang === 'ar' ? `${v} د.ك` : `${v} KWD`;
+    return lang === 'ar' ? `${v} ${c.ar}` : `${v} ${c.en}`;
   }, [lang]);
 }
 
