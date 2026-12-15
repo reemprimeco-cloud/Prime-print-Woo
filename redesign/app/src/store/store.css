@@ -280,7 +280,7 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 .pdp { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
 .pdp-media { position: sticky; top: 88px; }
 @media (max-width: 1180px) { .pdp { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .pdp-buy { grid-column: 2; } }
-@media (max-width: 860px) { .pdp { grid-template-columns: minmax(0, 1fr); } .pdp-media { position: static; } .pdp-buy { display: none; } }
+@media (max-width: 900px) { .pdp { grid-template-columns: minmax(0, 1fr); } .pdp-media { position: static; } .pdp-buy { display: none; } }
 .gallery { display: grid; gap: 10px; }
 .g-main .embla-track { margin: 0; }
 .g-main .embla-slide { flex: 0 0 100%; padding: 0; }
@@ -593,7 +593,9 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
   body[data-chrome=buybar] .ftr, body[data-chrome=none] .ftr { margin-bottom: 0; }
 }
 /* four quantity presets read as a balanced 2 x 2 on phones, never 3 + 1 */
-@media (max-width: 520px) { .qty-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.opt { container-type: inline-size; }
+@container (max-width: 459px) { .qty-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 460px) { .qty-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
 /* upload step: one clear action, specs on demand */
 .drop { gap: 8px; }
@@ -602,3 +604,16 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 .file-specs li { padding-inline-start: 14px; position: relative; }
 .file-specs li::before { content: ''; position: absolute; inset-inline-start: 0; top: .6em; width: 5px; height: 5px; border-radius: 1px; background: var(--sky); }
 @media (hover: none) { .drop-hint { display: none; } }
+
+/* touch targets on the product path */
+.drop .linkbtn, .file-row .linkbtn, .qty-more { min-height: 44px; }
+.drop .btn.sm { min-height: 44px; }
+.qchips .chip { min-height: 44px; }
+@media (max-width: 520px) {
+  .bag-dims { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .bag-num { grid-template-columns: minmax(0, 1fr) 156px; align-items: center; column-gap: 12px; }
+  .bag-num > span:first-child { grid-column: 1; grid-row: 1; }
+  .bag-num > small { grid-column: 1; grid-row: 2; }
+  .bag-num .bag-num-in { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .bag-num.big .bag-num-in { grid-column: auto; grid-row: auto; grid-template-columns: 48px minmax(0, 1fr) 48px; }
+}
