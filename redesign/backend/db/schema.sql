@@ -356,6 +356,7 @@ CREATE TABLE orders (
   contact_name     text NOT NULL DEFAULT '',                 -- who to reach about this order (guests have no customer row)
   contact_phone    text CHECK (contact_phone IS NULL OR contact_phone ~ '^\+[1-9][0-9]{6,14}$'),
   access_token     text UNIQUE NOT NULL DEFAULT encode(gen_random_bytes(16), 'hex'),  -- guest tracking link, no sign-in needed
+  idempotency_key  text UNIQUE,                                -- the browser sends one per checkout attempt, so a double click or retry never creates two orders
   ship_country     char(2) NOT NULL DEFAULT 'KW' REFERENCES countries(code),
   shipping_rate_id bigint REFERENCES shipping_rates(id) ON DELETE SET NULL,
   shipping_label   text,                                     -- method name as the customer saw it
@@ -364,7 +365,8 @@ CREATE TABLE orders (
   charge_total     numeric(14,3) NOT NULL DEFAULT 0,         -- total in `currency`, rounded by its rule
   incoterm         text NOT NULL DEFAULT 'DAP' CHECK (incoterm IN ('DAP', 'DDP')),  -- DAP: the receiver pays import duties and taxes
   stage            order_stage NOT NULL DEFAULT 'new',
-  proof_status     proof_status NOT NULL DEFAULT 'none',     -- 'none' = no proof for this order: proof/approved stages are skipped
+  proof_required   boolean NOT NULL DEFAULT false,           -- false: the proof and approved stages are skipped for this order
+  proof_status     proof_status NOT NULL DEFAULT 'none',     -- where the proof is, once one is needed (none until staff send it)
   delivery_method  delivery_method NOT NULL DEFAULT 'delivery',
   address_snapshot jsonb,                                    -- copy of the address at order time
   subtotal         numeric(10,3) NOT NULL CHECK (subtotal >= 0),

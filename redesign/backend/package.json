@@ -5,6 +5,14 @@
   "description": "Server-side pricing, cart and order logic for the standalone Prime Printing store. Design stage: no network, no live store.",
   "scripts": {
     "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
-    "typecheck": "../app/node_modules/.bin/tsc --noEmit -p tsconfig.json"
+    "typecheck": "../app/node_modules/.bin/tsc --noEmit -p tsconfig.json",
+    "test:db": "sh scripts/test-db.sh"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1"
   }
 }

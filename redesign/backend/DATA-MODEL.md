@@ -39,7 +39,7 @@ Status: **design only**. `db/schema.sql` loads cleanly into PostgreSQL 16 (40 ta
 
 ## Orders and stages
 `quote → new → artwork → proof → approved → production → ready → delivery → delivered`, plus `cancelled`.
-- Proof is **optional**: when `orders.proof_status = 'none'` the `proof` and `approved` stages are skipped (same rule as the prototype's `flowFor`).
+- Proof is **optional**: when `orders.proof_required = false` the `proof` and `approved` stages are skipped (same rule as the prototype's `flowFor`). An order requires a proof when its product is marked so, when the customer or staff ask for one, or when the store setting "proof on every order" is on.
 - `order_events` records every stage change, note and file check with who did it (staff or customer).
 - Delivery in Kuwait is by Reem's own drivers (`shipments.driver_id` → `drivers`). Outside Kuwait it is by carrier through `shipments`. Armada stays removed.
 
@@ -71,3 +71,7 @@ Paper stickers, PP stickers and UV DTF now run on the server with Reem's real fi
 ### Die-cut cards, nesting preview, and what the browser may know
 Die-cut cards (`inc/diecut-cards-calculator.php`) run on the server too: sheet 31 × 46 cm printable, card turned 90° when that fits more, 50-piece minimum, 5 KWD floor; matched against the live PHP on every reference case.
 **Rule: the browser only ever receives prices.** Cost rates, margins and markups live in `src/pricing/stickers.ts` and `diecut.ts` (server only). The storefront preview imports only `geometry.ts` (sheet and roll sizes, where the pieces sit) and a generated file of selling prices (`scripts/gen-preview-pricing.ts`), and a test proves it agrees with the real engine. The built storefront was scanned for the cost figures and has none.
+
+## Order creation (built)
+`src/orders.ts` creates an order from a cart inside one database transaction (`withTx`). The browser sends choices and contact details only; the server recomputes every price from the catalogue, applies the coupon and the Kuwait delivery rate from `shipping_rates`, checks the address (the area must belong to the governorate), and writes the order, its items as bilingual snapshots, a pending payment and a `created` event. A checkout key (`idempotency_key`) makes a double click or retry return the same order. Any failure rolls everything back.
+`npm run test:db` starts a throwaway PostgreSQL, loads `schema.sql` and `seed-reference.sql`, and runs 10 tests against it (snapshot contents, tampered prices ignored, idempotency, guest and signed-in orders, coupon rules, free-over delivery and pickup, optional proof, calculator products, refusals and rollback). Not built yet: payment confirmation webhooks, stage changes by staff, sign-in, the HTTP layer.

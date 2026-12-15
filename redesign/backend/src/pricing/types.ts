@@ -27,6 +27,9 @@ export type LineInput = {
   sticker?: { w: number; h: number; lamination?: boolean; cutting?: boolean; shape?: string };
 };
 
+/** A cart line as it arrives at checkout: the pricing inputs plus how the artwork will be supplied. */
+export type OrderLineInput = LineInput & { artwork?: 'uploaded' | 'designer' | 'later' };
+
 export type PricedLine = {
   productId: number;
   qty: number;
