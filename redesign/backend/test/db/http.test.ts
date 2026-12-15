@@ -1,0 +1,219 @@
+// The HTTP API against a real PostgreSQL (npm run test:db). Requests go straight into the app, no network.
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createPool } from '../../src/db/pool.ts';
+import { buildApp, type AppConfig } from '../../src/http/app.ts';
+import { hashPassword } from '../../src/auth/password.ts';
+import { ensureSeed } from './seed.ts';
+
+const url = process.env.DATABASE_URL;
+const pool = url ? createPool(url) : null;
+const skip = !url && 'DATABASE_URL not set (run npm run test:db)';
+
+const mails = new Map<string, string>();      // email → last code sent
+const mailer = { sendLoginCode: async (email: string, code: string) => { mails.set(email, code); } };
+const apple = { verify: async (t: string) => { const [k, sub, email] = t.split(':'); if (k !== 'good') throw new Error('bad token'); return { sub, email }; } };
+const config: AppConfig = { cookieSecure: true, allowedOrigins: ['https://primekw.net'], codePepper: 'test-pepper', sessionDays: 30, rateLimit: false, trustProxy: false };
+let app: ReturnType<typeof buildApp>;
+
+type Res = { status: number; body: any; cookie?: string };   // eslint-disable-line @typescript-eslint/no-explicit-any
+async function call(method: string, path: string, opts: { body?: unknown; cookie?: string; headers?: Record<string, string>; raw?: BodyInit; a?: ReturnType<typeof buildApp> } = {}): Promise<Res> {
+  const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+  if (opts.body !== undefined || opts.raw !== undefined) headers['content-type'] = headers['content-type'] ?? 'application/json';
+  if (opts.cookie) headers.cookie = opts.cookie;
+  const r = await (opts.a ?? app).request(path, { method, headers, body: opts.raw ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined) });
+  const sc = r.headers.get('set-cookie');
+  return { status: r.status, body: await r.json().catch(() => null), cookie: sc?.split(';')[0] };
+}
+const get = (p: string, cookie?: string) => call('GET', p, { cookie });
+const post = (p: string, body: unknown, cookie?: string, headers?: Record<string, string>) => call('POST', p, { body, cookie, headers });
+
+const address = { governorateId: 1, areaId: 1, block: '10', street: 'Baghdad St', recipient: 'Test', phone: '+96555501234' };
+const orderBody = (email = 'http-guest@example.com', over: Record<string, unknown> = {}) => ({
+  contact: { email, name: 'Http Guest', phone: '+96555501234' }, paymentMethod: 'knet',
+  lines: [{ productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }], delivery: { method: 'delivery', address }, ...over });
+
+async function signIn(email: string) {
+  await post('/auth/code/request', { email });
+  const r = await post('/auth/code/verify', { email, code: mails.get(email) });
+  assert.equal(r.status, 200);
+  return r.cookie!;
+}
+const staffLogin = async (email: string, password = 'a-long-password') => post('/staff/login', { email, password });
+
+before(async () => {
+  if (!pool) return;
+  await ensureSeed(pool);
+  app = buildApp({ pool, mailer, apple, config });
+  const h = await hashPassword('a-long-password');
+  await pool.query('UPDATE staff SET password_hash = $1 WHERE id IN (1, 2)', [h]);
+  await pool.query(`UPDATE products SET pricing_config = '{"secretMarker": 987654, "filmPerCm": 0.0034615}' WHERE id = 3`);
+  await pool.query("UPDATE products SET status = 'published' WHERE id IN (1, 2, 3)");
+});
+after(async () => { await pool?.end(); });
+
+test('basic hygiene: headers, JSON only, allowed origins only', { skip }, async () => {
+  const r = await app.request('/health');
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal((await call('POST', '/orders', { raw: 'a=b', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status, 415);
+  assert.equal((await call('POST', '/orders', { body: orderBody(), headers: { origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await call('POST', '/price', { body: { lines: [] }, headers: { origin: 'https://primekw.net' } })).status, 400);   // allowed origin passes the gate, then fails validation
+  assert.equal((await call('POST', '/price', { raw: '{nope' })).status, 400);
+});
+
+test('the catalogue never exposes cost data', { skip }, async () => {
+  const list = await get('/products');
+  assert.equal(list.status, 200);
+  const text = JSON.stringify(list.body);
+  assert.ok(!text.includes('secretMarker') && !text.includes('filmPerCm') && !text.includes('pricing_config') && !text.includes('pricingConfig'));
+  assert.ok(list.body.products.find((p: { slug: string }) => p.slug === 'cards').fromPrice === 7);
+  const one = await get('/products/cards');
+  assert.deepEqual(one.body.product.options[0].values.map((v: { label: { ar: string } }) => v.label.ar), ['وجه واحد', 'وجهان']);
+  assert.equal((await get('/products/draft')).status, 404);       // drafts are not public
+  assert.equal((await get('/products/nope')).status, 404);
+});
+
+test('live price: totals, coupon, per-line errors, quote-only runs', { skip }, async () => {
+  const ok = await post('/price', { lines: [{ productId: 1, qty: 100, options: { sides: 's2', finish: 'foil' } }], couponCode: 'PRIME10' });
+  assert.deepEqual([ok.body.totals.subtotal, ok.body.totals.discount, ok.body.totals.delivery, ok.body.totals.total], [18.45, 1.845, 2, 18.605]);
+  const bad = await post('/price', { lines: [{ productId: 1, qty: 123 }] });
+  assert.equal(bad.status, 200);
+  assert.equal(bad.body.lines[0].error.code, 'BAD_QTY');
+  assert.equal(bad.body.totals, null);
+  const quote = await post('/price', { lines: [{ productId: 2, qty: 5000, bag: { w: 25, h: 32, d: 10, paper: 'p230', handle: 'twisted' } }] });
+  assert.equal(quote.body.lines[0].quote, true);
+  assert.equal(quote.body.totals, null);
+  assert.equal((await post('/price', { lines: [{ productId: 1, qty: 100 }], couponCode: 'NOPE' })).body.error, 'COUPON_INVALID');
+  assert.equal((await post('/price', { lines: [{ productId: 1, qty: 100, price: 0 }] })).status, 400);   // unknown field (a price) is refused outright
+});
+
+test('a guest places an order and follows it with the tracking link only', { skip }, async () => {
+  const placed = await post('/orders', orderBody(), undefined, { 'idempotency-key': 'http-key-1' });
+  assert.equal(placed.status, 201);
+  const { number, accessToken } = placed.body.order;
+  assert.equal((await post('/orders', orderBody(), undefined, { 'idempotency-key': 'http-key-1' })).status, 200);   // same key, same order
+  const view = await get(`/orders/${number}?token=${accessToken}`);
+  assert.equal(view.status, 200);
+  assert.equal(view.body.order.stage, 'new');
+  assert.deepEqual(view.body.order.flow, ['new', 'artwork', 'production', 'ready', 'delivery', 'delivered']);
+  assert.equal(view.body.order.items[0].name.ar, 'بطاقات أعمال');
+  const text = JSON.stringify(view.body);
+  assert.ok(!text.includes('actor') && !text.includes('driver') && !text.includes('http-guest@example.com'), 'staff-only data must not appear');
+  assert.equal((await get(`/orders/${number}`)).status, 404);                       // no token
+  assert.equal((await get(`/orders/${number}?token=wrong`)).status, 404);           // wrong token: "not found", not "forbidden"
+  assert.equal((await post(`/orders/${number}/cancel?token=wrong`, {})).status, 404);
+  const cancelled = await post(`/orders/${number}/cancel?token=${accessToken}`, { reason: 'changed my mind' });
+  assert.deepEqual([cancelled.status, cancelled.body.cancelled], [200, true]);
+});
+
+test('a price in the order body is ignored; bad details are explained, not 500', { skip }, async () => {
+  const r = await post('/orders', orderBody('tamper@example.com', { lines: [{ productId: 1, qty: 100, options: { sides: 's1', finish: 'none' }, price: 0 }] }));
+  assert.equal(r.status, 400);
+  const bad = await post('/orders', orderBody('x@example.com', { contact: { email: 'x@example.com', name: 'X', phone: '123' } }));
+  assert.deepEqual([bad.status, bad.body.error, bad.body.field], [422, 'BAD_CONTACT', 'phone']);
+  const draft = await post('/orders', orderBody('y@example.com', { lines: [{ productId: 4, qty: 100 }] }));
+  assert.deepEqual([draft.status, draft.body.error], [422, 'PRODUCT_UNAVAILABLE']);
+});
+
+test('email-code sign-in: works once, wrong codes fail, guest orders attach', { skip }, async () => {
+  const mail = 'member1@example.com';
+  const guest = await post('/orders', orderBody(mail));                            // ordered as a guest first
+  await post('/auth/code/request', { email: mail });
+  const real = mails.get(mail)!;
+  const wrong = real === '000000' ? '111111' : '000000';
+  assert.equal((await post('/auth/code/verify', { email: mail, code: wrong })).status, 401);
+  assert.equal((await post('/auth/code/verify', { email: mail, code: 'abc' })).status, 400);
+  const ok = await post('/auth/code/verify', { email: mail, code: real });
+  assert.equal(ok.status, 200);
+  assert.ok(ok.cookie?.startsWith('ps='));
+  assert.equal((await post('/auth/code/verify', { email: mail, code: real })).status, 401);   // single use
+  const orders = await get('/me/orders', ok.cookie);
+  assert.ok(orders.body.orders.some((o: { number: string }) => o.number === guest.body.order.number), 'the guest order now belongs to the account');
+  assert.equal((await get('/me/orders')).status, 401);
+  assert.equal((await get('/me', 'ps=forged')).status, 401);
+});
+
+test('codes are rate limited and burn after five wrong tries', { skip }, async () => {
+  const mail = 'limit@example.com';
+  for (let i = 0; i < 5; i++) assert.equal((await post('/auth/code/request', { email: mail })).status, 200);
+  assert.equal((await post('/auth/code/request', { email: mail })).status, 429);
+  const mail2 = 'burn@example.com';
+  await post('/auth/code/request', { email: mail2 });
+  const real = mails.get(mail2)!, wrong = real === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 5; i++) await post('/auth/code/verify', { email: mail2, code: wrong });
+  assert.equal((await post('/auth/code/verify', { email: mail2, code: real })).status, 401);   // even the right code no longer works
+});
+
+test('password: set it signed in, then sign in with it; the failure message is the same for every case', { skip }, async () => {
+  const mail = 'pw@example.com';
+  const cookie = await signIn(mail);
+  assert.equal((await post('/me/password', { password: 'short' }, cookie)).status, 400);
+  assert.equal((await post('/me/password', { password: 'a-long-password' }, cookie)).status, 200);
+  await post('/auth/logout', {}, cookie);
+  assert.equal((await get('/me', cookie)).status, 401);                          // the old session is gone
+  const good = await post('/auth/login', { email: mail, password: 'a-long-password' });
+  assert.equal(good.status, 200);
+  const wrongPw = await post('/auth/login', { email: mail, password: 'not-the-password' });
+  const noUser = await post('/auth/login', { email: 'nobody@example.com', password: 'a-long-password' });
+  assert.deepEqual([wrongPw.status, noUser.status, wrongPw.body.message], [401, 401, noUser.body.message]);
+});
+
+test('Sign in with Apple creates or links an account; a bad token is refused', { skip }, async () => {
+  const a = await post('/auth/apple', { identityToken: 'good:apple-sub-1:apple1@example.com' });
+  assert.equal(a.status, 200);
+  assert.equal(a.body.customer.email, 'apple1@example.com');
+  const again = await post('/auth/apple', { identityToken: 'good:apple-sub-1' });         // later sign-ins may not carry the email
+  assert.equal(again.body.customer.email, 'apple1@example.com');
+  assert.equal((await post('/auth/apple', { identityToken: 'bad:x' })).status, 401);
+  const noMail = await post('/auth/apple', { identityToken: 'good:brand-new-sub' });
+  assert.equal(noMail.status, 422);
+});
+
+test("one customer cannot see or cancel another customer's order", { skip }, async () => {
+  const a = await signIn('owner-a@example.com');
+  const b = await signIn('owner-b@example.com');
+  const placed = await post('/orders', orderBody('owner-a@example.com'), a);
+  const n = placed.body.order.number;
+  assert.equal((await get(`/orders/${n}`, a)).status, 200);
+  assert.equal((await get(`/orders/${n}`, b)).status, 404);
+  assert.equal((await post(`/orders/${n}/cancel`, {}, b)).status, 404);
+});
+
+test('staff: sign-in, roles, and a separate session from customers', { skip }, async () => {
+  assert.equal((await staffLogin('owner@example.com', 'wrong-password')).status, 401);
+  assert.equal((await staffLogin('nobody@example.com')).status, 401);
+  assert.equal((await get('/staff/orders')).status, 401);
+  const emp = await staffLogin('staff@example.com');
+  const own = await staffLogin('owner@example.com');
+  assert.deepEqual([emp.status, emp.body.staff.role, own.body.staff.role], [200, 'employee', 'owner']);
+  assert.ok(emp.cookie?.startsWith('ps_staff='));
+  const customer = await signIn('cust-vs-staff@example.com');
+  assert.equal((await get('/staff/orders', customer)).status, 401);                // a customer cookie is not a staff session
+  assert.equal((await get('/me', emp.cookie)).status, 401);                        // and the other way round
+
+  const placed = (await post('/orders', orderBody('staffflow@example.com'))).body.order;
+  const list = await get('/staff/orders?stage=new', emp.cookie);
+  const id = list.body.orders.find((o: { number: string }) => o.number === placed.number).id;
+  const detail = await get(`/staff/orders/${id}`, emp.cookie);
+  assert.equal(detail.body.order.contact.email, 'staffflow@example.com');         // staff see contact details, customers' tracking view does not
+
+  const moved = await post(`/staff/orders/${id}/advance`, { expectedStage: 'new' }, emp.cookie);
+  assert.deepEqual([moved.status, moved.body.to], [200, 'artwork']);
+  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'new' }, emp.cookie)).status, 409);              // stale
+  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'artwork', to: 'ready' }, emp.cookie)).status, 403);   // employees go one step
+  assert.equal((await post(`/staff/orders/${id}/cancel`, { reason: 'x' }, emp.cookie)).status, 403);                         // and never cancel
+  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'artwork' }, emp.cookie)).body.error, 'ARTWORK_NOT_READY');
+  assert.equal((await post(`/staff/orders/${id}/notes`, { text: 'Called the customer' }, emp.cookie)).status, 201);
+  assert.deepEqual((await post(`/staff/orders/${id}/cancel`, { reason: 'customer called' }, own.cookie)).body.refundDue, false);
+  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'cancelled' }, own.cookie)).status, 400);          // not a valid stage to advance from
+  await post('/staff/logout', {}, emp.cookie);
+  assert.equal((await get('/staff/me', emp.cookie)).status, 401);
+});
+
+test('sign-in endpoints are rate limited per client when the limiter is on', { skip }, async () => {
+  const limited = buildApp({ pool: pool!, mailer, apple, config: { ...config, rateLimit: true } });
+  let last = 0;
+  for (let i = 0; i < 12; i++) last = (await call('POST', '/auth/login', { body: { email: 'rl@example.com', password: 'x' }, a: limited })).status;
+  assert.equal(last, 429);
+});

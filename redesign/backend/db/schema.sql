@@ -234,7 +234,7 @@ CREATE TABLE customers (
   whatsapp_optin  boolean NOT NULL DEFAULT false,
   company_name    text,
   tax_number      text,                                  -- company invoices
-  password_hash   text,                                  -- argon2id; NULL when the customer only uses codes / Apple
+  password_hash   text,                                  -- scrypt; NULL when the customer only uses codes / Apple
   apple_sub       text UNIQUE,                           -- Sign in with Apple subject
   marketing_optin boolean NOT NULL DEFAULT false,
   woo_id          bigint UNIQUE,

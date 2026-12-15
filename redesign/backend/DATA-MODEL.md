@@ -48,7 +48,7 @@ Status: **design only**. `db/schema.sql` loads cleanly into PostgreSQL 16 (40 ta
 - `staff.role = 'employee'`: view orders and move them through stages; no product, price, customer or settings access. Enforced in the API, not only in the UI.
 
 ## Sign-in
-Email + password (`argon2id`) or a 6-digit emailed code (`login_codes`: hashed, expires, limited attempts, single use), plus Sign in with Apple (`apple_sub`). Imported WooCommerce customers have no password and sign in by code, so old password hashes are not migrated.
+Email + password (`scrypt`) or a 6-digit emailed code (`login_codes`: hashed, expires, limited attempts, single use), plus Sign in with Apple (`apple_sub`). Imported WooCommerce customers have no password and sign in by code, so old password hashes are not migrated.
 
 ## Open decisions (they change the design)
 1. **Which gateway can charge which currency.** The schema supports charging in each country's currency, but UPayments and Deema must be checked for which currencies they settle in before `by_country` is switched on. Until then everyone is charged in KWD.
@@ -86,3 +86,20 @@ Die-cut cards (`inc/diecut-cards-calculator.php`) run on the server too: sheet 3
 - **Cancelling:** a customer can cancel their own order (signed in, or with the order's tracking link) only while it is still *new*; after that they contact the shop. If a paid order is cancelled it is flagged `refundDue` for the owner.
 - **Customer messages** (ready, out for delivery, delivered, proof ready) are queued in `notifications` in the customer's language (WhatsApp if they opted in, else email). A separate job will send them.
 - `npm test`: 20 tests, `npm run test:db`: 17 tests (real PostgreSQL), typecheck clean. Not built: payment webhooks (the "paid" state is set by hand in the tests), the HTTP layer, sign-in, sending the messages.
+
+## HTTP API and sign-in (built)
+`src/http/app.ts` (Hono) exposes the store and the staff tools; `src/server.ts` runs it (`npm start`, configured by environment variables), `scripts/create-staff.ts` creates the owner and employee accounts. `npm run test:db`: 29 tests against a real PostgreSQL, `npm test`: 20 unit tests, typecheck clean.
+
+**Public:** `GET /products`, `GET /products/:slug`, `POST /price` (live price for lines, coupon and delivery; one error per line, quote-only runs flagged), `POST /orders` (guest or signed in; `Idempotency-Key` header), `GET /orders/:number?token=` (tracking, no sign-in), `POST /orders/:number/cancel`, `POST /orders/:number/proof`.
+**Customer account (optional):** `POST /auth/code/request` and `/auth/code/verify` (6-digit emailed code), `/auth/login` (password), `/auth/apple`, `/auth/logout`, `GET|PATCH /me`, `POST /me/password`, `GET /me/orders`. A verified email takes over the guest orders placed with it.
+**Staff (separate session cookie):** `POST /staff/login|logout`, `GET /staff/me`, `GET /staff/orders[?stage=]`, `GET /staff/orders/:id`, `POST /staff/orders/:id/advance|driver|proof|proof/decision|cancel|notes`.
+
+**Security choices, and the tests that prove them**
+- The catalogue never carries `pricing_config` (cost rates, markups); a price or any unknown field in a request is refused (400).
+- Sessions: random token in an HttpOnly, Secure, SameSite=Lax cookie; only its hash is stored. Customer and staff cookies are separate and not interchangeable.
+- CSRF: JSON only (415 otherwise) plus an allowed-origins check on every write.
+- Sign-in codes: stored as a keyed hash, expire in 10 minutes, single use, at most 5 requests an hour, burned after 5 wrong tries (a test caught the counter being rolled back with the failed request; fixed so wrong guesses are committed). Login failures give the same message whether the account exists or not, and password checks cost the same time either way.
+- Order lookups return "not found" (not "forbidden") for a wrong token or another customer's order, so order numbers cannot be probed. Tracking views carry no staff names, driver details, internal notes or email.
+- Per-IP rate limits on sign-in, price and order creation; internal errors are logged, never returned.
+
+**Not built yet:** the real Apple identity-token check (fails closed until it has Apple's keys and the app id), the real email sender (a dev mailer prints the code), payment webhooks, file upload and virus scanning, saved addresses, and the connection of the storefront and admin previews to this API.

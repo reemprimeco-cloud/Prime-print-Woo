@@ -1,0 +1,66 @@
+import type { Db } from './db/types.ts';
+import { flowFor, type Stage } from './flow.ts';
+
+/** What the public API returns. Never includes pricing_config (cost rates and markups) or anything staff-only. */
+type ProductRow = {
+  id: number; slug_en: string; category: string | null; status: string; in_stock: boolean; name_en: string; name_ar: string | null; short_en: string | null; short_ar: string | null;
+  description_en: string | null; description_ar: string | null; badge_en: string | null; badge_ar: string | null; pricing_model: string; turnaround_days: number; requires_proof: boolean; designer_enabled: boolean;
+};
+
+export async function publicProducts(db: Db, opts: { slug?: string; category?: string } = {}) {
+  const where = ["p.status = 'published'"]; const params: unknown[] = [];
+  if (opts.slug) { params.push(opts.slug); where.push(`p.slug_en = $${params.length}`); }
+  if (opts.category) { params.push(opts.category); where.push(`c.slug = $${params.length}`); }
+  const products = (await db.query<ProductRow>(
+    `SELECT p.id, p.slug_en, c.slug AS category, p.status, p.in_stock, p.name_en, p.name_ar, p.short_en, p.short_ar, p.description_en, p.description_ar, p.badge_en, p.badge_ar,
+            p.pricing_model, p.turnaround_days, p.requires_proof, p.designer_enabled
+       FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE ${where.join(' AND ')} ORDER BY p.position, p.id`, params)).rows;
+  if (!products.length) return [];
+  const ids = products.map(p => p.id);
+  const tiers = (await db.query<{ product_id: number; qty: number; base_price: number }>('SELECT product_id, qty, base_price FROM price_tiers WHERE product_id = ANY($1) ORDER BY qty', [ids])).rows;
+  const groups = (await db.query<{ id: number; product_id: number; key: string; kind: string; label_en: string; label_ar: string; required: boolean }>('SELECT id, product_id, key, kind, label_en, label_ar, required FROM option_groups WHERE product_id = ANY($1) ORDER BY position, id', [ids])).rows;
+  const values = (await db.query<{ group_id: number; key: string; label_en: string; label_ar: string; mult: number; add_price: number; is_default: boolean }>(
+    'SELECT v.group_id, v.key, v.label_en, v.label_ar, v.mult, v.add_price, v.is_default FROM option_values v JOIN option_groups g ON g.id = v.group_id WHERE g.product_id = ANY($1) ORDER BY v.position, v.id', [ids])).rows;
+  const images = (await db.query<{ product_id: number; storage_key: string }>('SELECT pi.product_id, m.storage_key FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = ANY($1) ORDER BY pi.position', [ids])).rows;
+  return products.map(p => {
+    const t = tiers.filter(x => x.product_id === p.id);
+    return {
+      id: p.id, slug: p.slug_en, category: p.category,
+      name: { en: p.name_en, ar: p.name_ar ?? p.name_en }, short: { en: p.short_en ?? '', ar: p.short_ar ?? p.short_en ?? '' },
+      description: { en: p.description_en ?? '', ar: p.description_ar ?? p.description_en ?? '' }, badge: p.badge_en ? { en: p.badge_en, ar: p.badge_ar ?? p.badge_en } : null,
+      pricingModel: p.pricing_model, turnaroundDays: p.turnaround_days, requiresProof: p.requires_proof, designerEnabled: p.designer_enabled, inStock: p.in_stock,
+      fromPrice: p.pricing_model === 'tiered' && t.length ? t[0].base_price : null,
+      tiers: t.map(x => ({ qty: x.qty, price: x.base_price })),
+      options: groups.filter(g => g.product_id === p.id).map(g => ({
+        key: g.key, kind: g.kind, required: g.required, label: { en: g.label_en, ar: g.label_ar },
+        values: values.filter(v => v.group_id === g.id).map(v => ({ key: v.key, label: { en: v.label_en, ar: v.label_ar }, mult: v.mult, add: v.add_price, isDefault: v.is_default })),
+      })),
+      images: images.filter(i => i.product_id === p.id).map(i => i.storage_key),
+    };
+  });
+}
+
+type OrderRow = {
+  id: number; number: string; stage: Stage; delivery_method: 'delivery' | 'pickup'; proof_required: boolean; proof_status: string; subtotal: number; discount: number; delivery_fee: number; total: number;
+  address_snapshot: unknown; placed_at: Date; contact_name: string; customer_id: number | null; guest_email: string | null; eta: Date | null;
+};
+const CUSTOMER_EVENTS = ['created', 'stage_changed', 'proof_sent', 'proof_approved', 'proof_changes', 'cancelled'];
+
+/** The customer's view of an order: no staff names, no internal notes, no driver details. */
+export async function customerOrderView(db: Db, o: OrderRow) {
+  const items = (await db.query<{ product_name_en: string; product_name_ar: string | null; qty: number; unit_price: number; line_total: number; spec: unknown; artwork_kind: string }>(
+    'SELECT product_name_en, product_name_ar, qty, unit_price, line_total, spec, artwork_kind FROM order_items WHERE order_id = $1 ORDER BY position', [o.id])).rows;
+  const pay = (await db.query<{ method: string; status: string; amount: number }>('SELECT method, status, amount FROM payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1', [o.id])).rows[0];
+  const events = (await db.query<{ at: Date; kind: string; to_stage: string | null }>('SELECT at, kind, to_stage FROM order_events WHERE order_id = $1 AND kind = ANY($2) ORDER BY at, id', [o.id, CUSTOMER_EVENTS])).rows;
+  return {
+    number: o.number, stage: o.stage, flow: flowFor({ proofRequired: o.proof_required, deliveryMethod: o.delivery_method }),
+    deliveryMethod: o.delivery_method, address: o.address_snapshot, proof: { required: o.proof_required, status: o.proof_status },
+    totals: { subtotal: o.subtotal, discount: o.discount, delivery: o.delivery_fee, total: o.total }, placedAt: o.placed_at, eta: o.eta,
+    payment: pay ? { method: pay.method, status: pay.status } : null,
+    items: items.map(i => ({ name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, unitPrice: i.unit_price, total: i.line_total, spec: i.spec, artwork: i.artwork_kind })),
+    timeline: events.map(e => ({ at: e.at, kind: e.kind, stage: e.to_stage })),
+  };
+}
+
+export const ORDER_COLUMNS = 'id, number, stage, delivery_method, proof_required, proof_status, subtotal, discount, delivery_fee, total, address_snapshot, placed_at, contact_name, customer_id, guest_email, eta';
+export type { OrderRow };
