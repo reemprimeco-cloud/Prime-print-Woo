@@ -617,3 +617,5 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
   .bag-num .bag-num-in { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: 44px minmax(0, 1fr) 44px; }
   .bag-num.big .bag-num-in { grid-column: auto; grid-row: auto; grid-template-columns: 48px minmax(0, 1fr) 48px; }
 }
+
+.dl-p { transition: x .3s var(--ease), width .3s var(--ease), height .3s var(--ease); }

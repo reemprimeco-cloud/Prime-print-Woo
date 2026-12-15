@@ -16,8 +16,9 @@ export const BAG_CONSTANTS = {
   maxOnlineQty: 2000,   // bigger runs are quoted by hand
 };
 export const BAG_PAPERS = [
-  { id: 'kraft', label: { en: 'Kraft 120gsm', ar: 'كرافت 120 غم' }, mult: 1 },
-  { id: 'white', label: { en: 'White art 170gsm', ar: 'آرت أبيض 170 غم' }, mult: 1.15 },
+  // Paper bags are made on 230gsm or 250gsm only. The 250gsm step (+9%, about the weight ratio) is a placeholder rate like the rest.
+  { id: 'p230', label: { en: '230gsm', ar: '230 غم' }, mult: 1 },
+  { id: 'p250', label: { en: '250gsm', ar: '250 غم' }, mult: 1.09 },
 ];
 export const BAG_HANDLES = [
   { id: 'twisted', label: { en: 'Twisted paper', ar: 'حبل ورقي ملفوف' }, each: 0 },

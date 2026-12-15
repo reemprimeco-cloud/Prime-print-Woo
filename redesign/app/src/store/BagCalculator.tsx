@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
 import { AlertCircle, Ruler } from 'lucide-react';
 import { useLang, useMoney } from '../shared/i18n';
 import { BAG_CONSTANTS, BAG_HANDLES, BAG_LIMITS, BAG_PAPERS, BAG_PRESETS, bagErrors, bagPrice, type BagInput } from '../shared/paperBag';
@@ -7,17 +6,17 @@ import { Segmented } from './ui';
 
 export type BagResult = ReturnType<typeof bagPrice> & { input: BagInput; valid: boolean };
 
-/** Flat dieline of the bag: front, side, back, side, glue flap; top fold and base. */
+/** Provisional flat sheet of the bag (glue flap, front, side, back, side; top fold and base). To be replaced by the correct dieline file from Prime. Plain rects on purpose: motion's `x` would add a second offset on SVG elements. */
 function Dieline({ w, h, d }: { w: number; h: number; d: number }) {
   const { t } = useLang();
   const glue = 1.5, top = 3, base = d / 2 + 1.5;
   const W = glue + 2 * w + 2 * d, H = top + h + base;
   const panels = [[0, glue, 'glue'], [glue, w, 'front'], [glue + w, d, 'side'], [glue + w + d, w, 'back'], [glue + 2 * w + d, d, 'side']] as const;
   return (
-    <svg className="dieline" viewBox={`-2 -2 ${W + 4} ${H + 6}`} role="img" aria-label={t(`Flat sheet ${W.toFixed(1)} by ${H.toFixed(1)} cm`, `الورقة المفرودة ${W.toFixed(1)} × ${H.toFixed(1)} سم`)}>
+    <svg className="dieline" viewBox={`-2 -2 ${W + 4} ${H + 8.5}`} role="img" aria-label={t(`Flat sheet ${W.toFixed(1)} by ${H.toFixed(1)} cm`, `الورقة المفرودة ${W.toFixed(1)} × ${H.toFixed(1)} سم`)}>
       <rect x={0} y={0} width={W} height={H} rx={.4} className="dl-sheet" />
       {panels.map(([x, pw, kind], i) => (
-        <motion.rect key={i} x={x} y={top} width={pw} height={h} className={`dl-p ${kind}`} initial={false} animate={{ x, width: pw, height: h }} transition={{ type: 'spring', stiffness: 220, damping: 26 }} />
+        <rect key={i} x={x} y={top} width={pw} height={h} className={`dl-p ${kind}`} />
       ))}
       <line x1={0} x2={W} y1={top} y2={top} className="dl-fold" />
       <line x1={0} x2={W} y1={top + h} y2={top + h} className="dl-fold" />
@@ -47,7 +46,7 @@ function Num({ id, label, value, onChange, lim, err }: { id: string; label: stri
 export default function BagCalculator({ onChange }: { onChange: (r: BagResult) => void }) {
   const { t, tx } = useLang();
   const money = useMoney();
-  const [i, setI] = useState<BagInput>({ w: 25, h: 32, d: 10, qty: 250, paper: 'kraft', handle: 'twisted' });
+  const [i, setI] = useState<BagInput>({ w: 25, h: 32, d: 10, qty: 250, paper: 'p230', handle: 'twisted' });
   const set = (patch: Partial<BagInput>) => setI(x => ({ ...x, ...patch }));
   const errs = bagErrors(i);
   const valid = Object.keys(errs).length === 0;

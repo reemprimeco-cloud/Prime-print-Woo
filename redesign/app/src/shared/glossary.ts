@@ -42,6 +42,8 @@ export const GLOSSARY: Record<string, string> = {
   'Gloss 350gsm': 'لامع 350 غم',
   'Soft-touch 400gsm': 'ملمس مخملي 400 غم',
   'Cotton 600gsm': 'قطني 600 غم',
+  '230gsm': '230 غم',
+  '250gsm': '250 غم',
   'Kraft 120gsm': 'كرافت 120 غم',
   'White art 170gsm': 'آرت أبيض 170 غم',
   'Offset 80gsm': 'أوفست 80 غم',
