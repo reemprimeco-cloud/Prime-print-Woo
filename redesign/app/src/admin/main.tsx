@@ -1,0 +1,100 @@
+import { StrictMode, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { BarChart3, Bell, Home, Menu, Monitor, Moon, Package, Plug, Plus, Search, Settings, ShoppingCart, Sun, Tag, Users, X } from 'lucide-react';
+import '../shared/tokens.css';
+import './admin.css';
+import { LangProvider, useLang } from '../shared/i18n';
+import { go, useRoute } from '../shared/router';
+import { img } from '../shared/data';
+import { A, AdminProvider, Toast, useAdmin, useTheme } from './ui';
+import Overview from './pages/Overview';
+import { OrdersPage, OrderDetail } from './pages/Orders';
+import { ProductsPage, ProductEditor } from './pages/Products';
+import { CustomersPage, CustomerProfile, OffersPage } from './pages/People';
+import Reports from './pages/Reports';
+import { IntegrationsPage, SettingsPage } from './pages/Setup';
+
+function Shell() {
+  const r = useRoute();
+  const { t, lang, setLang } = useLang();
+  const { orders } = useAdmin();
+  const [theme, setTheme] = useTheme();
+  const [nav, setNav] = useState(false);
+  useEffect(() => { setNav(false); }, [r.join('/')]);
+  const pending = orders.filter(o => o.stage === 'new' || o.stage === 'artwork').length;
+  const items = [
+    { id: '', icon: <Home size={19} />, l: t('Home', 'الرئيسية') },
+    { id: 'orders', icon: <ShoppingCart size={19} />, l: t('Orders', 'الطلبات'), n: pending },
+    { id: 'products', icon: <Package size={19} />, l: t('Products', 'المنتجات') },
+    { id: 'customers', icon: <Users size={19} />, l: t('Customers', 'العملاء') },
+    { id: 'offers', icon: <Tag size={19} />, l: t('Offers & coupons', 'العروض والكوبونات') },
+    { id: 'reports', icon: <BarChart3 size={19} />, l: t('Reports', 'التقارير') },
+    { id: 'integrations', icon: <Plug size={19} />, l: t('Integrations', 'الربط') },
+    { id: 'settings', icon: <Settings size={19} />, l: t('Settings', 'الإعدادات') },
+  ];
+  const cur = r[0] ?? '';
+  let page;
+  switch (cur) {
+    case 'orders': page = r[1] ? <OrderDetail id={+r[1]} /> : <OrdersPage />; break;
+    case 'products': page = r[1] ? <ProductEditor id={r[1]} /> : <ProductsPage />; break;
+    case 'customers': page = r[1] ? <CustomerProfile id={+r[1]} /> : <CustomersPage />; break;
+    case 'offers': page = <OffersPage />; break;
+    case 'reports': page = <Reports />; break;
+    case 'integrations': page = <IntegrationsPage />; break;
+    case 'settings': page = <SettingsPage tab={r[1]} />; break;
+    default: page = <Overview />;
+  }
+  const themeNext = theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system';
+  return (
+    <div className={`shell ${nav ? 'nav-open' : ''}`}>
+      <aside className="side" aria-label={t('Main navigation', 'التنقل الرئيسي')}>
+        <div className="side-top"><A to="" className="brand"><img src={img('logo-navy.png')} alt="Prime" className="logo-l" /><img src={img('logo-white.png')} alt="" className="logo-d" /><span>{t('Back office', 'لوحة التحكم')}</span></A>
+          <button type="button" className="ibtn only-t" onClick={() => setNav(false)} aria-label={t('Close menu', 'إغلاق القائمة')}><X size={18} /></button></div>
+        <nav>
+          {items.map(i => (
+            <A key={i.id} to={i.id} className={cur === i.id ? 'on' : ''} aria-current={cur === i.id ? 'page' : undefined}>
+              {cur === i.id && <motion.span layoutId="side-on" className="side-on" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
+              <span className="side-i">{i.icon}</span><span className="side-l">{i.l}</span>{i.n ? <span className="side-n num">{i.n}</span> : null}
+            </A>
+          ))}
+        </nav>
+        <div className="side-foot">
+          <a href="./" className="side-store" onClick={e => e.preventDefault()}>{t('View store', 'عرض المتجر')} ↗</a>
+          <div className="me"><span className="av">R</span><span><b>Reem</b><small className="muted">{t('Owner', 'المالكة')}</small></span></div>
+        </div>
+      </aside>
+      {nav && <div className="scrim side-scrim" onClick={() => setNav(false)} />}
+      <div className="main">
+        <header className="top">
+          <button type="button" className="ibtn only-t" onClick={() => setNav(true)} aria-label={t('Open menu', 'فتح القائمة')}><Menu size={20} /></button>
+          <label className="gsearch"><Search size={17} /><input placeholder={t('Search orders, customers, products…', 'ابحث عن طلب أو عميل أو منتج…')} aria-label={t('Search', 'بحث')} onKeyDown={e => { if (e.key === 'Enter') go('orders'); }} /><kbd>/</kbd></label>
+          <div className="top-a">
+            <button type="button" className="btn primary sm hide-s" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button>
+            <button type="button" className="ibtn" onClick={() => setTheme(themeNext)} aria-label={t(`Theme: ${theme}`, `المظهر: ${theme === 'dark' ? 'داكن' : theme === 'light' ? 'فاتح' : 'حسب النظام'}`)} title={theme}>{theme === 'dark' ? <Moon size={18} /> : theme === 'light' ? <Sun size={18} /> : <Monitor size={18} />}</button>
+            <button type="button" className="ibtn lang" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>{lang === 'en' ? 'ع' : 'EN'}</button>
+            <button type="button" className="ibtn" aria-label={t('Notifications', 'الإشعارات')} onClick={() => go('orders')}><Bell size={18} /><span className="dot" /></button>
+          </div>
+        </header>
+        <AnimatePresence mode="wait">
+          <motion.main key={r.slice(0, 2).join('/')} className="content" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .22 }}>
+            {page}
+          </motion.main>
+        </AnimatePresence>
+      </div>
+      <Toast />
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <MotionConfig reducedMotion="user">
+      <LangProvider>
+        <AdminProvider>
+          <Shell />
+        </AdminProvider>
+      </LangProvider>
+    </MotionConfig>
+  </StrictMode>,
+);
