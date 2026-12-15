@@ -78,10 +78,21 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
   const money = useMoney();
   const uv = model === 'uv_dtf', die = model === 'diecut_cards';
   const [i, setI] = useState({
-    w: uv ? 5 : die ? 6 : 10, h: uv ? 5 : die ? 9 : 10, qty: uv ? 10 : die ? 100 : 50,
+    w: uv ? 5 : die ? 6 : 10, h: uv ? 5 : die ? 6 : 10, qty: uv ? 10 : die ? 100 : 50,
     shape: (die ? 'circle' : 'rectangle') as ShapeId, extra: false, lamination: '' as '' | 'matt' | 'gloss', sides: 'single' as 'single' | 'double',
   });
-  const set = (patch: Partial<typeof i>) => setI(x => ({ ...x, ...patch }));
+  /** A circle keeps its ratio: width and height are one value (the diameter). */
+  const locked = (sh: string) => sh === 'circle' || sh === 'round';
+  const set = (patch: Partial<typeof i>) => setI(x => {
+    const n = { ...x, ...patch };
+    if (locked(n.shape)) {
+      if ('h' in patch && !('w' in patch)) n.w = n.h;               // edited the height: width follows
+      else if ('shape' in patch && !locked(x.shape)) n.h = n.w;      // just chose circle: use the width as the diameter
+      else n.h = n.w;
+    }
+    return n;
+  });
+  const isCircle = locked(i.shape);
 
   const sizeOk = Number.isFinite(i.w) && i.w >= 0.1 && Number.isFinite(i.h) && i.h >= 0.1;
   const qtyOk = Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 1_000_000;
@@ -130,10 +141,10 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
   return (
     <div className="stickercalc">
       <div className="opt">
-        <div className="opt-h"><span><Ruler size={16} /> {die ? t('Size of one card', 'مقاس البطاقة الواحدة') : t('Size of one piece', 'مقاس القطعة الواحدة')}</span><small className="muted">{t('Width × height, in cm', 'العرض × الارتفاع بالسنتيمتر')}</small></div>
-        <div className="bag-dims two">
-          <Num id="st-w" label={t('Width', 'العرض')} value={i.w} onChange={w => set({ w })} lim={[0.1, 100]} step={0.5} err={!(i.w >= 0.1)} hint={t('cm', 'سم')} />
-          <Num id="st-h" label={t('Height', 'الارتفاع')} value={i.h} onChange={h => set({ h })} lim={[0.1, 100]} step={0.5} err={!(i.h >= 0.1)} hint={t('cm', 'سم')} />
+        <div className="opt-h"><span><Ruler size={16} /> {die ? t('Size of one card', 'مقاس البطاقة الواحدة') : t('Size of one piece', 'مقاس القطعة الواحدة')}</span><small className="muted">{isCircle ? t('Diameter, in cm', 'القطر بالسنتيمتر') : t('Width × height, in cm', 'العرض × الارتفاع بالسنتيمتر')}</small></div>
+        <div className={`bag-dims ${isCircle ? 'one' : 'two'}`}>
+          <Num id="st-w" label={isCircle ? t('Diameter', 'القطر') : t('Width', 'العرض')} value={i.w} onChange={w => set({ w })} lim={[0.1, 100]} step={0.5} err={!(i.w >= 0.1)} hint={isCircle ? t('cm · a circle keeps its ratio', 'سم · الدائرة تحافظ على نسبتها') : t('cm', 'سم')} />
+          {!isCircle && <Num id="st-h" label={t('Height', 'الارتفاع')} value={i.h} onChange={h => set({ h })} lim={[0.1, 100]} step={0.5} err={!(i.h >= 0.1)} hint={t('cm', 'سم')} />}
         </div>
         {!uv && (
           <>
