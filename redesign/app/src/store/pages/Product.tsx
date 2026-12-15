@@ -29,16 +29,6 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
   );
 }
 
-function Accordion({ title, children, open = false }: { title: string; children: React.ReactNode; open?: boolean }) {
-  const [o, setO] = useState(open);
-  return (
-    <div className="acc">
-      <button type="button" aria-expanded={o} onClick={() => setO(!o)}>{title}<ChevronDown size={18} style={{ transform: o ? 'rotate(180deg)' : undefined, transition: 'transform .3s' }} /></button>
-      <AnimatePresence initial={false}>{o && <motion.div className="acc-b" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}><div>{children}</div></motion.div>}</AnimatePresence>
-    </div>
-  );
-}
-
 export default function ProductPage({ slug }: { slug: string }) {
   const { t, tx } = useLang();
   const money = useMoney();
@@ -64,13 +54,15 @@ export default function ProductPage({ slug }: { slug: string }) {
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
   const [file, setFile] = useState<{ name: string; size: number; progress: number } | null>(null);
   const [err, setErr] = useState('');
+  const [specs, setSpecs] = useState(false);
   const [drag, setDrag] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const accept = (f: File) => {
     const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
-    if (!ACCEPT.includes(ext)) { setErr(t('That file type is not supported. Use PDF, AI, EPS, TIFF, PNG or JPG.', 'نوع الملف غير مدعوم. استخدم PDF أو AI أو EPS أو TIFF أو PNG أو JPG.')); return; }
-    if (f.size > 200 * 1024 * 1024) { setErr(t('Files up to 200 MB, please.', 'الحد الأقصى لحجم الملف 200 ميغابايت.')); return; }
+    const nm = `\u2068${f.name}\u2069`; // isolate the file name so it never scrambles Arabic text
+    if (!ACCEPT.includes(ext)) { setErr(t(`${nm} can’t be used: ${ext ? `.${ext} files are` : 'this file type is'} not supported. Upload a PDF, AI, EPS, TIFF, PNG or JPG.`, `تعذّر استخدام ${nm}: ${ext ? `ملفات .${ext} غير مدعومة` : 'نوع الملف غير مدعوم'}. ارفع ملف PDF أو AI أو EPS أو TIFF أو PNG أو JPG.`)); return; }
+    if (f.size > 200 * 1024 * 1024) { const mb = Math.round(f.size / 1048576); setErr(t(`${nm} is ${mb} MB and the limit is 200 MB. Upload a smaller export, or choose “Send it later”.`, `حجم ${nm} ${mb} ميغابايت والحد الأقصى 200. ارفع نسخة أصغر، أو اختر «أرسله لاحقاً».`)); return; }
     setErr('');
     setFile({ name: f.name, size: f.size, progress: 0 });
     let pr = 0;
@@ -81,7 +73,11 @@ export default function ProductPage({ slug }: { slug: string }) {
   const onAdd = () => {
     if (isBag && bag && !bag.valid) { setErr(t('Check the bag size: it is outside the limits.', 'راجع مقاس الكيس، فهو خارج الحدود المسموحة.')); return; }
     if (isBag && bag?.quote) { showToast(t('Quote request sent. We reply within the day.', 'أُرسل طلب عرض السعر، ونرد في نفس اليوم.')); return; }
-    if (!canAdd) { setErr(t('Upload your print file, or choose “Design online” or “Send it later”.', 'ارفع ملف الطباعة، أو اختر «صمّم أونلاين» أو «أرسله لاحقاً».')); return; }
+    if (!canAdd) {
+      setErr(t('Upload your file first, or choose “Design it online” or “Send it later”.', 'ارفع ملفك أولاً، أو اختر «صمّمه أونلاين» أو «أرسله لاحقاً».'));
+      document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      return;
+    }
     add(p, sel, { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value) } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
@@ -153,11 +149,11 @@ export default function ProductPage({ slug }: { slug: string }) {
             </div>
             </>}
 
-            <div className="opt">
-              <div className="opt-h"><span>{t('Artwork', 'ملف التصميم')}</span></div>
-              <div className="art-tabs" role="radiogroup" aria-label={t('Artwork', 'ملف التصميم')}>
-                <button type="button" role="radio" aria-checked={art === 'upload'} className={art === 'upload' ? 'on' : ''} onClick={() => setArt('upload')}><FileUp size={20} /><b>{t('Upload file', 'ارفع ملفك')}</b><small>{t('Print-ready PDF', 'PDF جاهز للطباعة')}</small></button>
-                <button type="button" role="radio" aria-checked={art === 'designer'} disabled={!p.designer} className={art === 'designer' ? 'on' : ''} onClick={() => setArt('designer')}><PenTool size={20} /><b>{t('Design online', 'صمّم أونلاين')}</b><small>{p.designer ? 'Prime Designer' : t('Not for this product', 'غير متاح لهذا المنتج')}</small></button>
+            <div className="opt" id="artwork">
+              <div className="opt-h"><span>{t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}</span></div>
+              <div className="art-tabs" role="radiogroup" aria-label={t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}>
+                <button type="button" role="radio" aria-checked={art === 'upload'} className={art === 'upload' ? 'on' : ''} onClick={() => setArt('upload')}><FileUp size={20} /><b>{t('Upload my file', 'ارفع ملفي')}</b><small>{t('PDF, AI or image', 'PDF أو AI أو صورة')}</small></button>
+                <button type="button" role="radio" aria-checked={art === 'designer'} disabled={!p.designer} className={art === 'designer' ? 'on' : ''} onClick={() => setArt('designer')}><PenTool size={20} /><b>{t('Design it online', 'صمّمه أونلاين')}</b><small>{p.designer ? t('No file? Use Prime Designer', 'لا يوجد ملف؟ استخدم Prime Designer') : t('Not available for this product', 'غير متاح لهذا المنتج')}</small></button>
                 <button type="button" role="radio" aria-checked={art === 'later'} className={art === 'later' ? 'on' : ''} onClick={() => setArt('later')}><Clock size={20} /><b>{t('Send it later', 'أرسله لاحقاً')}</b><small>{t('By WhatsApp or email', 'عبر واتساب أو الإيميل')}</small></button>
               </div>
 
@@ -167,9 +163,18 @@ export default function ProductPage({ slug }: { slug: string }) {
                     {!file ? (
                       <div className={`drop ${drag ? 'over' : ''} ${err ? 'bad' : ''}`} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
                         onDrop={e => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files[0]; if (f) accept(f); }}>
-                        <Upload size={22} />
-                        <p><b>{t('Drop your file here', 'اسحب ملفك هنا')}</b> {t('or', 'أو')} <button type="button" className="linkbtn" onClick={() => inputRef.current?.click()}>{t('browse', 'اختر من جهازك')}</button></p>
-                        <small className="muted">{t('PDF, AI, EPS, TIFF, PNG or JPG · 300 dpi · 3 mm bleed · up to 200 MB', 'PDF أو AI أو EPS أو TIFF أو PNG أو JPG · دقة 300 · هامش قص 3 مم · حتى 200 ميغابايت')}</small>
+                        <Upload size={22} aria-hidden />
+                        <b>{t('We check every file before printing.', 'نراجع كل ملف قبل الطباعة.')}</b>
+                        <button type="button" className="btn ghost sm" onClick={() => inputRef.current?.click()}>{t('Choose file', 'اختر الملف')}</button>
+                        <small className="muted drop-hint">{t('or drop it here', 'أو اسحبه وأفلته هنا')}</small>
+                        <button type="button" className="linkbtn" aria-expanded={specs} aria-controls="file-specs" onClick={() => setSpecs(!specs)}>{t('What files work?', 'ما الملفات المقبولة؟')}</button>
+                        {specs && (
+                          <ul id="file-specs" className="file-specs">
+                            <li>{t('Best: a PDF at the product’s size, with 3 mm of extra image past the cut line on every edge (bleed).', 'الأفضل: ملف PDF بمقاس المنتج مع امتداد للتصميم 3 مم خارج خط القص من كل جهة (هامش القص).')}</li>
+                            <li>{t('Colours in CMYK, 300 dpi, text converted to outlines.', 'ألوان CMYK ودقة 300 ونصوص محوّلة إلى منحنيات.')}</li>
+                            <li>{t('Also accepted: AI, EPS, TIFF, PNG and JPG, up to 200 MB.', 'نقبل أيضاً AI وEPS وTIFF وPNG وJPG حتى 200 ميغابايت.')}</li>
+                          </ul>
+                        )}
                         <input ref={inputRef} type="file" hidden accept={ACCEPT.map(x => '.' + x).join(',')} onChange={e => { const f = e.target.files?.[0]; if (f) accept(f); }} />
                       </div>
                     ) : (
@@ -184,12 +189,12 @@ export default function ProductPage({ slug }: { slug: string }) {
                 )}
                 {art === 'designer' && (
                   <motion.div key="ds" className="info-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                    <PenTool size={20} /><div><b>{t('Prime Designer opens after you add to cart', 'يفتح Prime Designer بعد الإضافة للسلة')}</b><p className="muted small">{t('Your design is saved to the order and exported as a print-ready file.', 'يُحفظ تصميمك مع الطلب ويُصدَّر كملف جاهز للطباعة.')}</p></div>
+                    <PenTool size={20} /><div><b>{t('You’ll design it in Prime Designer after adding to cart', 'ستصمّمه في Prime Designer بعد الإضافة للسلة')}</b><p className="muted small">{t('Your design is saved with the order as a print-ready file.', 'يُحفظ تصميمك مع الطلب كملف جاهز للطباعة.')}</p></div>
                   </motion.div>
                 )}
                 {art === 'later' && (
                   <motion.div key="lt" className="info-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                    <Clock size={20} /><div><b>{t('We will message you for the file', 'سنتواصل معك لاستلام الملف')}</b><p className="muted small">{p.proof ? t('Production starts once the file arrives and you approve the proof.', 'يبدأ التنفيذ بعد وصول الملف وموافقتك على البروفة.') : t('Production starts once the file arrives and we have checked it.', 'يبدأ التنفيذ بعد وصول الملف ومراجعتنا له.')}</p></div>
+                    <Clock size={20} /><div><b>{t('We’ll message you for the file', 'سنراسلك لاستلام الملف')}</b><p className="muted small">{p.proof ? t('Printing starts once your file arrives and you approve the proof.', 'تبدأ الطباعة بعد وصول ملفك وموافقتك على البروفة.') : t('Printing starts once your file arrives and we’ve checked it.', 'تبدأ الطباعة بعد وصول ملفك ومراجعتنا له.')}</p></div>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -197,9 +202,6 @@ export default function ProductPage({ slug }: { slug: string }) {
             </div>
           </div>
 
-          <Accordion title={t('Artwork guidelines', 'إرشادات الملف')}>
-            <p className="muted">{t('CMYK, 300 dpi, 3 mm bleed on every edge, fonts outlined. We check every file before printing.', 'ألوان CMYK، دقة 300، هامش قص 3 مم من كل جهة، والخطوط محوّلة. نراجع كل ملف قبل الطباعة.')}</p>
-          </Accordion>
         </div>
 
         <aside className="pdp-buy">

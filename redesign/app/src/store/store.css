@@ -594,3 +594,11 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 }
 /* four quantity presets read as a balanced 2 x 2 on phones, never 3 + 1 */
 @media (max-width: 520px) { .qty-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* upload step: one clear action, specs on demand */
+.drop { gap: 8px; }
+.drop > b { font-weight: 600; color: var(--navy); font-size: 15px; }
+.file-specs { margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; text-align: start; font-size: 13.5px; color: var(--ink-2); max-width: 46ch; }
+.file-specs li { padding-inline-start: 14px; position: relative; }
+.file-specs li::before { content: ''; position: absolute; inset-inline-start: 0; top: .6em; width: 5px; height: 5px; border-radius: 1px; background: var(--sky); }
+@media (hover: none) { .drop-hint { display: none; } }

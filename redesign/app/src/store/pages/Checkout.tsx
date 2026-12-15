@@ -39,7 +39,7 @@ export function CartPage() {
                     <div className="line-top"><h3><A to={`product/${p.slug}`}>{tx(p.name)}</A></h3><b className="num">{money(pr.total)}</b></div>
                     <p className="muted small">{pr.spec.map(x => tx(x)).join(' · ')} · <span className="num">{pr.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
                     <div className="line-f">
-                      <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File to follow', 'الملف لاحقاً')}</>}</span>
+                      <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span>
                       <button type="button" className="linkbtn danger" onClick={() => remove(l.key)}><Trash2 size={15} />{t('Remove', 'حذف')}</button>
                     </div>
                   </div>
@@ -309,7 +309,7 @@ export function ConfirmationPage() {
   const steps = useMemo(() => [
 
     { h: t('Order received', 'استلمنا طلبك'), p: t('Paid and confirmed.', 'تم الدفع والتأكيد.'), done: true },
-    { h: t('Artwork check', 'مراجعة الملف'), p: t('Our team checks size, bleed and colours.', 'نراجع المقاس والهوامش والألوان.') },
+    { h: t('Artwork check', 'مراجعة الملف'), p: t('Our team checks the size, margins and colours.', 'نراجع المقاس والهوامش والألوان.') },
     ...(needsProof ? [{ h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('Sent to your email and WhatsApp, usually the same day.', 'تصلك على الإيميل وواتساب، غالباً في نفس اليوم.') }] : []),
     { h: t('Printing', 'الطباعة'), p: needsProof ? t('Starts as soon as you approve.', 'تبدأ فور موافقتك.') : t('Starts as soon as we have checked your file.', 'تبدأ فور مراجعتنا لملفك.') },
     { h: o.pickup ? t('Ready for pick up', 'جاهز للاستلام') : t('Out for delivery', 'خرج للتوصيل'), p: o.pickup ? t('We will message you.', 'سنراسلك.') : t('Track the driver live from your account.', 'تابع المندوب مباشرة من حسابك.') },

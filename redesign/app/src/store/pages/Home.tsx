@@ -53,7 +53,7 @@ function Steps() {
   const steps = [
     { icon: <Palette size={22} />, h: t('Pick and price', 'اختر واحسب السعر'), p: t('Choose size, paper and finish. The price updates as you go, in KWD.', 'اختر المقاس والورق والتشطيب، ويتحدّث السعر مباشرة بالدينار.') },
     { icon: <FileUp size={22} />, h: t('Upload or design', 'ارفع ملفك أو صمّمه'), p: t('Send a print-ready PDF, or design it online with Prime Designer.', 'أرسل ملف PDF جاهزاً للطباعة، أو صمّمه أونلاين عبر Prime Designer.') },
-    { icon: <ShieldCheck size={22} />, h: t('We check your file', 'نراجع ملفك'), p: t('We check size, bleed and colours before printing. When a proof helps, we send one for your OK.', 'نراجع المقاس والهوامش والألوان قبل الطباعة، وعند الحاجة نرسل لك بروفة لموافقتك.') },
+    { icon: <ShieldCheck size={22} />, h: t('We check your file', 'نراجع ملفك'), p: t('We check the size, margins and colours before printing. When a proof helps, we send one for your OK.', 'نراجع المقاس والهوامش والألوان قبل الطباعة، وعند الحاجة نرسل لك بروفة لموافقتك.') },
     { icon: <Truck size={22} />, h: t('Delivered to your door', 'يصلك حتى الباب'), p: t('Ships within 48 hours of approval, anywhere in Kuwait.', 'يُشحن خلال 48 ساعة من الموافقة، لأي منطقة في الكويت.') },
   ];
   const [i, setI] = useState(0);
