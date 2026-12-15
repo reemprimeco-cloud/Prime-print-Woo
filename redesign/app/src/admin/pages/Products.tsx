@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Check, Copy, ImagePlus, Languages, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
@@ -7,7 +7,7 @@ import { categories, defaultSelection, img, priceOf, products as seed, type Opti
 import { go } from '../../shared/router';
 import { A, Card, Field, PageHead, Pill, Tabs, Toggle, useAdmin } from '../ui';
 
-/* ---------- auto-translation (prototype stand-in) ----------
+/* ---------- glossary-only fallback (used when Claude is not reachable) ----------
    Production: on save, the server sends the English text plus GLOSSARY to a
    machine-translation model and stores the Arabic on the product (the theme's
    existing _prime_ar_* meta). Here: exact catalogue/glossary matches, otherwise
@@ -74,31 +74,83 @@ function blankProduct(): Product {
   return { id: Date.now(), slug: 'new', cat: 'stationery', status: 'draft', stock: 'in', sold: 0, arStatus: 'auto', name: { en: '', ar: '' }, short: { en: '', ar: '' }, images: ['digital-download.jpg'], tiers: [[100, 5], [250, 9], [500, 15]], options: [PRESETS[1]], turnaround: 2, designer: true };
 }
 
+type SampleFn = { json: (input: string, opts?: { modelTier?: 'quick' | 'default' | 'complex'; cache?: boolean }) => Promise<unknown> };
+declare global { interface Window { claude?: { use: (name: string) => Promise<unknown> } } }
+const BRANDS = /^(Prime|Deema|KNET|UPayments|Apple|Pay|Visa|Mastercard|PDF|CMYK|UV|DTF|A[3-6])$/i;
+
+/** Real translation through the page's `sample` capability (the viewer's
+ *  Claude). The glossary is passed as required terminology; exact catalogue
+ *  matches skip the call. Falls back to the glossary-only preview when the
+ *  capability is not available in this view. */
+async function translateWithClaude(en: { name: string; short: string }): Promise<{ name: string; short: string; unsure: string[] } | null> {
+  const sample = (await window.claude?.use('sample').catch(() => null)) as SampleFn | null;
+  if (!sample) return null;
+  const prompt = [
+    'Translate this product copy for a print shop in Kuwait from English into natural, clear Modern Standard Arabic (not stiff, not overly formal). It will appear on the Arabic storefront.',
+    'Rules:',
+    '- When an English term from the glossary appears, use its Arabic exactly as given.',
+    '- Keep numbers and sizes as Western digits; write cm as سم and gsm as غم.',
+    '- Keep brand names in Latin letters (Prime, Deema, KNET, Apple Pay).',
+    '- No English words may remain except those brand names.',
+    '- Return only JSON: {"name": string, "short": string, "unsure": string[]} where "unsure" lists any English words or phrases whose Arabic you are not certain of (empty if none).',
+    `Glossary (English → Arabic): ${JSON.stringify(GLOSSARY)}`,
+    `Product name: ${JSON.stringify(en.name)}`,
+    `Short description: ${JSON.stringify(en.short)}`,
+  ].join('\n');
+  const out = await sample.json(prompt, { modelTier: 'default' }) as { name?: unknown; short?: unknown; unsure?: unknown };
+  const name = typeof out?.name === 'string' ? out.name : '';
+  const short = typeof out?.short === 'string' ? out.short : '';
+  const unsure = Array.isArray(out?.unsure) ? out.unsure.filter((x): x is string => typeof x === 'string').slice(0, 8) : [];
+  // Safety net: flag any Latin word left behind that is not a brand.
+  const left = `${name} ${short}`.match(/[A-Za-z][A-Za-z'-]+/g)?.filter(w => !BRANDS.test(w)) ?? [];
+  return { name, short, unsure: [...new Set([...unsure, ...left])] };
+}
+
 function ArabicPanel({ en, ar, status, onChange }: { en: { name: string; short: string }; ar: { name: string; short: string }; status: Product['arStatus']; onChange: (ar: { name: string; short: string }, status: Product['arStatus']) => void }) {
   const { t } = useLang();
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
-  const [unknown, setUnknown] = useState<string[]>([]);
-  const run = () => {
-    setBusy(true);
-    const n = translate(en.name), s = translate(en.short);
-    window.setTimeout(() => { setBusy(false); setUnknown([...n.unknown, ...s.unknown]); onChange({ name: n.ar, short: s.ar }, 'auto'); }, 650);
+  const [unsure, setUnsure] = useState<string[]>([]);
+  const [mode, setMode] = useState<'ai' | 'glossary' | 'catalogue' | null>(null);
+  const [err, setErr] = useState('');
+  const [source, setSource] = useState(`${en.name}|${en.short}`);
+  const stale = `${en.name}|${en.short}` !== source && status !== 'edited';
+  const empty = !en.name.trim() && !en.short.trim();
+
+  const run = async () => {
+    if (empty || busy) return;
+    setErr(''); setBusy(true);
+    const key = `${en.name}|${en.short}`;
+    try {
+      if ((!en.name || KNOWN[en.name]) && (!en.short || KNOWN[en.short])) {
+        onChange({ name: KNOWN[en.name] ?? '', short: KNOWN[en.short] ?? '' }, 'auto'); setUnsure([]); setMode('catalogue');
+      } else {
+        const r = await translateWithClaude(en);
+        if (r) { onChange({ name: r.name, short: r.short }, 'auto'); setUnsure(r.unsure); setMode('ai'); }
+        else {
+          const n = translate(en.name), s = translate(en.short);
+          onChange({ name: n.ar, short: s.ar }, 'auto'); setUnsure([...n.unknown, ...s.unknown]); setMode('glossary');
+        }
+      }
+      setSource(key);
+    } catch (e) {
+      const code = (e as { code?: string })?.code;
+      setErr(code === 'not_granted' ? t('Translation was not allowed in this view. You can still type the Arabic with “Edit Arabic”.', 'لم يُسمح بالترجمة في هذا العرض. يمكنك كتابة العربي عبر «تعديل العربي».')
+        : code === 'rate_limited' ? t('Too many requests. Try again in a minute.', 'طلبات كثيرة، حاول بعد دقيقة.')
+        : t('Translation failed. Try again.', 'تعذّرت الترجمة، حاول مجدداً.'));
+    } finally { setBusy(false); }
   };
-  // Re-translate automatically when the English changes, unless Arabic was edited by hand (locked).
-  const first = useRef(`${en.name}|${en.short}`);
-  useEffect(() => {
-    if (status === 'edited' || `${en.name}|${en.short}` === first.current) return;
-    first.current = '';
-    const id = window.setTimeout(run, 700);
-    return () => window.clearTimeout(id);
-  }, [en.name, en.short]); // eslint-disable-line
+
+  const badge = busy ? <span className="muted small"><RefreshCw size={14} className="spin" /> {t('Translating…', 'جارٍ الترجمة…')}</span>
+    : status === 'edited' ? <Pill tone="info">{t('Edited by hand, locked', 'معدّل يدوياً، مقفل')}</Pill>
+    : stale ? <Pill tone="warn">{t('English changed', 'تغيّر الإنجليزي')}</Pill>
+    : unsure.length ? <Pill tone="warn">{t(`${unsure.length} to review`, `${unsure.length} للمراجعة`)}</Pill>
+    : status === 'reviewed' ? <Pill tone="ok">{t('Reviewed', 'تمت المراجعة')}</Pill>
+    : ar.name ? <Pill tone="ok">{t('Translated', 'مترجم')}</Pill> : null;
+
   return (
-    <Card className="ar-panel" title={<span className="ar-title"><Languages size={18} />{t('Arabic (automatic)', 'العربية (تلقائي)')}</span>}
-      action={busy ? <span className="muted small"><RefreshCw size={14} className="spin" /> {t('Translating…', 'جارٍ الترجمة…')}</span>
-        : status === 'edited' ? <Pill tone="info">{t('Edited by hand, locked', 'معدّل يدوياً، مقفل')}</Pill>
-        : unknown.length ? <Pill tone="warn">{t(`${unknown.length} terms to review`, `${unknown.length} مصطلحات للمراجعة`)}</Pill>
-        : <Pill tone="ok">{t('Glossary-checked', 'مطابق للمسرد')}</Pill>}>
-      <div dir="rtl" lang="ar" className="ar-body">
+    <Card className="ar-panel" title={<span className="ar-title"><Languages size={18} />{t('Arabic (automatic)', 'العربية (تلقائي)')}</span>} action={badge}>
+      <div dir="rtl" lang="ar" className={`ar-body ${busy ? 'busy' : ''}`}>
         {edit ? (
           <>
             <Field label="اسم المنتج"><input className="inp" value={ar.name} onChange={e => onChange({ ...ar, name: e.target.value }, 'edited')} /></Field>
@@ -106,18 +158,22 @@ function ArabicPanel({ en, ar, status, onChange }: { en: { name: string; short: 
           </>
         ) : (
           <>
-            <p className="ar-name">{ar.name || <span className="muted">يظهر الاسم العربي هنا تلقائياً</span>}</p>
-            <p className="muted">{ar.short || 'ويظهر الوصف بعد كتابته بالإنجليزي.'}</p>
+            <p className="ar-name">{ar.name || <span className="muted">اكتب الاسم بالإنجليزي ثم اضغط «ترجم للعربية»</span>}</p>
+            <p className="muted">{ar.short || 'ويظهر الوصف العربي هنا.'}</p>
           </>
         )}
       </div>
-      {unknown.length > 0 && status !== 'edited' && <p className="xs warn-t">{t('Not in the glossary yet:', 'غير موجودة في المسرد بعد:')} {unknown.map(u => <code key={u}>{u}</code>)} — {t('add them once in Settings › Languages and every product reuses them.', 'أضفها مرة واحدة في الإعدادات › اللغات وتُستخدم لكل المنتجات.')}</p>}
+      {stale && !busy && !empty && <p className="xs warn-t">{t('The English changed after the last translation. Translate again before publishing.', 'تغيّر النص الإنجليزي بعد آخر ترجمة. ترجم مجدداً قبل النشر.')}</p>}
+      {unsure.length > 0 && !stale && status !== 'edited' && <p className="xs warn-t">{t('Please check:', 'يرجى مراجعة:')} {unsure.map(u => <code key={u}>{u}</code>)} — {t('add a term once in Settings › Languages and every product reuses it.', 'أضف المصطلح مرة واحدة في الإعدادات › اللغات وتستخدمه كل المنتجات.')}</p>}
+      {mode === 'glossary' && <p className="xs muted">{t('Translation service is not available in this view, so this is a glossary-only preview. Full sentences are translated when the page runs inside Claude.', 'خدمة الترجمة غير متاحة في هذا العرض، فهذه معاينة من المسرد فقط. تُترجم الجمل كاملة عند فتح الصفحة داخل Claude.')}</p>}
+      {err && <p className="xs warn-t" role="alert">{err}</p>}
       <div className="btns">
+        <button type="button" className={`btn sm ${stale || !ar.name ? 'primary' : 'ghost'}`} disabled={busy || empty} onClick={() => { if (status === 'edited') onChange(ar, 'auto'); run(); }}>
+          <Languages size={14} />{ar.name ? t('Translate again', 'إعادة الترجمة') : t('Translate to Arabic', 'ترجم للعربية')}</button>
         <button type="button" className="btn ghost sm" onClick={() => setEdit(!edit)}>{edit ? t('Done', 'تم') : t('Edit Arabic', 'تعديل العربي')}</button>
-        <button type="button" className="btn ghost sm" onClick={() => { onChange(ar, 'auto'); run(); }}><RefreshCw size={14} />{t('Re-translate', 'إعادة الترجمة')}</button>
-        {status !== 'reviewed' && !edit && <button type="button" className="btn ghost sm" onClick={() => onChange(ar, 'reviewed')}><Check size={14} />{t('Mark reviewed', 'تمت المراجعة')}</button>}
+        {status !== 'reviewed' && !edit && ar.name && !stale && <button type="button" className="btn ghost sm" onClick={() => { onChange(ar, 'reviewed'); setUnsure([]); }}><Check size={14} />{t('Mark reviewed', 'تمت المراجعة')}</button>}
       </div>
-      <p className="muted xs">{t('Option names (paper, finish, sizes) come from the glossary, so they are always exact. The storefront never translates on the fly.', 'أسماء الخيارات (الورق والتشطيب والمقاسات) تأتي من المسرد، فتكون دقيقة دائماً. ولا يترجم المتجر أثناء العرض.')}</p>
+      <p className="muted xs">{t('Option names (paper, finish, sizes) come from the glossary, so they are always exact. Titles and descriptions are translated by Claude with the glossary as required terms. The storefront shows the saved Arabic and never translates on the fly.', 'أسماء الخيارات (الورق والتشطيب والمقاسات) تأتي من المسرد فتكون دقيقة دائماً. العنوان والوصف يترجمهما Claude مع إلزامه بمصطلحات المسرد. والمتجر يعرض العربي المحفوظ ولا يترجم أثناء العرض.')}</p>
     </Card>
   );
 }

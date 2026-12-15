@@ -391,3 +391,5 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .viewas .inp { min-height: 36px; font-size: 14px; }
 .noaccess { display: grid; justify-items: center; text-align: center; gap: 12px; padding: 80px 16px; color: var(--ink-2); }
 .noaccess h1 { font-size: 24px; color: var(--ink); }
+
+.ar-body.busy { opacity: .55; transition: opacity .2s; }
