@@ -662,3 +662,7 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 .bag-num button, .bag-num-in button, .bnum button { min-width: 44px; min-height: 44px; }
 .about-list a, .page li > span > a { display: inline-flex; align-items: center; min-height: 44px; }
 .cart-list a:not(.btn), .cline a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
+.ftr-brand .ftr-tag { margin: 12px 0 0; font-size: 12px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.9); }
+[dir=rtl] .ftr-brand .ftr-tag { letter-spacing: 0; font-size: 14px; }
+.ftr-brand .ftr-tag + p { margin-top: 6px; }
+.hero h1 { max-width: 12ch; }

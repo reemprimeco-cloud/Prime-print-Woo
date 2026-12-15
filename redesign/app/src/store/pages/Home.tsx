@@ -103,7 +103,7 @@ export default function HomePage() {
         <div className="hero-card">
           <div className="hero-copy">
             <Reveal><span className="pill"><span className="mark" />{t('Delivery across Kuwait', 'توصيل لجميع مناطق الكويت')}</span></Reveal>
-            <Reveal delay={.05}><h1>{t('If it can be printed, we already print it.', 'كل ما يُطبع… نطبعه.')}</h1></Reveal>
+            <Reveal delay={.05}><h1>{t('You Design. We Print.', 'أنت تصمّم. ونحن نطبع.')}</h1></Reveal>
             <Reveal delay={.1}><p className="lead">{t('Business cards, boxes, bags and labels. Upload your file or design it online, and we print and deliver.', 'بطاقات أعمال وعلب وأكياس وملصقات. ارفع ملفك أو صمّمه أونلاين، ونطبعها ونوصلها لك.')}</p></Reveal>
             <Reveal delay={.15} className="btns">
               <A to="shop" className="btn primary">{t('Shop products', 'تسوّق المنتجات')}<Arrow /></A>

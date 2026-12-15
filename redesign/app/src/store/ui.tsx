@@ -252,7 +252,8 @@ export function Footer() {
       <div className="wrap ftr-in">
         <div className="ftr-brand">
           <Logo white />
-          <p>{t('A creative printing studio in Kuwait. If it can be printed, we already print it.', 'استوديو طباعة إبداعي في الكويت. كل ما يُطبع… نطبعه.')}</p>
+          <p className="ftr-tag">{t('Quality with Integrity', 'الجودة بنزاهة')}</p>
+          <p>{t('Your Printing, Made Simple. A creative printing studio in Kuwait.', 'طباعتك، ببساطة. استوديو طباعة إبداعي في الكويت.')}</p>
           <div className="pay-logos"><span className="knet">KNET</span><span>VISA</span><span>Mastercard</span><span>Apple Pay</span><img src={img('deema.png')} alt="Deema" /></div>
         </div>
         <div><h4>{t('Shop', 'المتجر')}</h4>{categories.slice(0, 5).map(c => <A key={c.id} to={`shop/${c.id}`}>{t(c.name.en, c.name.ar)}</A>)}</div>
