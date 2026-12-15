@@ -33,7 +33,7 @@ function Piece({ shape, w, h, cls }: { shape: ShapeId; w: number; h: number; cls
     case 'star': return <polygon className={cls} points={pts([[.5, 0], [.62, .36], [1, .38], [.7, .6], [.81, 1], [.5, .76], [.19, 1], [.3, .6], [0, .38], [.38, .36]])} />;
     case 'hexagon': return <polygon className={cls} points={pts([[.25, 0], [.75, 0], [1, .5], [.75, 1], [.25, 1], [0, .5]])} />;
     case 'triangle': return <polygon className={cls} points={pts([[.5, 0], [1, 1], [0, 1]])} />;
-    case 'heart': return <path className={cls} d={`M${w / 2} ${h} C${-w * .25} ${h * .45} ${w * .15} ${-h * .1} ${w / 2} ${h * .3} C${w * .85} ${-h * .1} ${w * 1.25} ${h * .45} ${w / 2} ${h}Z`} />;
+    case 'heart': return <path className={cls} d={`M${w * .5} ${h} C${w * .1} ${h * .68} 0 ${h * .42} 0 ${h * .27} C0 ${h * .1} ${w * .12} 0 ${w * .27} 0 C${w * .4} 0 ${w * .47} ${h * .08} ${w * .5} ${h * .2} C${w * .53} ${h * .08} ${w * .6} 0 ${w * .73} 0 C${w * .88} 0 ${w} ${h * .1} ${w} ${h * .27} C${w} ${h * .42} ${w * .9} ${h * .68} ${w * .5} ${h}Z`} />;
     case 'custom': return <rect width={w} height={h} rx={Math.min(w, h) * .3} className={`${cls} dash`} />;
     default: return <rect width={w} height={h} rx={Math.min(w, h) * .06} className={cls} />;
   }
@@ -81,8 +81,8 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
     w: uv ? 5 : die ? 6 : 10, h: uv ? 5 : die ? 6 : 10, qty: uv ? 10 : die ? 100 : 50,
     shape: (die ? 'circle' : 'rectangle') as ShapeId, extra: false, lamination: '' as '' | 'matt' | 'gloss', sides: 'single' as 'single' | 'double',
   });
-  /** A circle or a square keeps its ratio: width and height are one value (the diameter, or the side). */
-  const locked = (sh: string) => sh === 'circle' || sh === 'round' || sh === 'square';
+  /** Circle, square, star and heart keep their ratio: width and height are one value (diameter, side, or overall size). */
+  const locked = (sh: string) => ['circle', 'round', 'square', 'star', 'heart'].includes(sh);
   const set = (patch: Partial<typeof i>) => setI(x => {
     const n = { ...x, ...patch };
     if (locked(n.shape)) {
@@ -94,6 +94,7 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
   });
   const isCircle = locked(i.shape);                         // any ratio-locked shape
   const isSquare = i.shape === 'square';
+  const isSized = i.shape === 'star' || i.shape === 'heart';   // star and heart: one overall size
 
   const sizeOk = Number.isFinite(i.w) && i.w >= 0.1 && Number.isFinite(i.h) && i.h >= 0.1;
   const qtyOk = Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 1_000_000;
@@ -142,9 +143,9 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
   return (
     <div className="stickercalc">
       <div className="opt">
-        <div className="opt-h"><span><Ruler size={16} /> {die ? t('Size of one card', 'مقاس البطاقة الواحدة') : t('Size of one piece', 'مقاس القطعة الواحدة')}</span><small className="muted">{isSquare ? t('Side, in cm', 'الضلع بالسنتيمتر') : isCircle ? t('Diameter, in cm', 'القطر بالسنتيمتر') : t('Width × height, in cm', 'العرض × الارتفاع بالسنتيمتر')}</small></div>
+        <div className="opt-h"><span><Ruler size={16} /> {die ? t('Size of one card', 'مقاس البطاقة الواحدة') : t('Size of one piece', 'مقاس القطعة الواحدة')}</span><small className="muted">{isSized ? t('Overall size, in cm', 'الحجم الكلي بالسنتيمتر') : isSquare ? t('Side, in cm', 'الضلع بالسنتيمتر') : isCircle ? t('Diameter, in cm', 'القطر بالسنتيمتر') : t('Width × height, in cm', 'العرض × الارتفاع بالسنتيمتر')}</small></div>
         <div className={`bag-dims ${isCircle ? 'one' : 'two'}`}>
-          <Num id="st-w" label={isSquare ? t('Side', 'الضلع') : isCircle ? t('Diameter', 'القطر') : t('Width', 'العرض')} value={i.w} onChange={w => set({ w })} lim={[0.1, 100]} step={0.5} err={!(i.w >= 0.1)} hint={isSquare ? t('cm · a square keeps its ratio', 'سم · المربع يحافظ على نسبته') : isCircle ? t('cm · a circle keeps its ratio', 'سم · الدائرة تحافظ على نسبتها') : t('cm', 'سم')} />
+          <Num id="st-w" label={isSized ? t('Size', 'الحجم') : isSquare ? t('Side', 'الضلع') : isCircle ? t('Diameter', 'القطر') : t('Width', 'العرض')} value={i.w} onChange={w => set({ w })} lim={[0.1, 100]} step={0.5} err={!(i.w >= 0.1)} hint={isSized ? t('cm · keeps its ratio', 'سم · يحافظ على نسبته') : isSquare ? t('cm · a square keeps its ratio', 'سم · المربع يحافظ على نسبته') : isCircle ? t('cm · a circle keeps its ratio', 'سم · الدائرة تحافظ على نسبتها') : t('cm', 'سم')} />
           {!isCircle && <Num id="st-h" label={t('Height', 'الارتفاع')} value={i.h} onChange={h => set({ h })} lim={[0.1, 100]} step={0.5} err={!(i.h >= 0.1)} hint={t('cm', 'سم')} />}
         </div>
         {!uv && (
