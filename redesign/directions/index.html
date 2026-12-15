@@ -1,0 +1,323 @@
+<title>Prime storefront directions</title>
+<meta name="claude:search" content="Three visual direction options for a print shop storefront redesign, each shown as a hero slider and one product card with a live price. Toggle between English and Arabic right-to-left layouts and compare a light proof-sheet look, a dark navy look and a soft stacked-paper look. Similar to a design mood board or style tile.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200;300;400;500&family=IBM+Plex+Sans+Arabic:wght@300;400;500&family=Readex+Pro:wght@200;300;400;500&family=Tajawal:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--navy:#10254A;--deep:#08132A;--sky:#7CA5C4;--sky-ink:#3F6F96;--mist:#F4F7F9;--line:rgba(16,37,74,.12);--soft:rgba(8,19,42,.62);--ok:#1D7A4F;--ease:cubic-bezier(.22,1,.36,1)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:76px}
+body{margin:0;background:#fff;color:var(--deep);font:300 16px/1.6 Montserrat,system-ui,sans-serif;overflow-x:clip}
+[dir=rtl] body,[dir=rtl] .ar{font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;letter-spacing:0!important}
+img{display:block;max-width:100%}
+button{font:inherit;color:inherit;cursor:pointer}
+.wrap{max-width:1240px;margin-inline:auto;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:14px;min-height:64px;flex-wrap:wrap;padding-block:8px}
+.top img{height:30px;width:auto}
+.top .nav{display:flex;gap:4px;margin-inline-start:auto;flex-wrap:wrap}
+.top .nav a,.lang{min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border:1px solid var(--line);color:var(--navy);text-decoration:none;font-size:14px;background:#fff}
+.top .nav a:hover,.lang:hover{border-color:var(--navy)}
+.lang{font-family:'IBM Plex Sans Arabic',Montserrat,sans-serif}
+.intro{padding-block:40px 8px}
+.intro h1{font-weight:200;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 10px;color:var(--navy)}
+.intro p{max-width:68ch;color:var(--soft);margin:0}
+.dir-head{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;padding-block:56px 18px;border-top:1px solid var(--line);margin-top:48px}
+.dir-head .tag{width:44px;height:44px;display:grid;place-items:center;background:var(--navy);color:#fff;font-weight:400}
+.dir-head h2{margin:0;font-weight:300;font-size:clamp(24px,3vw,34px);color:var(--navy)}
+.dir-head p{margin:0;flex-basis:100%;color:var(--soft);max-width:80ch}
+.chips{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+.chips span{font-size:13px;padding:4px 10px;background:var(--mist);color:var(--navy)}
+.stage{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);gap:24px;align-items:stretch}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}}
+.mark{display:inline-block;width:9px;height:9px;background:var(--sky);flex:none}
+.price bdi{font-variant-numeric:tabular-nums}
+
+/* ============ A — Proof sheet ============ */
+.A{--r:0}
+.A .hero{position:relative;border:1px solid var(--line);background:#fff;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);min-height:460px}
+@media(max-width:700px){.A .hero{grid-template-columns:minmax(0,1fr)}}
+.A .copy{padding:clamp(24px,4vw,48px);display:flex;flex-direction:column;justify-content:center;gap:18px;position:relative;z-index:1}
+.A .eyebrow{display:flex;align-items:center;gap:10px;color:var(--sky-ink);font-size:13px;font-weight:400}
+.A h3{font-weight:200;font-size:clamp(34px,4.6vw,60px);line-height:1.02;margin:0;color:var(--navy)}
+[dir=rtl] .A h3{font-weight:300;line-height:1.25}
+.A .copy p{margin:0;color:var(--soft);max-width:40ch}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+.btn{min-height:48px;padding:0 26px;display:inline-flex;align-items:center;gap:10px;border:1px solid var(--navy);background:var(--navy);color:#fff;text-decoration:none;font-size:15px;transition:transform .25s var(--ease),background .25s,color .25s}
+.btn.o{background:transparent;color:var(--navy)}
+@media(hover:hover){.btn:hover{background:var(--sky);border-color:var(--sky);color:var(--deep);transform:translateY(-2px)}}
+.btn:active{transform:scale(.98)}
+.btn svg{width:16px;height:16px}
+[dir=rtl] .flip{transform:scaleX(-1)}
+.A .slides{position:relative;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;background:var(--mist)}
+.A .slides::-webkit-scrollbar{display:none}
+.A .slide{flex:0 0 100%;scroll-snap-align:start;position:relative;min-height:320px}
+.A .slide img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.A .slide figcaption{position:absolute;inset-inline-start:16px;bottom:16px;background:#fff;padding:8px 12px;font-size:13px;color:var(--navy);display:flex;gap:8px;align-items:center}
+.A .media{position:relative;min-height:320px}
+.A .crop{position:absolute;width:22px;height:22px;border-color:var(--navy);border-style:solid;border-width:0;z-index:2;pointer-events:none}
+.A .crop.tl{top:10px;inset-inline-start:10px;border-top-width:1px;border-inline-start-width:1px}
+.A .crop.br{bottom:10px;inset-inline-end:10px;border-bottom-width:1px;border-inline-end-width:1px}
+.A .ctrl{position:absolute;inset-inline-end:16px;bottom:16px;display:flex;gap:6px;z-index:3}
+.ctrl button{width:44px;height:44px;border:1px solid var(--line);background:#fff;display:grid;place-items:center;color:var(--navy)}
+.ctrl button:hover{border-color:var(--navy)}
+.ctrl svg{width:18px;height:18px}
+.A .dots{display:flex;gap:6px}
+.A .dots i{width:24px;height:2px;background:var(--line);transition:background .3s,width .3s}
+.A .dots i.on{background:var(--navy);width:40px}
+.A .card{border:1px solid var(--line);background:#fff;display:flex;flex-direction:column;transition:transform .35s var(--ease),box-shadow .35s,border-color .35s}
+@media(hover:hover){.A .card:hover{transform:translateY(-3px);box-shadow:0 14px 30px rgba(16,37,74,.18);border-color:var(--navy)}}
+.A .card .ph{aspect-ratio:1;overflow:hidden;background:var(--mist);position:relative}
+.A .card .ph img{width:100%;height:100%;object-fit:cover;transition:transform .8s var(--ease)}
+@media(hover:hover){.A .card:hover .ph img{transform:scale(1.04)}}
+.badge{position:absolute;top:12px;inset-inline-start:12px;background:#fff;color:var(--navy);font-size:12px;padding:4px 10px;font-weight:400}
+
+/* shared card body */
+.body{padding:18px;display:flex;flex-direction:column;gap:12px;flex:1}
+.body h4{margin:0;font-weight:400;font-size:17px;color:var(--navy)}
+.body .spec{margin:0;font-size:13px;color:var(--soft)}
+.seg{display:flex;border:1px solid var(--line)}
+.seg button{flex:1;min-height:44px;border:0;background:transparent;font-size:14px;color:var(--navy);border-inline-end:1px solid var(--line);transition:background .2s,color .2s}
+.seg button:last-child{border-inline-end:0}
+.seg button[aria-pressed=true]{background:var(--navy);color:#fff}
+.row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.price{font-size:24px;font-weight:300;color:var(--navy)}
+.price small{font-size:13px;color:var(--soft);margin-inline-start:4px}
+.unit{font-size:12px;color:var(--soft)}
+.deema{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--soft);padding:10px 12px;background:var(--mist)}
+.deema img{height:16px;width:auto}
+.deema b{font-weight:500;color:var(--deep)}
+.tick{animation:tick .45s var(--ease)}
+@keyframes tick{from{opacity:.2;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* ============ B — Press night ============ */
+.B{--bn:#0B1B38}
+.B .hero{position:relative;min-height:520px;overflow:hidden;background:var(--deep);color:#fff;isolation:isolate}
+.B .bg{position:absolute;inset:0;z-index:-2}
+.B .bg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transform:scale(1.08);transition:opacity 1.1s var(--ease),transform 7s linear}
+.B .bg img.on{opacity:1;transform:scale(1)}
+.B .hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(8,19,42,.92) 0%,rgba(8,19,42,.7) 45%,rgba(8,19,42,.15) 100%)}
+[dir=rtl] .B .hero::after{background:linear-gradient(270deg,rgba(8,19,42,.92) 0%,rgba(8,19,42,.7) 45%,rgba(8,19,42,.15) 100%)}
+.B .copy{padding:clamp(28px,5vw,64px);max-width:640px;display:flex;flex-direction:column;gap:20px;min-height:520px;justify-content:center}
+.B .eyebrow{color:var(--sky);font-size:13px;display:flex;gap:10px;align-items:center}
+.B h3{margin:0;font-weight:200;font-size:clamp(38px,5.4vw,72px);line-height:1}
+[dir=rtl] .B h3,[dir=rtl] .B .card h4{font-family:'Readex Pro',sans-serif;font-weight:300;line-height:1.2}
+[dir=rtl] .B{font-family:'Readex Pro',sans-serif}
+.B h3 em{font-style:normal;color:var(--sky)}
+.B .copy p{margin:0;color:rgba(255,255,255,.74);max-width:42ch}
+.B .btn{background:#fff;color:var(--navy);border-color:#fff}
+.B .btn.o{background:transparent;color:#fff;border-color:rgba(255,255,255,.42)}
+.B .prog{display:flex;gap:10px;margin-top:8px}
+.B .prog button{flex:1;max-width:120px;min-height:44px;border:0;background:transparent;padding:0;text-align:start;color:rgba(255,255,255,.6);font-size:12px;display:flex;flex-direction:column;gap:8px;justify-content:center}
+.B .prog i{display:block;height:2px;background:rgba(255,255,255,.22);position:relative;overflow:hidden}
+.B .prog i::after{content:"";position:absolute;inset:0;background:var(--sky);transform:scaleX(0);transform-origin:left}
+[dir=rtl] .B .prog i::after{transform-origin:right}
+.B .prog button.on{color:#fff}
+.B .prog button.on i::after{animation:fill 5s linear forwards}
+.B .prog button.done i::after{transform:scaleX(1)}
+@keyframes fill{to{transform:scaleX(1)}}
+.B .card{background:var(--navy);color:#fff;display:flex;flex-direction:column;overflow:hidden}
+.B .card .ph{aspect-ratio:4/3.4;position:relative;overflow:hidden;background:#fff}
+.B .card .ph img{width:100%;height:100%;object-fit:cover;transition:transform 1s var(--ease)}
+@media(hover:hover){.B .card:hover .ph img{transform:scale(1.05) rotate(-.5deg)}}
+.B .body h4{color:#fff}
+.B .body .spec,.B .unit{color:rgba(255,255,255,.66)}
+.B .seg{border-color:rgba(255,255,255,.22)}
+.B .seg button{color:#fff;border-color:rgba(255,255,255,.22)}
+.B .seg button[aria-pressed=true]{background:var(--sky);color:var(--deep)}
+.B .price{color:#fff}.B .price small{color:rgba(255,255,255,.66)}
+.B .deema{background:rgba(255,255,255,.07);color:rgba(255,255,255,.74)}.B .deema b{color:#fff}
+.B .deema img{filter:brightness(0) invert(1)}
+.B .card .btn{justify-content:center;background:var(--sky);border-color:var(--sky);color:var(--deep)}
+.B .badge{background:var(--sky);color:var(--deep)}
+
+/* ============ C — Paper stack ============ */
+.C{--r:14px}
+[dir=rtl] .C{font-family:Tajawal,sans-serif}
+[dir=rtl] .C .body,[dir=rtl] .C .copy p{font-size:17px}
+.C .hero{border-radius:var(--r);background:linear-gradient(160deg,#EAF1F6,#F7FAFC);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:480px;overflow:hidden;position:relative}
+@media(max-width:700px){.C .hero{grid-template-columns:minmax(0,1fr)}}
+.C .copy{padding:clamp(26px,4vw,52px);display:flex;flex-direction:column;justify-content:center;gap:18px}
+.C .pill{align-self:flex-start;background:#fff;border-radius:99px;padding:6px 14px 6px 8px;font-size:13px;color:var(--navy);display:flex;gap:8px;align-items:center;box-shadow:0 1px 0 var(--line)}
+[dir=rtl] .C .pill{padding:6px 8px 6px 14px}
+.C .pill .mark{border-radius:2px}
+.C h3{margin:0;font-weight:300;font-size:clamp(34px,4.4vw,58px);line-height:1.05;color:var(--navy)}
+[dir=rtl] .C h3{font-family:Tajawal,sans-serif;font-weight:500;line-height:1.2}
+.C .copy p{margin:0;color:var(--soft);max-width:40ch}
+.C .btn{border-radius:12px}
+.C .deck{position:relative;min-height:380px;display:grid;place-items:center;perspective:1200px}
+.C .sheet{position:absolute;width:min(62%,300px);aspect-ratio:4/5;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 1px 2px rgba(16,37,74,.08),0 24px 48px -12px rgba(16,37,74,.28);transition:transform .9s var(--ease),opacity .6s,z-index 0s .3s;cursor:pointer;border:6px solid #fff}
+.C .sheet img{width:100%;height:100%;object-fit:cover;border-radius:6px}
+.C .sheet span{position:absolute;inset-inline-start:10px;bottom:10px;background:rgba(255,255,255,.95);border-radius:8px;padding:5px 10px;font-size:12px;color:var(--navy)}
+.C .deck-ctrl{position:absolute;bottom:16px;inset-inline:0;display:flex;justify-content:center;gap:8px;z-index:9}
+.C .deck-ctrl button{border-radius:12px}
+.C .card{border-radius:var(--r);background:#fff;box-shadow:0 1px 2px rgba(16,37,74,.06),0 0 0 1px var(--line);overflow:hidden;display:flex;flex-direction:column;transition:transform .4s var(--ease),box-shadow .4s}
+@media(hover:hover){.C .card:hover{transform:translateY(-4px);box-shadow:0 0 0 1px var(--line),0 22px 44px -16px rgba(16,37,74,.3)}}
+.C .card .ph{aspect-ratio:1;margin:8px;border-radius:10px;overflow:hidden;position:relative;background:var(--mist)}
+.C .card .ph img{width:100%;height:100%;object-fit:cover}
+.C .badge{border-radius:99px}
+.C .seg{border:0;background:var(--mist);border-radius:12px;padding:4px;gap:4px}
+.C .seg button{border:0;border-radius:9px}
+.C .seg button[aria-pressed=true]{background:#fff;color:var(--navy);box-shadow:0 1px 3px rgba(16,37,74,.18)}
+.C .deema{border-radius:10px}
+.C .card .btn{justify-content:center}
+
+.verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:18px}
+.verdict div{padding:14px 16px;background:var(--mist);font-size:14px}
+.verdict b{display:block;font-weight:500;color:var(--navy);margin-bottom:4px}
+.foot{padding-block:56px 72px;color:var(--soft);font-size:14px;border-top:1px solid var(--line);margin-top:64px}
+
+/* reveal */
+.rv{transform:translateY(24px);transition:opacity .9s var(--ease),transform .9s var(--ease)}
+.rv.in{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}.B .bg img{transform:none}}
+:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+</style>
+
+<header class="top"><div class="wrap">
+  <img src="img/logo-navy.png" alt="Prime Printing Co.">
+  <nav class="nav" aria-label="Directions">
+    <a href="#a" data-i="navA">A · Proof sheet</a><a href="#b" data-i="navB">B · Press night</a><a href="#c" data-i="navC">C · Paper stack</a>
+  </nav>
+  <button class="lang" id="lang" type="button">العربية</button>
+</div></header>
+
+<main class="wrap">
+  <section class="intro">
+    <h1 data-i="title">Three directions for the new primekw.net</h1>
+    <p data-i="lede">Each one keeps the PRIME wordmark, navy and sky. Try the slider controls and the quantity buttons: the price and the Deema instalment update live. Switch to Arabic at the top to check the mirrored layout. Pick one and I'll build every page and the admin dashboard in it.</p>
+  </section>
+
+  <!-- A -->
+  <div class="dir-head" id="a"><span class="tag">A</span><h2 data-i="aName">Proof sheet, refined</h2>
+    <p data-i="aDesc">The current identity, sharpened. White paper, hairline rules, square corners, crop marks and thin Montserrat set large. Motion is precise: a swipe slider, rules that draw in, cards that lift on hover.</p>
+    <div class="chips"><span>Montserrat 200–400</span><span>IBM Plex Sans Arabic</span><span data-i="aC1">0px radius</span><span data-i="aC2">Closest to today</span></div></div>
+  <div class="stage A rv">
+    <div class="hero">
+      <div class="copy">
+        <div class="eyebrow"><span class="mark"></span><span data-i="eyebrow">Printing in Kuwait since day one</span></div>
+        <h3 data-i="hero">If it can be printed, we already print it.</h3>
+        <p data-i="heroP">Business cards, boxes, bags and labels. Upload your file or design it online, and we deliver across Kuwait.</p>
+        <div class="btns"><a class="btn" href="#a"><span data-i="shop">Shop products</span><svg class="flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a><a class="btn o" href="#a" data-i="design">Design online</a></div>
+      </div>
+      <div class="media">
+        <span class="crop tl"></span><span class="crop br"></span>
+        <div class="slides" id="aSlides" tabindex="0" aria-label="Featured products">
+          <figure class="slide" style="margin:0"><img src="img/stationery-printing.jpg" alt=""><figcaption><span class="mark"></span><span data-i="s1">Business cards</span></figcaption></figure>
+          <figure class="slide" style="margin:0"><img src="img/luxury-box.jpg" alt=""><figcaption><span class="mark"></span><span data-i="s2">Rigid boxes</span></figcaption></figure>
+          <figure class="slide" style="margin:0"><img src="img/bags-printing.jpg" alt=""><figcaption><span class="mark"></span><span data-i="s3">Paper bags</span></figcaption></figure>
+        </div>
+        <div class="ctrl"><div class="dots" id="aDots" style="align-self:center;margin-inline-end:8px"><i class="on"></i><i></i><i></i></div>
+          <button type="button" id="aPrev" aria-label="Previous"><svg class="flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button type="button" id="aNext" aria-label="Next"><svg class="flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 6l6 6-6 6"/></svg></button></div>
+      </div>
+    </div>
+    <article class="card" data-card><div class="ph"><img src="img/stationery-printing.jpg" alt=""><span class="badge" data-i="badge">Best seller</span></div><div class="body"></div></article>
+  </div>
+
+  <!-- B -->
+  <div class="dir-head" id="b"><span class="tag">B</span><h2 data-i="bName">Press night</h2>
+    <p data-i="bDesc">Deep navy and full-bleed photography. A cinematic cross-fade hero with timed progress bars, white type set very large, sky as the only light. Feels premium and confident; the product photos carry all the colour.</p>
+    <div class="chips"><span>Montserrat 200</span><span>Readex Pro</span><span data-i="bC1">Dark navy surfaces</span><span data-i="bC2">Most dramatic</span></div></div>
+  <div class="stage B rv">
+    <div class="hero">
+      <div class="bg" id="bBg"><img class="on" src="img/luxury-box.jpg" alt=""><img src="img/stickers.jpg" alt=""><img src="img/notebooks.jpg" alt=""></div>
+      <div class="copy">
+        <div class="eyebrow"><span class="mark"></span><span data-i="bEy">Prime Printing Co. · Kuwait</span></div>
+        <h3 data-i="bHero">Print that <em>feels</em> premium.</h3>
+        <p data-i="heroP">Business cards, boxes, bags and labels. Upload your file or design it online, and we deliver across Kuwait.</p>
+        <div class="btns"><a class="btn" href="#b" data-i="shop">Shop products</a><a class="btn o" href="#b" data-i="design">Design online</a></div>
+        <div class="prog" id="bProg"><button type="button" class="on"><i></i><span data-i="s2">Rigid boxes</span></button><button type="button"><i></i><span data-i="s4">Stickers</span></button><button type="button"><i></i><span data-i="s5">Notepads</span></button></div>
+      </div>
+    </div>
+    <article class="card" data-card><div class="ph"><img src="img/stationery-printing.jpg" alt=""><span class="badge" data-i="badge">Best seller</span></div><div class="body"></div></article>
+  </div>
+
+  <!-- C -->
+  <div class="dir-head" id="c"><span class="tag">C</span><h2 data-i="cName">Paper stack</h2>
+    <p data-i="cDesc">Softer and more tactile. Rounded sheets stacked like a real paper sample pack, which fan out and shuffle as you browse. Segmented controls and gentle shadows. The friendliest of the three, and the biggest break from the current square system.</p>
+    <div class="chips"><span>Montserrat 300–400</span><span>Tajawal</span><span data-i="cC1">10–14px radius</span><span data-i="cC2">Biggest change</span></div></div>
+  <div class="stage C rv">
+    <div class="hero">
+      <div class="copy">
+        <span class="pill"><span class="mark"></span><span data-i="pill">Delivery across Kuwait</span></span>
+        <h3 data-i="hero">If it can be printed, we already print it.</h3>
+        <p data-i="heroP">Business cards, boxes, bags and labels. Upload your file or design it online, and we deliver across Kuwait.</p>
+        <div class="btns"><a class="btn" href="#c" data-i="shop">Shop products</a><a class="btn o" href="#c" data-i="design">Design online</a></div>
+      </div>
+      <div class="deck" id="deck">
+        <div class="sheet"><img src="img/stickers.jpg" alt=""><span data-i="s4">Stickers</span></div>
+        <div class="sheet"><img src="img/packaging.jpg" alt=""><span data-i="s6">Packaging</span></div>
+        <div class="sheet"><img src="img/notebooks.jpg" alt=""><span data-i="s5">Notepads</span></div>
+        <div class="sheet"><img src="img/bags-printing.jpg" alt=""><span data-i="s3">Paper bags</span></div>
+        <div class="deck-ctrl ctrl"><button type="button" id="cPrev" aria-label="Previous"><svg class="flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" id="cNext" aria-label="Next"><svg class="flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 6l6 6-6 6"/></svg></button></div>
+      </div>
+    </div>
+    <article class="card" data-card><div class="ph"><img src="img/stationery-printing.jpg" alt=""><span class="badge" data-i="badge">Best seller</span></div><div class="body"></div></article>
+  </div>
+
+  <div class="verdict">
+    <div><b data-i="vA">Pick A if</b><span data-i="vAt">you want continuity: customers recognise the store instantly, and the theme's tokens carry over almost one to one.</span></div>
+    <div><b data-i="vB">Pick B if</b><span data-i="vBt">you want the store to feel like a premium studio. Best with strong product photography; light pages (cart, checkout) stay white.</span></div>
+    <div><b data-i="vC">Pick C if</b><span data-i="vCt">you want a warmer, app-like feel that matches the iOS app's rounded style more closely.</span></div>
+  </div>
+  <p class="foot" data-i="foot">Prices are sample values for the prototype. Mixing is fine too, for example A's layout with B's dark hero.</p>
+</main>
+
+<script>
+{
+const T={
+en:{lang:'العربية',title:'Three directions for the new primekw.net',lede:"Each one keeps the PRIME wordmark, navy and sky. Try the slider controls and the quantity buttons: the price and the Deema instalment update live. Switch to Arabic at the top to check the mirrored layout. Pick one and I'll build every page and the admin dashboard in it.",navA:'A · Proof sheet',navB:'B · Press night',navC:'C · Paper stack',aName:'Proof sheet, refined',aDesc:"The current identity, sharpened. White paper, hairline rules, square corners, crop marks and thin Montserrat set large. Motion is precise: a swipe slider, rules that draw in, cards that lift on hover.",aC1:'0px radius',aC2:'Closest to today',bName:'Press night',bDesc:'Deep navy and full-bleed photography. A cinematic cross-fade hero with timed progress bars, white type set very large, sky as the only light. Feels premium and confident; the product photos carry all the colour.',bC1:'Dark navy surfaces',bC2:'Most dramatic',cName:'Paper stack',cDesc:'Softer and more tactile. Rounded sheets stacked like a real paper sample pack, which fan out and shuffle as you browse. Segmented controls and gentle shadows. The friendliest of the three, and the biggest break from the current square system.',cC1:'10–14px radius',cC2:'Biggest change',eyebrow:'Printing studio · Kuwait',hero:'If it can be printed, we already print it.',heroP:'Business cards, boxes, bags and labels. Upload your file or design it online, and we deliver across Kuwait.',shop:'Shop products',design:'Design online',s1:'Business cards',s2:'Rigid boxes',s3:'Paper bags',s4:'Stickers',s5:'Notepads',s6:'Packaging',bEy:'Prime Printing Co. · Kuwait',bHero:'Print that <em>feels</em> premium.',pill:'Delivery across Kuwait',badge:'Best seller',vA:'Pick A if',vAt:'you want continuity: customers recognise the store instantly, and the theme\'s tokens carry over almost one to one.',vB:'Pick B if',vBt:'you want the store to feel like a premium studio. Best with strong product photography; light pages (cart, checkout) stay white.',vC:'Pick C if',vCt:"you want a warmer, app-like feel that matches the iOS app's rounded style more closely.",foot:"Prices are sample values for the prototype. Mixing is fine too, for example A's layout with B's dark hero.",
+ pName:'Business cards',pSpec:'350gsm matte · double-sided · 9 × 5.5 cm',pcs:'pcs',kwd:'KWD',per:'per card',add:'Add to cart',deema:n=>`Or 4 payments of <b>${n} KWD</b> with`},
+ar:{lang:'English',title:'ثلاثة اتجاهات لتصميم primekw.net الجديد',lede:'كل اتجاه يحافظ على شعار PRIME واللونين الكحلي والأزرق السماوي. جرّبي أزرار السلايدر والكميات: يتحدّث السعر وقسط ديما مباشرةً. اختاري اتجاهاً وسأبني به جميع الصفحات ولوحة التحكم.',navA:'أ · ورقة البروفة',navB:'ب · ليلة المطبعة',navC:'ج · رزمة الورق',aName:'ورقة البروفة، بصيغة أحدث',aDesc:'الهوية الحالية بشكل أكثر حدّة: ورق أبيض وخطوط رفيعة وزوايا حادة وعلامات قص وخط كبير خفيف. الحركة دقيقة: سلايدر بالسحب، وخطوط تُرسم تدريجياً، وبطاقات ترتفع عند المرور عليها.',aC1:'زوايا حادة',aC2:'الأقرب للحالي',bName:'ليلة المطبعة',bDesc:'كحلي داكن وصور تملأ الشاشة. واجهة سينمائية تتلاشى صورها مع أشرطة تقدّم زمنية، ونص أبيض كبير، والأزرق السماوي هو الضوء الوحيد. فخم وواثق، والصور تحمل كل الألوان.',bC1:'أسطح كحلية داكنة',bC2:'الأكثر جرأة',cName:'رزمة الورق',cDesc:'أنعم وأقرب إلى الملمس. أوراق بزوايا دائرية مكدّسة كعيّنات ورق حقيقية، تنفرد وتتبدّل أثناء التصفح. أزرار مقسّمة وظلال خفيفة. الأكثر ودّاً، والأبعد عن النظام المربّع الحالي.',cC1:'زوايا دائرية',cC2:'التغيير الأكبر',eyebrow:'استوديو طباعة · الكويت',hero:'كل ما يُطبع… نطبعه.',heroP:'بطاقات أعمال وعلب وأكياس وملصقات. ارفع ملفك أو صمّمه أونلاين، ونوصل لجميع مناطق الكويت.',shop:'تسوّق المنتجات',design:'صمّم أونلاين',s1:'بطاقات أعمال',s2:'علب فاخرة',s3:'أكياس ورقية',s4:'ملصقات',s5:'نوت باد',s6:'تغليف',bEy:'برايم للطباعة · الكويت',bHero:'طباعة <em>تليق</em> بعلامتك.',pill:'توصيل لجميع مناطق الكويت',badge:'الأكثر مبيعاً',vA:'اختاري (أ) إذا',vAt:'أردتِ الاستمرارية: يتعرّف العملاء على المتجر فوراً، وتنتقل متغيّرات التصميم الحالية كما هي تقريباً.',vB:'اختاري (ب) إذا',vBt:'أردتِ أن يبدو المتجر كاستوديو فاخر. يناسب الصور القوية، وتبقى صفحات السلة والدفع بخلفية بيضاء.',vC:'اختاري (ج) إذا',vCt:'أردتِ طابعاً أدفأ يشبه التطبيقات ويتماشى مع شكل تطبيق iOS الدائري.',foot:'الأسعار قيم تجريبية للنموذج. يمكن أيضاً المزج بين الاتجاهات، مثل تخطيط (أ) مع واجهة (ب) الداكنة.',
+ pName:'بطاقات أعمال',pSpec:'ورق مطفي 350 غم · وجهان · 9 × 5.5 سم',pcs:'قطعة',kwd:'د.ك',per:'للبطاقة',add:'أضف إلى السلة',deema:n=>`أو 4 دفعات بقيمة <b>${n} د.ك</b> مع`}
+};
+const qtys=[[250,8.75],[500,12.5],[1000,19]];
+let L='en',q=1;
+const f=n=>n.toFixed(3);
+const root=document.documentElement;
+function card(){const t=T[L],[n,p]=qtys[q];
+ return `<h4>${t.pName}</h4><p class="spec">${t.pSpec}</p>
+ <div class="seg" role="group">${qtys.map((x,i)=>`<button type="button" data-q="${i}" aria-pressed="${i===q}"><bdi>${x[0]}</bdi> ${t.pcs}</button>`).join('')}</div>
+ <div class="row"><span class="price tick"><bdi>${f(p)}</bdi><small>${t.kwd}</small></span><span class="unit"><bdi>${f(p/n)}</bdi> ${t.kwd} ${t.per}</span></div>
+ <div class="deema"><span>${t.deema(f(p/4))}</span><img src="img/deema.png" alt="Deema"></div>
+ <a class="btn" href="#">${t.add}</a>`}
+function render(){document.querySelectorAll('[data-card] .body').forEach(b=>b.innerHTML=card())}
+function setLang(l){L=l;root.lang=l;root.dir=l==='ar'?'rtl':'ltr';const t=T[l];
+ document.querySelectorAll('[data-i]').forEach(e=>{const v=t[e.dataset.i];if(typeof v==='string')e.innerHTML=v});
+ document.getElementById('lang').textContent=t.lang;render();try{localStorage.setItem('pp-lang',l)}catch(e){}}
+document.getElementById('lang').onclick=()=>setLang(L==='en'?'ar':'en');
+document.addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(b){q=+b.dataset.q;render()}const a=e.target.closest('.body .btn');if(a){e.preventDefault();a.textContent=L==='ar'?'تمت الإضافة ✓':'Added ✓'}});
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// A: native scroll-snap slider
+const S=document.getElementById('aSlides'),slides=[...S.children],dots=[...document.querySelectorAll('#aDots i')];let ai=0;
+const go=i=>{ai=(i+slides.length)%slides.length;slides[ai].scrollIntoView({behavior:RM?'auto':'smooth',block:'nearest',inline:'start'})};
+const aio=new IntersectionObserver(es=>es.forEach(en=>{if(en.isIntersecting&&en.intersectionRatio>.6){ai=slides.indexOf(en.target);dots.forEach((d,k)=>d.classList.toggle('on',k===ai))}}),{root:S,threshold:.6});
+slides.forEach(s=>aio.observe(s));
+document.getElementById('aNext').onclick=()=>go(ai+1);document.getElementById('aPrev').onclick=()=>go(ai-1);
+S.addEventListener('keydown',e=>{const fwd=root.dir==='rtl'?'ArrowLeft':'ArrowRight',back=root.dir==='rtl'?'ArrowRight':'ArrowLeft';if(e.key===fwd)go(ai+1);if(e.key===back)go(ai-1)});
+
+// B: crossfade with progress
+const bi=[...document.querySelectorAll('#bBg img')],bp=[...document.querySelectorAll('#bProg button')];let bk=0,bt;
+function bshow(i){bk=i;bi.forEach((m,k)=>m.classList.toggle('on',k===i));bp.forEach((b,k)=>{b.classList.toggle('on',k===i);b.classList.toggle('done',k<i)});clearTimeout(bt);if(!RM)bt=setTimeout(()=>bshow((bk+1)%bi.length),5000)}
+bp.forEach((b,k)=>b.onclick=()=>bshow(k));bshow(0);
+
+// C: deck
+const sh=[...document.querySelectorAll('#deck .sheet')];let order=sh.map((_,i)=>i);
+function lay(){const r=root.dir==='rtl'?-1:1;order.forEach((s,pos)=>{const el=sh[s];el.style.zIndex=10-pos;el.style.transform=`translateX(${r*pos*26}px) translateY(${pos*-6}px) rotate(${r*(pos*5-3)}deg) scale(${1-pos*.05})`;el.style.opacity=pos>3?0:1})}
+const cn=()=>{order.push(order.shift());lay()},cp=()=>{order.unshift(order.pop());lay()};
+document.getElementById('cNext').onclick=cn;document.getElementById('cPrev').onclick=cp;sh.forEach(s=>s.onclick=cn);
+new MutationObserver(lay).observe(root,{attributes:true,attributeFilter:['dir']});lay();
+
+// reveal
+const ro=new IntersectionObserver(es=>es.forEach(en=>{if(en.isIntersecting){en.target.classList.add('in');ro.unobserve(en.target)}}),{threshold:.12});
+document.querySelectorAll('.rv').forEach(e=>ro.observe(e));
+
+let saved='en';try{saved=localStorage.getItem('pp-lang')||'en'}catch(e){}
+if(location.hash==='#ar')saved='ar';
+setLang(saved);
+}
+</script>
