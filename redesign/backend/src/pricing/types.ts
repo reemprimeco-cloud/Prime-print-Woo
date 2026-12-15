@@ -1,0 +1,53 @@
+/** Shapes mirror the database (db/schema.sql). The pricing code never talks to the database itself: callers load the rows and pass them in. */
+export type OptionValueRow = { key: string; mult: number; add: number; isDefault?: boolean };
+export type OptionGroupRow = { key: string; kind: 'choice' | 'addon_text' | 'addon_file'; required: boolean; values: OptionValueRow[] };
+export type PriceTierRow = { qty: number; base: number };
+export type PricingModel = 'tiered' | 'area_formula' | 'paper_bag' | 'diecut_cards' | 'paper_sticker' | 'pp_sticker' | 'uv_dtf';
+
+export type CatalogProduct = {
+  id: number;
+  status: 'draft' | 'published' | 'archived';
+  inStock: boolean;
+  pricingModel: PricingModel;
+  pricingConfig: Record<string, unknown>;
+  minOrderTotal?: number | null;
+  tiers: PriceTierRow[];
+  groups: OptionGroupRow[];
+};
+
+/** What the browser sends for one cart line. Only inputs, never prices. */
+export type LineInput = {
+  productId: number;
+  qty: number;
+  options?: Record<string, string>;   // group key → value key
+  bag?: { w: number; h: number; d: number; paper: string; handle: string };
+};
+
+export type PricedLine = {
+  productId: number;
+  qty: number;
+  unit: number;          // KWD, 3 decimals
+  total: number;         // KWD, 3 decimals
+  base?: number;
+  lines: { group: string; value: string; delta: number }[];
+  /** True when the run is too large to price online: it must go through a quote, not the cart. */
+  quote?: boolean;
+  detail?: Record<string, unknown>;
+};
+
+export type PricingErrorCode =
+  | 'PRODUCT_UNAVAILABLE' | 'BAD_QTY' | 'UNKNOWN_OPTION' | 'UNKNOWN_VALUE' | 'MISSING_OPTION'
+  | 'MODEL_NOT_SUPPORTED' | 'BAD_SIZE' | 'QUOTE_ONLY' | 'COUPON_INVALID' | 'EMPTY_CART';
+
+export class PricingError extends Error {
+  code: PricingErrorCode;
+  field?: string;
+  constructor(code: PricingErrorCode, message: string, field?: string) {
+    super(message);
+    this.code = code;
+    this.field = field;
+  }
+}
+
+/** KWD has 3 decimals: round exactly like the storefront does. */
+export const kwd = (n: number) => Math.round(n * 1000) / 1000;

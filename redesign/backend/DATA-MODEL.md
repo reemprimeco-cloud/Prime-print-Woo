@@ -60,3 +60,7 @@ Email + password (`argon2id`) or a 6-digit emailed code (`login_codes`: hashed, 
 - Order numbers come from a sequence (`PP-10500` onward, after the last WooCommerce order). A failed insert can leave a gap in the numbers. That is normal for sequences and harmless.
 - `pricing_config` is intentionally flexible JSON. The API validates it per model with a schema (to be written next to the calculators).
 - Index and partitioning needs are small at this store's volume and are not premature-optimised.
+
+## Pricing engine (built)
+`backend/src/pricing/` computes every price on the server from database-shaped rows: tiered products, paper bags, cart totals, coupons and delivery. The browser sends only inputs (quantity, option keys, bag size); it never sends a price. It refuses a quantity that is not a tier, unknown options or values, draft or out-of-stock products, out-of-range bag sizes, and bag runs over the online limit (those are quotes). Calculators for diecut cards, paper and PP stickers, UV DTF and area-formula products are not built: they raise `MODEL_NOT_SUPPORTED` until their real formulas arrive.
+Tests (`npm test` in `backend/`) compare it against the preview's own pricing: 100+ product/tier/option combinations and 400+ bag combinations produce identical totals.

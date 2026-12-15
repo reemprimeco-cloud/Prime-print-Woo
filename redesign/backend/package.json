@@ -1,0 +1,10 @@
+{
+  "name": "prime-store-backend",
+  "private": true,
+  "type": "module",
+  "description": "Server-side pricing, cart and order logic for the standalone Prime Printing store. Design stage: no network, no live store.",
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
+    "typecheck": "../app/node_modules/.bin/tsc --noEmit -p tsconfig.json"
+  }
+}
