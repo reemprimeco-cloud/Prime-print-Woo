@@ -4,7 +4,7 @@ import { AlertCircle, Building2, Check, CheckCircle2, FileText, Lock, MapPin, Me
 import { useLang, useMoney } from '../../shared/i18n';
 import { governorates, img, type Address } from '../../shared/data';
 import { go } from '../../shared/router';
-import { A, Arrow, Deema, Empty } from '../ui';
+import { A, Arrow, Deema, Empty, WaLink } from '../ui';
 import { COUPONS, lineView, productById, useStore } from '../state';
 
 const DELIVERY_FEE = 2;
@@ -66,6 +66,7 @@ export function CartPage() {
           <Deema total={total} compact />
           <A to="checkout" className="btn primary block lg">{t('Checkout', 'إتمام الطلب')}<Arrow /></A>
           <p className="muted xsmall center"><Lock size={12} /> {t('Secure payment by UPayments and Deema', 'دفع آمن عبر UPayments وديما')}</p>
+          <WaLink className="btn quiet block" text={t(`Hi Prime Printing, I have a question about my cart (${money(total)}).`, `مرحباً برايم للطباعة، عندي سؤال عن سلتي (${money(total)}).`)} />
         </aside>
       </div>
     </div>
@@ -293,6 +294,7 @@ export function CheckoutPage() {
             {busy ? <span className="spinner" aria-label={t('Processing', 'جارٍ المعالجة')} /> : <><Lock size={16} />{f.pay === 'deema' ? t(`Pay ${money(total / 4)} with Deema`, `ادفع ${money(total / 4)} مع ديما`) : t(`Pay ${money(total)}`, `ادفع ${money(total)}`)}</>}
           </button>
           <p className="muted xsmall center">{lang === 'ar' ? 'سيتم تحويلك إلى صفحة الدفع الآمنة.' : 'You will be taken to the secure payment page.'}</p>
+          <WaLink className="btn quiet block" text={t(`Hi Prime Printing, I need help with checkout (${money(total)}).`, `مرحباً برايم للطباعة، أحتاج مساعدة في إتمام الطلب (${money(total)}).`)}>{t('Need help? Ask on WhatsApp', 'تحتاج مساعدة؟ اسألنا عبر واتساب')}</WaLink>
         </aside>
       </div>
     </form>
@@ -336,6 +338,7 @@ export function ConfirmationPage() {
       <div className="btns center">
         <A to="account/orders" className="btn primary">{t('Track my order', 'تتبّع طلبي')}</A>
         <A to="shop" className="btn ghost">{t('Keep shopping', 'متابعة التسوّق')}</A>
+        <WaLink className="btn quiet" text={t(`Hi Prime Printing, about my order ${o.number}.`, `مرحباً برايم للطباعة، بخصوص طلبي ${o.number}.`)}>{t('WhatsApp about this order', 'واتساب بخصوص الطلب')}</WaLink>
       </div>
     </div>
   );

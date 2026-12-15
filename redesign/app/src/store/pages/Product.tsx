@@ -5,7 +5,8 @@ import { AlertCircle, Check, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Sh
 import { useLang, useMoney } from '../../shared/i18n';
 import { defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
 import { go } from '../../shared/router';
-import { A, Carousel, Deema, Price, ProductCard, Segmented } from '../ui';
+import { A, Carousel, Deema, Price, ProductCard, Segmented, WaLink } from '../ui';
+import { waUrl } from '../../shared/contact';
 import BagCalculator, { type BagResult } from '../BagCalculator';
 import { useStore, type CartLine } from '../state';
 
@@ -72,7 +73,6 @@ export default function ProductPage({ slug }: { slug: string }) {
   const canAdd = art !== 'upload' || (file && file.progress >= 100);
   const onAdd = () => {
     if (isBag && bag && !bag.valid) { setErr(t('Check the bag size: it is outside the limits.', 'راجع مقاس الكيس، فهو خارج الحدود المسموحة.')); return; }
-    if (isBag && bag?.quote) { showToast(t('Quote request sent. We reply within the day.', 'أُرسل طلب عرض السعر، ونرد في نفس اليوم.')); return; }
     if (!canAdd) {
       setErr(t('Upload your file first, or choose “Design it online” or “Send it later”.', 'ارفع ملفك أولاً، أو اختر «صمّمه أونلاين» أو «أرسله لاحقاً».'));
       document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -81,6 +81,11 @@ export default function ProductPage({ slug }: { slug: string }) {
     add(p, sel, { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value) } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
+
+  const quoteMode = !!(isBag && bag?.quote);
+  const specTxt = price.lines.map(l => tx(l.value)).join(' · ');
+  const waAsk = t(`Hi Prime Printing, I have a question about ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}, ${price.qty} pcs, ${money(price.total)}.`, `مرحباً برايم للطباعة، عندي سؤال عن ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}، ${price.qty} قطعة، ${money(price.total)}.`);
+  const waQuote = t(`Hi Prime Printing, I'd like a quote for ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}, around ${price.qty} pcs.`, `مرحباً برايم للطباعة، أرغب بعرض سعر لـ ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}، بحدود ${price.qty} قطعة.`);
 
   const related = products.filter(x => x.id !== p.id && x.status === 'published' && (x.cat === p.cat || x.sold > 400)).slice(0, 6);
 
@@ -216,8 +221,16 @@ export default function ProductPage({ slug }: { slug: string }) {
               {!isBag && price.lines.filter(l => Math.abs(l.delta) > .0005).map(l => <li key={l.label}><span>{tx(l.value)}</span><span className="num">+{money(l.delta)}</span></li>)}
             </ul>
             <Deema total={price.total} />
-            <button type="button" className="btn primary block lg" onClick={onAdd}>{t('Add to cart', 'أضف إلى السلة')}</button>
-            <button type="button" className="btn ghost block" onClick={() => { if (canAdd) { onAdd(); go('cart'); } else onAdd(); }}>{t('Buy now', 'اشترِ الآن')}</button>
+            {quoteMode
+              ? <a className="btn primary block lg" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote on WhatsApp', 'اطلب عرض سعر عبر واتساب')}</a>
+              : <>
+                <button type="button" className="btn primary block lg" onClick={onAdd}>{t('Add to cart', 'أضف إلى السلة')}</button>
+                <button type="button" className="btn ghost block" onClick={() => { if (canAdd) { onAdd(); go('cart'); } else onAdd(); }}>{t('Buy now', 'اشترِ الآن')}</button>
+              </>}
+            <div className="help-row">
+              <WaLink text={waAsk} className="btn quiet block" />
+              {!quoteMode && <a className="linkbtn" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Large run or custom size? Request a quote', 'كمية كبيرة أو مقاس خاص؟ اطلب عرض سعر')}</a>}
+            </div>
             <ul className="trust"><li><ShieldCheck size={16} />{p.proof ? t('Proof for your approval before printing', 'بروفة لموافقتك قبل الطباعة') : t('We check your file before printing', 'نراجع ملفك قبل الطباعة')}</li><li><Check size={16} />{t('KNET, cards, Apple Pay or Deema', 'كي نت أو البطاقات أو Apple Pay أو ديما')}</li></ul>
           </div>
         </aside>
@@ -225,7 +238,10 @@ export default function ProductPage({ slug }: { slug: string }) {
 
       <div className="buybar only-m">
         <div><Price value={price.total} className="bb-price" /><small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small></div>
-        <button type="button" className="btn primary" onClick={onAdd}>{t('Add to cart', 'أضف إلى السلة')}</button>
+        <WaLink text={waAsk} icon className="btn ghost" />
+        {quoteMode
+          ? <a className="btn primary" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote', 'اطلب عرض سعر')}</a>
+          : <button type="button" className="btn primary" onClick={onAdd}>{t('Add to cart', 'أضف إلى السلة')}</button>}
       </div>
 
       <section className="sec">

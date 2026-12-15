@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Check, Clock, FileUp, Palette, ShieldCheck, Truck, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
+import { waUrl } from '../../shared/contact';
 import { categories, img, products } from '../../shared/data';
 import { A, Arrow, Carousel, CategoryTile, ProductCard, Reveal } from '../ui';
 
@@ -159,7 +160,7 @@ export default function HomePage() {
       <section className="sec wrap">
         <Reveal className="cta">
           <div><h2>{t('Printing for a big event or a launch?', 'تطبع لفعالية كبيرة أو افتتاح؟')}</h2><p className="muted">{t('Send us the brief and we will quote within the day.', 'أرسل لنا التفاصيل ونرد عليك بعرض سعر في نفس اليوم.')}</p></div>
-          <div className="btns"><a className="btn primary" href="https://wa.me/96555500000">{t('Chat on WhatsApp', 'تواصل عبر واتساب')}</a><A to="about" className="btn ghost">{t('Contact', 'تواصل معنا')}</A></div>
+          <div className="btns"><a className="btn primary" href={waUrl()} target="_blank" rel="noreferrer">{t('Chat on WhatsApp', 'تواصل عبر واتساب')}</a><A to="about" className="btn ghost">{t('Contact', 'تواصل معنا')}</A></div>
         </Reveal>
         <p className="sr">{tx('Business cards')}</p>
       </section>

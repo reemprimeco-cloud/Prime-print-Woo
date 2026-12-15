@@ -97,7 +97,7 @@ export default function BagCalculator({ onChange }: { onChange: (r: BagResult) =
             <span key={x.l} className={x.on ? 'on' : ''}><b className="num">{x.l}</b><small className="num">{x.f < 1 ? `−${Math.round((1 - x.f) * 100)}%` : t('base', 'أساسي')}</small></span>
           ))}
         </div>
-        {r.quote && <p className="info-note">{t(`Runs over ${BAG_CONSTANTS.maxOnlineQty.toLocaleString('en-US')} bags are priced by hand. Add it as a quote request and we reply within the day.`, `الكميات فوق ${BAG_CONSTANTS.maxOnlineQty.toLocaleString('en-US')} كيس تُسعَّر يدوياً. أضفها كطلب عرض سعر ونرد في نفس اليوم.`)}</p>}
+        {r.quote && <p className="info-note">{t(`Runs over ${BAG_CONSTANTS.maxOnlineQty.toLocaleString('en-US')} bags are priced by hand. Send us the details on WhatsApp and we reply within the day.`, `الكميات فوق ${BAG_CONSTANTS.maxOnlineQty.toLocaleString('en-US')} كيس تُسعَّر يدوياً. أرسل لنا التفاصيل عبر واتساب ونرد في نفس اليوم.`)}</p>}
       </div>
 
       <dl className="bag-break">

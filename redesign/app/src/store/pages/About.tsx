@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Clock, Instagram, Mail, MessageCircle, PenTool, Phone } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
+import { SHOP_PHONE, waUrl } from '../../shared/contact';
 import { img } from '../../shared/data';
 import { A, Arrow, Reveal } from '../ui';
 
@@ -35,8 +36,8 @@ export default function AboutPage() {
           <h2>{t('Talk to us', 'تواصل معنا')}</h2>
           <p className="muted">{t('Quotes, artwork questions or a rush job. We reply the same working day.', 'عروض أسعار أو أسئلة عن الملفات أو طلب مستعجل. نرد في نفس يوم العمل.')}</p>
           <ul className="contact-list">
-            <li><MessageCircle size={18} /><span><b>WhatsApp</b><a href="https://wa.me/96555500000" dir="ltr">+965 5550 0000</a></span></li>
-            <li><Phone size={18} /><span><b>{t('Phone', 'الهاتف')}</b><span dir="ltr">+965 5550 0000</span></span></li>
+            <li><MessageCircle size={18} /><span><b>WhatsApp</b><a href={waUrl()} target="_blank" rel="noreferrer" dir="ltr">{SHOP_PHONE}</a></span></li>
+            <li><Phone size={18} /><span><b>{t('Phone', 'الهاتف')}</b><a href={`tel:${SHOP_PHONE.replace(/ /g, '')}`} dir="ltr">{SHOP_PHONE}</a></span></li>
             <li><Mail size={18} /><span><b>{t('Email', 'الإيميل')}</b><span dir="ltr">hello@example.com</span></span></li>
             <li><Clock size={18} /><span><b>{t('Hours', 'ساعات العمل')}</b><span>{t('Saturday to Thursday, 9:00 to 21:00', 'السبت إلى الخميس، 9:00 إلى 21:00')}</span></span></li>
             <li><Instagram size={18} /><span><b>Instagram</b><span dir="ltr">@primekw</span></span></li>

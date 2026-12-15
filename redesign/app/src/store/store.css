@@ -619,3 +619,14 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 }
 
 .dl-p { transition: x .3s var(--ease), width .3s var(--ease), height .3s var(--ease); }
+
+/* WhatsApp help path */
+.btn.quiet { background: transparent; color: #0B6B3A; border-color: transparent; font-weight: 500; min-height: 44px; }
+.btn.quiet svg { color: #128C4A; }
+@media (hover: hover) { .btn.quiet:hover { background: rgba(18,140,74,.08); } }
+.help-row { display: grid; gap: 4px; justify-items: center; margin-top: 4px; text-align: center; }
+.help-row .linkbtn { min-height: 44px; font-size: .8125rem; }
+.btn.wa-icon { width: 48px; min-width: 48px; padding: 0; justify-content: center; }
+.btn.wa-icon svg { color: #128C4A; }
+.buybar { gap: 10px; }
+.buybar .btn.primary { flex: 1; }
