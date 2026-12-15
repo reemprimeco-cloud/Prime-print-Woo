@@ -1,0 +1,137 @@
+import type { Db } from './db/types.ts';
+import { can, type Role } from './auth/permissions.ts';
+import { flowFor, isFinal, nextStage, type Stage } from './flow.ts';
+
+export type FlowErrorCode = 'FORBIDDEN' | 'NOT_FOUND' | 'STALE_STAGE' | 'BAD_TRANSITION' | 'ALREADY_FINAL' | 'PAYMENT_REQUIRED' | 'ARTWORK_NOT_READY' | 'DRIVER_REQUIRED' | 'PROOF_REQUIRED' | 'NOTE_REQUIRED';
+export class FlowError extends Error {
+  code: FlowErrorCode;
+  constructor(code: FlowErrorCode, message: string) { super(message); this.code = code; }
+}
+export type Actor = { kind: 'staff'; id: number; role: Role } | { kind: 'customer'; id?: number | null; accessToken?: string };
+
+type OrderRow = { id: number; number: string; stage: Stage; customer_id: number | null; access_token: string; proof_required: boolean; proof_status: string; delivery_method: 'delivery' | 'pickup'; total: number; whatsapp_optin: boolean };
+const lock = async (db: Db, orderId: number) => {
+  const o = (await db.query<OrderRow>('SELECT id, number, stage, customer_id, access_token, proof_required, proof_status, delivery_method, total, whatsapp_optin FROM orders WHERE id = $1 FOR UPDATE', [orderId])).rows[0];
+  if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
+  return o;
+};
+const owns = (a: Actor, o: OrderRow) => a.kind === 'customer' && ((a.id != null && a.id === o.customer_id) || (!!a.accessToken && a.accessToken === o.access_token));
+const staff = (a: Actor) => { if (a.kind !== 'staff') throw new FlowError('FORBIDDEN', 'Staff only'); return a; };
+
+async function event(db: Db, o: OrderRow, a: Actor, kind: string, extra: { from?: Stage; to?: Stage; note?: string; data?: unknown } = {}) {
+  await db.query('INSERT INTO order_events (order_id, actor_staff, actor_customer, kind, from_stage, to_stage, note, data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+    [o.id, a.kind === 'staff' ? a.id : null, a.kind === 'customer' ? a.id ?? null : null, kind, extra.from ?? null, extra.to ?? null, extra.note ?? null, extra.data ? JSON.stringify(extra.data) : null]);
+}
+/** Queues a message for the customer. Sending is a separate job; this only records what must go out, in the customer's language. */
+async function notify(db: Db, o: OrderRow, template: string) {
+  const lang = o.customer_id ? (await db.query<{ language: 'ar' | 'en' }>('SELECT language FROM customers WHERE id = $1', [o.customer_id])).rows[0]?.language ?? 'ar' : 'ar';
+  await db.query("INSERT INTO notifications (customer_id, order_id, channel, template, language) VALUES ($1,$2,$3,$4,$5)", [o.customer_id, o.id, o.whatsapp_optin ? 'whatsapp' : 'email', template, lang]);
+}
+const STAGE_MESSAGE: Partial<Record<Stage, string>> = { ready: 'order_ready', delivery: 'order_out_for_delivery', delivered: 'order_delivered' };
+
+async function artworkReady(db: Db, orderId: number) {
+  const items = (await db.query<{ id: number; artwork_kind: string; ok: number }>(
+    `SELECT i.id, i.artwork_kind, (SELECT count(*)::int FROM order_files f WHERE f.order_item_id = i.id AND f.check_status = 'ok') AS ok FROM order_items i WHERE i.order_id = $1`, [orderId])).rows;
+  return items.every(i => i.ok > 0 || i.artwork_kind === 'designer');
+}
+const isPaid = async (db: Db, o: OrderRow) =>
+  Number((await db.query<{ s: number | null }>("SELECT sum(amount_kwd) AS s FROM payments WHERE order_id = $1 AND status IN ('paid','partially_refunded')", [o.id])).rows[0].s ?? 0) >= o.total - 0.0005;
+
+/**
+ * Moves an order to its next stage (or, for the owner, to another stage of its flow).
+ * `expectedStage` is what the staff member saw on screen: if someone else moved the order meanwhile, nothing changes (STALE_STAGE).
+ * An employee can only go one step forward. The owner can also go back, and can override a guard with `override` + a note.
+ */
+export async function advance(db: Db, actor: Actor, orderId: number, opts: { expectedStage: Stage; to?: Stage; note?: string; override?: boolean }) {
+  const a = staff(actor);
+  if (!can(a.role, 'orders.update')) throw new FlowError('FORBIDDEN', 'You cannot change orders');
+  const o = await lock(db, orderId);
+  if (o.stage !== opts.expectedStage) throw new FlowError('STALE_STAGE', `Order is now ${o.stage}`);
+  if (isFinal(o.stage)) throw new FlowError('ALREADY_FINAL', 'This order is closed');
+  const flow = flowFor({ proofRequired: o.proof_required, deliveryMethod: o.delivery_method });
+  const cur = flow.indexOf(o.stage);
+  if (cur < 0) throw new FlowError('BAD_TRANSITION', `An order at "${o.stage}" cannot be moved this way`);
+  const target = opts.to ?? nextStage({ stage: o.stage, proofRequired: o.proof_required, deliveryMethod: o.delivery_method });
+  if (!target || !flow.includes(target) || target === o.stage) throw new FlowError('BAD_TRANSITION', 'That step is not part of this order');
+  const ti = flow.indexOf(target);
+  if (a.role === 'employee' && ti !== cur + 1) throw new FlowError('FORBIDDEN', 'Employees move an order one step forward');
+  const wantsOverride = !!opts.override;
+  if (wantsOverride && !can(a.role, 'orders.override')) throw new FlowError('FORBIDDEN', 'Only the owner can override');
+  if (wantsOverride && !opts.note?.trim()) throw new FlowError('NOTE_REQUIRED', 'Say why you are overriding');
+
+  const overridden: string[] = [];
+  const guard = async (ok: boolean, code: FlowErrorCode, msg: string) => { if (ok) return; if (wantsOverride) { overridden.push(code); return; } throw new FlowError(code, msg); };
+  if (ti > cur) {
+    const crosses = (s: Stage) => flow.indexOf(s) > cur && flow.indexOf(s) <= ti;
+    if (flow.indexOf('artwork') >= cur && flow.indexOf('artwork') < ti) await guard(await artworkReady(db, o.id), 'ARTWORK_NOT_READY', 'Every item needs a checked file (or a design from the online designer)');
+    if (crosses('proof')) await guard(!!(await db.query('SELECT 1 FROM proofs WHERE order_id = $1', [o.id])).rows[0], 'PROOF_REQUIRED', 'Send the proof first');
+    if (crosses('approved')) await guard(o.proof_status === 'approved', 'PROOF_REQUIRED', 'The proof is not approved yet');
+    if (crosses('production')) await guard(await isPaid(db, o), 'PAYMENT_REQUIRED', 'The order is not paid yet');
+    if (crosses('delivery')) await guard(!!(await db.query('SELECT 1 FROM shipments WHERE order_id = $1 AND driver_id IS NOT NULL', [o.id])).rows[0], 'DRIVER_REQUIRED', 'Assign a driver first');
+  }
+  await db.query('UPDATE orders SET stage = $2 WHERE id = $1', [o.id, target]);
+  if (target === 'delivery') await db.query("UPDATE shipments SET status = 'in_transit', shipped_at = now() WHERE order_id = $1", [o.id]);
+  if (target === 'delivered') await db.query("UPDATE shipments SET status = 'delivered', delivered_at = now() WHERE order_id = $1", [o.id]);
+  await event(db, o, a, 'stage_changed', { from: o.stage, to: target, note: opts.note, data: overridden.length ? { overridden } : undefined });
+  if (STAGE_MESSAGE[target] && ti > cur) await notify(db, o, STAGE_MESSAGE[target]!);
+  return { from: o.stage, to: target };
+}
+
+/** Assigns one of the shop's own drivers (Kuwait delivery). Required before an order can go out. */
+export async function assignDriver(db: Db, actor: Actor, orderId: number, driverId: number) {
+  const a = staff(actor);
+  if (!can(a.role, 'orders.update')) throw new FlowError('FORBIDDEN', 'You cannot change orders');
+  const o = await lock(db, orderId);
+  if (o.delivery_method !== 'delivery') throw new FlowError('BAD_TRANSITION', 'This order is picked up from the shop');
+  if (isFinal(o.stage)) throw new FlowError('ALREADY_FINAL', 'This order is closed');
+  const d = (await db.query<{ id: number }>('SELECT id FROM drivers WHERE id = $1 AND active', [driverId])).rows[0];
+  if (!d) throw new FlowError('NOT_FOUND', 'Driver not found');
+  const carrier = (await db.query<{ id: number }>("SELECT id FROM carriers WHERE key = 'own_drivers'")).rows[0];
+  const existing = (await db.query<{ id: number }>('SELECT id FROM shipments WHERE order_id = $1 ORDER BY id LIMIT 1', [o.id])).rows[0];
+  if (existing) await db.query('UPDATE shipments SET driver_id = $2 WHERE id = $1', [existing.id, driverId]);
+  else await db.query("INSERT INTO shipments (order_id, carrier_id, driver_id) VALUES ($1,$2,$3)", [o.id, carrier.id, driverId]);
+  await event(db, o, a, 'driver_assigned', { data: { driverId } });
+}
+
+/** Staff sends a proof for the customer to approve. Works on any order: it switches proof on for this order if it was off. */
+export async function sendProof(db: Db, actor: Actor, orderId: number, storageKey: string) {
+  const a = staff(actor);
+  if (!can(a.role, 'orders.update')) throw new FlowError('FORBIDDEN', 'You cannot change orders');
+  const o = await lock(db, orderId);
+  if (o.stage !== 'artwork' && o.stage !== 'proof') throw new FlowError('BAD_TRANSITION', 'A proof is sent while the artwork is being checked');
+  const v = (await db.query<{ v: number }>('SELECT coalesce(max(version), 0) + 1 AS v FROM proofs WHERE order_id = $1', [o.id])).rows[0].v;
+  await db.query("INSERT INTO proofs (order_id, version, storage_key, status) VALUES ($1,$2,$3,'sent')", [o.id, v, storageKey]);
+  await db.query("UPDATE orders SET proof_required = true, proof_status = 'sent', stage = 'proof' WHERE id = $1", [o.id]);
+  await event(db, o, a, 'proof_sent', { from: o.stage, to: 'proof', data: { version: v } });
+  await notify(db, o, 'proof_ready');
+  return { version: v };
+}
+
+/** The customer approves the proof or asks for changes. Staff can record the decision on the customer's behalf (for example from WhatsApp). */
+export async function decideProof(db: Db, actor: Actor, orderId: number, decision: 'approved' | 'changes', comment?: string) {
+  const o = await lock(db, orderId);
+  if (actor.kind === 'customer' ? !owns(actor, o) : !can(actor.role, 'orders.update')) throw new FlowError('FORBIDDEN', 'You cannot decide this proof');
+  if (o.stage !== 'proof') throw new FlowError('BAD_TRANSITION', 'There is no proof waiting for a decision');
+  if (decision === 'changes' && !comment?.trim()) throw new FlowError('NOTE_REQUIRED', 'Say what should change');
+  await db.query("UPDATE proofs SET status = $2, customer_comment = $3, decided_at = now() WHERE order_id = $1 AND version = (SELECT max(version) FROM proofs WHERE order_id = $1)", [o.id, decision, comment ?? null]);
+  const to: Stage = decision === 'approved' ? 'approved' : 'artwork';
+  await db.query('UPDATE orders SET proof_status = $2, stage = $3 WHERE id = $1', [o.id, decision, to]);
+  await event(db, o, actor, decision === 'approved' ? 'proof_approved' : 'proof_changes', { from: 'proof', to, note: comment, data: actor.kind === 'staff' ? { onBehalfOfCustomer: true } : undefined });
+}
+
+/** Owner cancels any open order. A customer can cancel their own order only before artwork checking starts. */
+export async function cancelOrder(db: Db, actor: Actor, orderId: number, reason?: string) {
+  const o = await lock(db, orderId);
+  if (isFinal(o.stage)) throw new FlowError('ALREADY_FINAL', 'This order is closed');
+  if (actor.kind === 'staff') {
+    if (!can(actor.role, 'orders.cancel')) throw new FlowError('FORBIDDEN', 'You cannot cancel orders');
+    if (!reason?.trim()) throw new FlowError('NOTE_REQUIRED', 'Say why the order is cancelled');
+  } else {
+    if (!owns(actor, o)) throw new FlowError('FORBIDDEN', 'This is not your order');
+    if (o.stage !== 'new') throw new FlowError('BAD_TRANSITION', 'We have started on this order. Contact us to cancel.');
+  }
+  const paid = await isPaid(db, o);
+  await db.query("UPDATE orders SET stage = 'cancelled', cancelled_at = now() WHERE id = $1", [o.id]);
+  await event(db, o, actor, 'cancelled', { from: o.stage, to: 'cancelled', note: reason, data: paid ? { refundDue: true } : undefined });
+  return { refundDue: paid };
+}

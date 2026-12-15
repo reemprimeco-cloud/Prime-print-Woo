@@ -11,4 +11,4 @@ sleep 2
 psql -h "$D" -p $PORT -U postgres -q -c "create database t"
 psql -h "$D" -p $PORT -U postgres -d t -q -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h "$D" -p $PORT -U postgres -d t -q -v ON_ERROR_STOP=1 -f db/seed-reference.sql
-DATABASE_URL="postgres://postgres@localhost:$PORT/t?host=$D" node --experimental-strip-types --no-warnings --test "test/db/*.test.ts"
+DATABASE_URL="postgres://postgres@localhost:$PORT/t?host=$D" node --experimental-strip-types --no-warnings --test-concurrency=1 --test "test/db/*.test.ts"

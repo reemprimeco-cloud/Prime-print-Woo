@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createPool, withTx } from '../../src/db/pool.ts';
 import { createOrder, OrderError, type CreateOrderInput } from '../../src/orders.ts';
 import { PricingError } from '../../src/pricing/index.ts';
+import { ensureSeed } from './seed.ts';
 
 const url = process.env.DATABASE_URL;
 const pool = url ? createPool(url) : null;
@@ -18,21 +19,7 @@ const address = { governorateId: 1, areaId: 1, block: '10', street: 'Baghdad St'
 const cards = (qty = 100, options: Record<string, string> = { sides: 's2', finish: 'foil' }) => ({ productId: 1, qty, options });
 const base = (over: Partial<CreateOrderInput> = {}): CreateOrderInput => ({ contact, lines: [cards()], delivery: { method: 'delivery', address }, paymentMethod: 'knet', ...over });
 
-before(async () => {
-  if (!pool) return;
-  await q("INSERT INTO governorates VALUES (1,'Hawalli','حولي'),(2,'Jahra','الجهراء')");
-  await q("INSERT INTO areas(id, governorate_id, name_en, name_ar) VALUES (1,1,'Salmiya','السالمية'),(2,2,'Naseem','النسيم')");
-  await q("INSERT INTO products(id, slug_en, name_en, name_ar, status) VALUES (1,'cards','Business cards','بطاقات أعمال','published'),(2,'bags','Paper bags','أكياس ورقية','published'),(3,'uv','UV DTF transfers','ملصقات UV DTF','published'),(4,'draft','Draft','مسودة','draft')");
-  await q("UPDATE products SET pricing_model='paper_bag', requires_proof=true WHERE id=2");
-  await q("UPDATE products SET pricing_model='uv_dtf' WHERE id=3");
-  await q("INSERT INTO price_tiers VALUES (1,100,7),(1,250,12),(4,100,5)");
-  await q("INSERT INTO option_groups(id, product_id, key, label_en, label_ar) VALUES (1,1,'sides','Sides','الأوجه'),(2,1,'finish','Finishing','التشطيب')");
-  await q(`INSERT INTO option_values(group_id, key, label_en, label_ar, mult, add_price, is_default) VALUES
-    (1,'s1','Single-sided','وجه واحد',1,0,true),(1,'s2','Double-sided','وجهان',1.35,0,false),
-    (2,'none','None','بدون',1,0,true),(2,'foil','Gold foil','تذهيب',1,9,false)`);
-  await q(`INSERT INTO coupons(code, kind, amount, max_uses) VALUES ('PRIME10','percent',10,NULL),('ONCE','fixed',2,1)`);
-  await q(`INSERT INTO coupons(code, kind, amount, active) VALUES ('GONE','fixed',2,false)`);
-});
+before(async () => { if (pool) await ensureSeed(pool); });
 after(async () => { await pool?.end(); });
 
 test('a guest order is priced and saved as a snapshot', { skip }, async () => {
