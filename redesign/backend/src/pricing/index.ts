@@ -2,3 +2,4 @@ export * from './types.ts';
 export * from './tiered.ts';
 export * from './paperBag.ts';
 export * from './cart.ts';
+export * from './stickers.ts';

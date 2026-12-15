@@ -1,12 +1,16 @@
 import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
 import { priceTiered } from './tiered.ts';
 import { priceBag } from './paperBag.ts';
+import { pricePaperSticker, pricePpSticker, priceUvDtf } from './stickers.ts';
 
 export function priceLine(p: CatalogProduct | undefined, input: LineInput): PricedLine {
   if (!p || p.status !== 'published' || !p.inStock) throw new PricingError('PRODUCT_UNAVAILABLE', 'This product is not available');
   switch (p.pricingModel) {
     case 'tiered': return priceTiered(p, input);
     case 'paper_bag': return priceBag(p, input);
+    case 'paper_sticker': return pricePaperSticker(p, input);
+    case 'pp_sticker': return pricePpSticker(p, input);
+    case 'uv_dtf': return priceUvDtf(p, input);
     default: throw new PricingError('MODEL_NOT_SUPPORTED', `Pricing model "${p.pricingModel}" is not built yet`);
   }
 }

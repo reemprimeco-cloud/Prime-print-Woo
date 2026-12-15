@@ -1,0 +1,89 @@
+import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
+
+/**
+ * Ported from the live theme's inc/paper-sticker-calculator.php, inc/pp-sticker-calculator.php and
+ * inc/uv-dtf-calculator.php. The figures are Reem's own and decide what a customer is charged, so
+ * they stay on the server: the browser only ever receives the resulting price (the old theme sent
+ * the UV DTF cost rates and margin to the page; this does not).
+ * Any of them can be overridden per product through products.pricing_config.
+ */
+export type PaperStickerConfig = {
+  sheetW: number; sheetH: number; spacing: number; lamination: number;
+  tiers: { min: number; max: number; price: number }[]; tierAbove: number;
+};
+export const PAPER_STICKER: PaperStickerConfig = {
+  sheetW: 26, sheetH: 62, spacing: 0.2, lamination: 0.05,
+  tiers: [{ min: 1, max: 5, price: 3 }, { min: 6, max: 10, price: 2 }, { min: 11, max: 20, price: 1.5 }, { min: 21, max: 50, price: 1 }],
+  tierAbove: 0.8,
+};
+export type PpStickerConfig = {
+  sheetW: number; sheetH: number; spacing: number; pricePerSheet: number; lamination: number;
+  bulkQty: number; bulkPct: number; largeOrderQty: number;
+};
+export const PP_STICKER: PpStickerConfig = {
+  sheetW: 82, sheetH: 32, spacing: 0.2, pricePerSheet: 5, lamination: 0.5, bulkQty: 10, bulkPct: 0.1, largeOrderQty: 1000,
+};
+export type UvDtfConfig = {
+  rollW: number; filmPerCm: number; inkPerCm: number; shippingPerCm: number; fixedPerCm: number;
+  margin: number; minOrder: number; spacing: number; cuttingPerPiece: number;
+};
+export const UV_DTF: UvDtfConfig = {
+  rollW: 60, filmPerCm: 0.0034615, inkPerCm: 0.0006821, shippingPerCm: 0.0021176, fixedPerCm: 0.1171982,
+  margin: 0.5, minOrder: 5, spacing: 0.5, cuttingPerPiece: 0.02,
+};
+
+const MAX_QTY = 1_000_000;   // server-side sanity limit, not part of the live formulas
+
+function inputs(input: LineInput) {
+  const s = input.sticker;
+  if (!s) throw new PricingError('BAD_SIZE', 'Size is required', 'sticker');
+  if (!(Number.isFinite(s.w) && s.w >= 0.1) || !(Number.isFinite(s.h) && s.h >= 0.1)) throw new PricingError('BAD_SIZE', 'Enter a width and height of at least 0.1 cm', 'size');
+  if (!Number.isInteger(input.qty) || input.qty < 1 || input.qty > MAX_QTY) throw new PricingError('BAD_QTY', 'Enter how many pieces you need', 'qty');
+  return { w: s.w, h: s.h, qty: input.qty, lamination: !!s.lamination, cutting: !!s.cutting, shape: s.shape };
+}
+const cfg = <T>(p: CatalogProduct, base: T): T => ({ ...base, ...(p.pricingConfig as Partial<T>) });
+
+/** How many pieces fit one sheet, laid out in a grid with spacing. 0 means the design does not fit. */
+const perSheet = (w: number, h: number, sw: number, sh: number, sp: number) =>
+  Math.floor(sw / (w + sp)) * Math.floor(sh / (h + sp));
+
+export function pricePaperSticker(p: CatalogProduct, input: LineInput): PricedLine {
+  const c = cfg(p, PAPER_STICKER), i = inputs(input);
+  const pieces = perSheet(i.w, i.h, c.sheetW, c.sheetH, c.spacing);
+  if (pieces < 1) throw new PricingError('BAD_SIZE', `That size is bigger than the printing area (${c.sheetW} × ${c.sheetH} cm). Try a smaller sticker, or ask for a custom quote.`, 'size');
+  const sheets = Math.ceil(i.qty / pieces);
+  const sheetPrice = c.tiers.find(t => sheets >= t.min && sheets <= t.max)?.price ?? c.tierAbove;
+  const sheetCost = sheets * sheetPrice;
+  const lamination = i.lamination ? sheets * c.lamination : 0;
+  const total = kwd(sheetCost + lamination);
+  return { productId: p.id, qty: i.qty, total, unit: total / i.qty, lines: [], detail: { piecesPerSheet: pieces, sheets, sheetPrice, sheetCost: kwd(sheetCost), laminationCost: kwd(lamination), shape: i.shape } };
+}
+
+export function pricePpSticker(p: CatalogProduct, input: LineInput): PricedLine {
+  const c = cfg(p, PP_STICKER), i = inputs(input);
+  const pieces = perSheet(i.w, i.h, c.sheetW, c.sheetH, c.spacing);
+  if (pieces < 1) throw new PricingError('BAD_SIZE', `That size is bigger than the printing area (${c.sheetW} × ${c.sheetH} cm). Try a smaller sticker, or ask for a custom quote.`, 'size');
+  const sheets = Math.ceil(i.qty / pieces);
+  const base = sheets * c.pricePerSheet;
+  const discount = sheets >= c.bulkQty ? base * c.bulkPct : 0;
+  const lamination = i.lamination ? sheets * c.lamination : 0;
+  const total = kwd(base - discount + lamination);
+  // Above the reference's "large order" size the live site shows a notice, not a block: same here.
+  return { productId: p.id, qty: i.qty, total, unit: total / i.qty, lines: [], detail: { piecesPerSheet: pieces, sheets, baseCost: kwd(base), discount: kwd(discount), laminationCost: kwd(lamination), largeOrder: i.qty > c.largeOrderQty, shape: i.shape } };
+}
+
+export function priceUvDtf(p: CatalogProduct, input: LineInput): PricedLine {
+  const c = cfg(p, UV_DTF), i = inputs(input);
+  let across = 1;
+  for (let n = 1; n <= 100; n++) {
+    const needed = n * i.w + (n - 1) * c.spacing;
+    if (needed <= c.rollW + 0.5) across = n; else break;
+  }
+  const rows = Math.ceil(i.qty / across);
+  const sheetLength = Math.ceil(rows * i.h + (rows - 1) * c.spacing);
+  const ratePerCm = (c.filmPerCm + c.inkPerCm + c.shippingPerCm + c.fixedPerCm) / (1 - c.margin);
+  const sheetTotal = kwd(Math.max(sheetLength * ratePerCm, c.minOrder));
+  const cutting = i.cutting ? kwd(i.qty * c.cuttingPerPiece) : 0;   // added after the minimum, never absorbed by it
+  const total = kwd(sheetTotal + cutting);
+  return { productId: p.id, qty: i.qty, total, unit: total / i.qty, lines: [], detail: { sheetLengthCm: sheetLength, sheetTotal, cuttingCost: cutting } };
+}
