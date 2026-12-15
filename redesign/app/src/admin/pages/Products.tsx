@@ -228,6 +228,7 @@ export function ProductEditor({ id }: { id: string }) {
                     <Field label={t('Ready in (working days after proof)', 'الجاهزية (أيام عمل بعد البروفة)')}><input className="inp num" type="number" min={1} value={p.turnaround} onChange={e => up({ turnaround: +e.target.value })} /></Field>
                   </div>
                   <Toggle checked={p.designer} onChange={v => up({ designer: v })} label={t('Allow “Design online” (Prime Designer)', 'السماح بـ«صمّم أونلاين» (Prime Designer)')} />
+                  <Toggle checked={!!p.proof} onChange={v => up({ proof: v })} label={t('Send a proof for the customer to approve', 'إرسال بروفة لموافقة العميل')} sub={t('Optional. Off: we check the file and print. On: printing waits for the customer’s approval. You can still ask for a proof on any single order.', 'اختياري. إيقاف: نراجع الملف ونطبع. تشغيل: تنتظر الطباعة موافقة العميل. ويمكنك طلب بروفة لأي طلب منفرد.')} />
                   <Toggle checked={p.stock === 'in'} onChange={v => up({ stock: v ? 'in' : 'out' })} label={t('Available to order', 'متاح للطلب')} sub={t('Turn off to hide the Add to cart button', 'أوقفه لإخفاء زر الإضافة للسلة')} />
                 </Card>
                 <Card title={t('Photos', 'الصور')}>

@@ -2,12 +2,12 @@ import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Send, Truck, Upload, XCircle } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
-import { customerOf, governorates, img, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
+import { customerOf, flowFor, governorates, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
 import { A, Card, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
 
 const PAY: Record<Order['payment']['method'], { en: string; ar: string }> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema', ar: 'ديما' } };
-const nextStage = (s: Stage): Stage | null => { const i = STAGES.indexOf(s as typeof STAGES[number]); return i >= 0 && i < STAGES.length - 1 ? STAGES[i + 1] : null; };
+const nextStage = (o: Order): Stage | null => { const f = flowFor(o); const i = f.indexOf(o.stage); return i >= 0 && i < f.length - 1 ? f[i + 1] : null; };
 
 /* ============================== PIPELINE ============================== */
 export function OrdersPage() {
@@ -42,7 +42,7 @@ export function OrdersPage() {
 
   return (
     <>
-      <PageHead title={t('Orders', 'الطلبات')} sub={t('Drag a card to move it to the next stage. The customer is notified automatically.', 'اسحب البطاقة لنقلها للمرحلة التالية، ويصل للعميل إشعار تلقائياً.')}
+      <PageHead title={t('Orders', 'الطلبات')} sub={t('Drag a card to move it to the next stage. “Proof sent” and “Approved” are used only when an order needs a proof.', 'اسحب البطاقة لنقلها للمرحلة التالية. مرحلتا «تم إرسال البروفة» و«تمت الموافقة» تُستخدمان فقط عندما يحتاج الطلب بروفة.')}
         actions={<div className="seg-sm" role="radiogroup" aria-label={t('View', 'العرض')}>
           <button type="button" role="radio" aria-checked={view === 'board'} className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}><Kanban size={16} />{t('Board', 'لوحة')}</button>
           <button type="button" role="radio" aria-checked={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}><List size={16} />{t('Table', 'جدول')}</button>
@@ -77,7 +77,7 @@ export function OrdersPage() {
                             <div className="kc-items"><img src={img(o.items[0].img)} alt="" /><span className="small muted clamp2">{o.items.map(i => `${tx(i.name)} ×${i.qty}`).join(', ')}</span></div>
                             <div className="kc-foot"><span className="num">{money(o.total)}</span><span className={`paytag ${o.payment.method}`}>{tx(PAY[o.payment.method])}</span><span className="muted small"><Clock size={12} /> {hoursAgo(o.created)}{t('h', 'س')}</span></div>
                           </A>
-                          {nextStage(s) && <button type="button" className="kc-next" onClick={() => { moveOrder(o.id, nextStage(s)!); notify(t(`${o.number} moved`, `تم نقل ${o.number}`)); }}>{t('Move to', 'انقل إلى')} {tx(stageLabel[nextStage(s)!])}<ChevronRight size={14} className="flip" /></button>}
+                          {nextStage(o) && <button type="button" className="kc-next" onClick={() => { moveOrder(o.id, nextStage(o)!); notify(t(`${o.number} moved`, `تم نقل ${o.number}`)); }}>{t('Move to', 'انقل إلى')} {tx(stageLabel[nextStage(o)!])}<ChevronRight size={14} className="flip" /></button>}
                         </motion.article>
                       ))}
                     </AnimatePresence>
@@ -91,7 +91,7 @@ export function OrdersPage() {
         </>
       ) : (
         <Card pad={false}>
-          {sel.length > 0 && <div className="bulk"><b className="num">{sel.length}</b> {t('selected', 'محدد')}<button type="button" className="btn ghost sm" onClick={() => { sel.forEach(id => { const o = orders.find(x => x.id === id); const n = o && nextStage(o.stage); if (n) moveOrder(id, n); }); notify(t('Moved to next stage', 'تم النقل للمرحلة التالية')); setSel([]); }}>{t('Move to next stage', 'نقل للمرحلة التالية')}</button><button type="button" className="btn ghost sm" onClick={() => notify(t('Job tickets sent to printer', 'أُرسلت بطاقات العمل للطابعة'))}><Printer size={15} />{t('Print job tickets', 'طباعة بطاقات العمل')}</button></div>}
+          {sel.length > 0 && <div className="bulk"><b className="num">{sel.length}</b> {t('selected', 'محدد')}<button type="button" className="btn ghost sm" onClick={() => { sel.forEach(id => { const o = orders.find(x => x.id === id); const n = o && nextStage(o); if (n) moveOrder(id, n); }); notify(t('Moved to next stage', 'تم النقل للمرحلة التالية')); setSel([]); }}>{t('Move to next stage', 'نقل للمرحلة التالية')}</button><button type="button" className="btn ghost sm" onClick={() => notify(t('Job tickets sent to printer', 'أُرسلت بطاقات العمل للطابعة'))}><Printer size={15} />{t('Print job tickets', 'طباعة بطاقات العمل')}</button></div>}
           <div className="tscroll">
             <table className="tbl stack">
               <thead><tr><th><input type="checkbox" aria-label={t('Select all', 'تحديد الكل')} checked={sel.length === filtered.length && filtered.length > 0} onChange={e => setSel(e.target.checked ? filtered.map(o => o.id) : [])} /></th><th>{t('Order', 'الطلب')}</th><th>{t('Customer', 'العميل')}</th><th>{t('Items', 'المنتجات')}</th><th>{t('Stage', 'المرحلة')}</th><th>{t('Payment', 'الدفع')}</th><th>{t('Due', 'التسليم')}</th><th className="end">{t('Total', 'الإجمالي')}</th></tr></thead>
@@ -131,10 +131,13 @@ export function OrderDetail({ id }: { id: number }) {
   const [note, setNote] = useState('');
   const [proofFile, setProofFile] = useState<string | null>(o.proof !== 'none' ? `${o.number}-proof-v1.pdf` : null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const next = nextStage(o.stage);
+  const next = nextStage(o);
+  const flow = flowFor(o);
+  const productProof = o.items.some(i => products.find(x => x.id === i.productId)?.proof);
+  const [askProof, setAskProof] = useState(false);
   const addr = c.addresses[0];
   const gov = governorates.find(g => g.id === addr.governorate);
-  const idx = STAGES.indexOf(o.stage as typeof STAGES[number]);
+  const idx = flow.indexOf(o.stage);
   const timeline = [
     { at: o.created, l: t('Order placed and paid', 'تم الطلب والدفع') + ` · ${tx(PAY[o.payment.method])}` },
     ...(idx >= 1 ? [{ at: o.created, l: t('Artwork received', 'استلام ملف التصميم') }] : []),
@@ -156,8 +159,8 @@ export function OrderDetail({ id }: { id: number }) {
         </>} />
 
       {o.stage !== 'cancelled' && o.stage !== 'failed' ? (
-        <ol className="stepper" aria-label={t('Stage', 'المرحلة')}>
-          {STAGES.map((s, i) => <li key={s} className={i < idx ? 'done' : i === idx ? 'now' : ''}><span>{i < idx ? <Check size={12} strokeWidth={3} /> : i + 1}</span><small>{tx(stageLabel[s])}</small></li>)}
+        <ol className="stepper" aria-label={t('Stage', 'المرحلة')} style={{ gridTemplateColumns: `repeat(${flow.length}, minmax(84px, 1fr))` }}>
+          {flow.map((s, i) => <li key={s} className={i < idx ? 'done' : i === idx ? 'now' : ''}><span>{i < idx ? <Check size={12} strokeWidth={3} /> : i + 1}</span><small>{tx(stageLabel[s])}</small></li>)}
         </ol>
       ) : <div className="banner bad"><XCircle size={18} />{o.stage === 'failed' ? t('Payment failed. The customer was asked to retry.', 'فشل الدفع، وطُلب من العميل المحاولة مجدداً.') : t('This order was cancelled and refunded.', 'أُلغي هذا الطلب وأُعيد المبلغ.')}</div>}
 
@@ -183,7 +186,14 @@ export function OrderDetail({ id }: { id: number }) {
             </dl>
           </Card>
 
-          <Card title={t('Proof', 'البروفة')} action={o.proof === 'approved' ? <Pill tone="ok">{t('Approved by customer', 'وافق العميل')}</Pill> : o.proof === 'sent' ? <Pill tone="warn">{t('Waiting for customer', 'بانتظار العميل')}</Pill> : o.proof === 'changes' ? <Pill tone="danger">{t('Changes requested', 'مطلوب تعديل')}</Pill> : <Pill tone="muted">{t('Not sent', 'لم تُرسل')}</Pill>}>
+          <Card title={t('Proof (optional)', 'البروفة (اختيارية)')} action={o.proof === 'approved' ? <Pill tone="ok">{t('Approved by customer', 'وافق العميل')}</Pill> : o.proof === 'sent' ? <Pill tone="warn">{t('Waiting for customer', 'بانتظار العميل')}</Pill> : o.proof === 'changes' ? <Pill tone="danger">{t('Changes requested', 'مطلوب تعديل')}</Pill> : <Pill tone="muted">{t('Not needed', 'غير مطلوبة')}</Pill>}>
+            {o.proof === 'none' && !askProof ? (
+              <div className="proof-off">
+                <p className="small">{productProof ? t('This product usually gets a proof, but none was requested on this order.', 'هذا المنتج تُرسل له بروفة عادةً، لكن لم تُطلب بروفة لهذا الطلب.') : t('No proof for this order. After the artwork check it goes straight to production.', 'لا توجد بروفة لهذا الطلب. بعد مراجعة الملف ينتقل مباشرة إلى الطباعة.')}</p>
+                <button type="button" className="btn ghost" onClick={() => setAskProof(true)}><Send size={16} />{t('Ask the customer to approve a proof', 'طلب موافقة العميل على بروفة')}</button>
+                <p className="muted xs">{t('Use it only when the job needs it, for example a large run or a tricky file.', 'استخدمها عند الحاجة فقط، مثل الكميات الكبيرة أو الملفات الدقيقة.')}</p>
+              </div>
+            ) : (
             <div className="proof">
               <div className="proof-prev">{proofFile ? <><img src={img(o.items[0].img)} alt="" /><span className="stamp">PROOF</span></> : <span className="muted small">{t('No proof yet', 'لا توجد بروفة بعد')}</span>}</div>
               <div className="proof-b">
@@ -193,10 +203,12 @@ export function OrderDetail({ id }: { id: number }) {
                 <div className="btns">
                   <button type="button" className="btn ghost" onClick={() => fileRef.current?.click()}><Upload size={16} />{proofFile ? t('Upload new version', 'رفع نسخة جديدة') : t('Upload proof', 'رفع البروفة')}</button>
                   <button type="button" className="btn primary" disabled={!proofFile} onClick={() => { patchOrder(o.id, { proof: 'sent', stage: 'proof' }); notify(t('Proof sent to customer on WhatsApp and email', 'أُرسلت البروفة للعميل على واتساب والإيميل')); }}><Send size={16} />{t('Send to customer', 'إرسال للعميل')}</button>
+                  {o.proof === 'none' && <button type="button" className="btn ghost" onClick={() => setAskProof(false)}>{t('No proof after all', 'بدون بروفة')}</button>}
                 </div>
-                <p className="muted xs">{t('The customer approves from the app or the WhatsApp link. Approval moves the order to Approved.', 'يوافق العميل من التطبيق أو رابط واتساب، والموافقة تنقل الطلب إلى «تمت الموافقة».')}</p>
+                <p className="muted xs">{t('Printing starts only after the customer approves. The customer approves from the app or the WhatsApp link.', 'تبدأ الطباعة بعد موافقة العميل فقط، وتتم الموافقة من التطبيق أو رابط واتساب.')}</p>
               </div>
             </div>
+            )}
           </Card>
 
           <Card title={t('Notes and timeline', 'الملاحظات والسجل')}>
@@ -254,7 +266,7 @@ export function OrderDetail({ id }: { id: number }) {
           {o.items.map((it, i) => (
             <div key={i} className="tk-item"><img src={img(it.img)} alt="" /><div><b>{it.name.en}</b><p>{it.spec.join(' · ')}</p><p><b className="num">{t('Qty', 'الكمية')} {it.qty}</b> · {t('File', 'الملف')}: {it.file ?? '—'}</p></div></div>
           ))}
-          <div className="tk-grid"><span>{t('Proof', 'البروفة')}: <b>{o.proof}</b></span><span>{t('Delivery', 'التوصيل')}: <b>{o.shipping.method}</b></span><span>{t('Operator', 'المشغّل')}: ________</span><span>{t('QC', 'الجودة')}: ________</span></div>
+          <div className="tk-grid"><span>{t('Proof', 'البروفة')}: <b>{o.proof === 'none' ? t('not required', 'غير مطلوبة') : o.proof}</b></span><span>{t('Delivery', 'التوصيل')}: <b>{o.shipping.method}</b></span><span>{t('Operator', 'المشغّل')}: ________</span><span>{t('QC', 'الجودة')}: ________</span></div>
         </div>
       </Modal>
 

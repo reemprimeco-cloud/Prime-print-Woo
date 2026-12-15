@@ -20,7 +20,9 @@ export type Product = {
   badge?: L10n;
   tiers: [number, number][]; // [quantity, base price KWD]
   options: OptionGroup[];
-  turnaround: number; // working days after proof approval
+  turnaround: number; // working days after the file is approved for printing
+  /** Optional. When on, orders of this product are sent a proof for the customer to approve. Off by default; staff can still ask for a proof on any single order when needed. */
+  proof?: boolean;
   designer: boolean; // "Design online" available
   status: 'published' | 'draft';
   stock: 'in' | 'out';
@@ -62,7 +64,7 @@ export const products: Product[] = [
     ],
   },
   {
-    id: 102, slug: 'rigid-boxes', cat: 'packaging', status: 'published', stock: 'in', sold: 312, arStatus: 'auto',
+    id: 102, proof: true, slug: 'rigid-boxes', cat: 'packaging', status: 'published', stock: 'in', sold: 312, arStatus: 'auto',
     name: { en: 'Rigid boxes', ar: 'علب فاخرة' },
     short: { en: 'Magnetic and lid-and-base gift boxes wrapped in printed or plain paper.', ar: 'علب هدايا بغطاء مغناطيسي أو غطاء وقاعدة، مغلّفة بورق مطبوع أو سادة.' },
     images: ['luxury-box.jpg', 'packaging.jpg', 'gift-wrapping.jpg'], badge: { en: 'Premium', ar: 'فاخر' },
@@ -74,7 +76,7 @@ export const products: Product[] = [
     ],
   },
   {
-    id: 103, slug: 'paper-bags', cat: 'packaging', status: 'published', stock: 'in', sold: 540, arStatus: 'reviewed',
+    id: 103, proof: true, slug: 'paper-bags', cat: 'packaging', status: 'published', stock: 'in', sold: 540, arStatus: 'reviewed',
     name: { en: 'Paper bags', ar: 'أكياس ورقية' },
     short: { en: 'Branded shopping bags in kraft or white art paper, with your choice of handle.', ar: 'أكياس تسوّق بشعارك من ورق كرافت أو آرت أبيض، مع اختيار نوع المقبض.' },
     images: ['bags-printing.jpg', 'packaging.jpg'],
@@ -122,7 +124,7 @@ export const products: Product[] = [
     ],
   },
   {
-    id: 107, slug: 'booklets', cat: 'marketing', status: 'published', stock: 'in', sold: 96, arStatus: 'auto',
+    id: 107, proof: true, slug: 'booklets', cat: 'marketing', status: 'published', stock: 'in', sold: 96, arStatus: 'auto',
     name: { en: 'Booklets', ar: 'كتيّبات' },
     short: { en: 'Menus, catalogues and company profiles, stapled or perfect bound.', ar: 'قوائم طعام وكتالوجات وملفات تعريفية، بالتدبيس أو بالتجليد الحراري.' },
     images: ['calendars.jpg', 'notebooks.jpg'],
@@ -134,7 +136,7 @@ export const products: Product[] = [
     ],
   },
   {
-    id: 108, slug: 'binders', cat: 'office', status: 'published', stock: 'in', sold: 74, arStatus: 'reviewed',
+    id: 108, proof: true, slug: 'binders', cat: 'office', status: 'published', stock: 'in', sold: 74, arStatus: 'reviewed',
     name: { en: 'Binders', ar: 'ملفات' },
     short: { en: 'Printed ring binders for schools and offices, designed online.', ar: 'ملفات حلقات مطبوعة للمدارس والمكاتب، تُصمَّم أونلاين.' },
     images: ['teacher-supplies.jpg', 'stationery-printing.jpg'],
@@ -228,6 +230,12 @@ export type Address = {
 
 /* ---------------- Orders, customers ---------------- */
 export const STAGES = ['new', 'artwork', 'proof', 'approved', 'production', 'ready', 'delivery', 'delivered'] as const;
+/** The proof stages are optional: an order without a proof goes from Artwork check straight to In production. */
+export const PROOF_STAGES: Stage[] = ['proof', 'approved'];
+export function flowFor(o: { proof: 'none' | 'sent' | 'approved' | 'changes'; stage: Stage }): Stage[] {
+  const withProof = o.proof !== 'none' || PROOF_STAGES.includes(o.stage);
+  return (STAGES as readonly Stage[]).filter(s => withProof || !PROOF_STAGES.includes(s));
+}
 export type Stage = typeof STAGES[number] | 'cancelled' | 'failed';
 export const stageLabel: Record<Stage, L10n> = {
   new: { en: 'New', ar: 'جديد' },
@@ -319,7 +327,7 @@ export const orders: Order[] = seeds.map(([num, cid, stage, h, items, method, st
     stage, items, subtotal, delivery, discount, total: Math.round((subtotal + delivery - discount) * 1000) / 1000,
     payment: { method, status, ref: method === 'deema' ? `DM-${num * 7}` : `UP-${num}${method === 'knet' ? 'K' : 'C'}`, instalmentsPaid: method === 'deema' ? 1 : undefined },
     shipping: { method: ship ?? 'delivery', ...(stage === 'delivery' ? { tracking: `DL-${num}`, driver: 'Mohammed A.', eta: '35' } : {}) },
-    proof, late, notes: num % 3 === 0 ? [{ by: 'Reem', at: day(h + 2), text: 'Customer asked for the logo 10% larger.' }] : [],
+    proof: PROOF_STAGES.includes(stage) || items.some(i => p(i.productId).proof) ? proof : 'none', late, notes: num % 3 === 0 ? [{ by: 'Reem', at: day(h + 2), text: 'Customer asked for the logo 10% larger.' }] : [],
     companyInvoice: c.company && num % 2 === 0 ? { name: c.company, crn: '' } : undefined,
   };
 });

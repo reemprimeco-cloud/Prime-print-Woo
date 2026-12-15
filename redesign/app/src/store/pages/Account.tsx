@@ -57,7 +57,7 @@ function Auth() {
   };
 
   const titles: Record<Step, [string, string]> = {
-    email: [t('Sign in or create an account', 'سجّل الدخول أو أنشئ حساباً'), t('Track orders, approve proofs and reorder in one tap.', 'تابع طلباتك ووافق على البروفات وأعد الطلب بضغطة.')],
+    email: [t('Sign in or create an account', 'سجّل الدخول أو أنشئ حساباً'), t('Track your orders and reorder in one tap.', 'تابع طلباتك وأعد الطلب بضغطة.')],
     password: [t('Welcome back', 'أهلاً بعودتك'), email],
     code: [t('Check your inbox', 'تفقّد بريدك'), t(`We sent a 6-digit code to ${email}`, `أرسلنا رمزاً من 6 أرقام إلى ${email}`)],
     create: [t('Create your account', 'أنشئ حسابك'), email],
@@ -117,7 +117,9 @@ const custLabel = (s: Stage, t: (e: string, a: string) => string) => ({
   new: t('Received', 'تم الاستلام'), artwork: t('Checking file', 'مراجعة الملف'), proof: t('Proof ready', 'البروفة جاهزة'), approved: t('Approved', 'تمت الموافقة'),
   production: t('Printing', 'قيد الطباعة'), ready: t('Ready', 'جاهز'), delivery: t('On the way', 'في الطريق'), delivered: t('Delivered', 'تم التوصيل'), cancelled: t('Cancelled', 'ملغي'), failed: t('Payment failed', 'فشل الدفع'),
 }[s]);
-const stepIndex = (s: Stage) => { const m: Partial<Record<Stage, number>> = { approved: 3, ready: 3 }; return m[s] ?? CUSTOMER_STEPS.indexOf(s); };
+/** The proof step exists only for orders that have a proof. */
+const stepsFor = (o: Order): Stage[] => (o.proof === 'none' && o.stage !== 'proof' ? CUSTOMER_STEPS.filter(s => s !== 'proof') : CUSTOMER_STEPS);
+const stepIndex = (s: Stage, steps: Stage[]) => steps.indexOf(s === 'approved' || s === 'ready' ? 'production' : s);
 
 function Pill({ s }: { s: Stage }) {
   const { t } = useLang();
@@ -127,14 +129,15 @@ function Pill({ s }: { s: Stage }) {
 
 function Tracker({ o }: { o: Order }) {
   const { t } = useLang();
-  const idx = stepIndex(o.stage);
+  const steps = stepsFor(o);
+  const idx = stepIndex(o.stage, steps);
   return (
-    <ol className="tracker" aria-label={t('Order progress', 'تقدّم الطلب')}>
-      {CUSTOMER_STEPS.map((s, i) => (
+    <ol className="tracker" aria-label={t('Order progress', 'تقدّم الطلب')} style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
+      {steps.map((s, i) => (
         <li key={s} className={i < idx ? 'done' : i === idx ? 'now' : ''}>
           <span className="tr-dot">{i < idx ? <Check size={13} strokeWidth={3} /> : null}</span>
           <span className="tr-l">{custLabel(s, t)}</span>
-          {i < CUSTOMER_STEPS.length - 1 && <span className="tr-line"><motion.i initial={{ scaleX: 0 }} animate={{ scaleX: i < idx ? 1 : 0 }} transition={{ delay: .1 * i, duration: .5 }} /></span>}
+          {i < steps.length - 1 && <span className="tr-line"><motion.i initial={{ scaleX: 0 }} animate={{ scaleX: i < idx ? 1 : 0 }} transition={{ delay: .1 * i, duration: .5 }} /></span>}
         </li>
       ))}
     </ol>
@@ -317,8 +320,8 @@ function Profile() {
     <div className="profile">
       <div className="prof-card"><span className="avatar lg">{user.name[0]}</span><div><b>{user.name}</b><p className="muted small" dir="ltr">{user.email}</p><p className="muted xsmall">{user.via === 'apple' ? t('Signed in with Apple', 'مسجّل بحساب Apple') : t('Signed in with email', 'مسجّل بالإيميل')}</p></div></div>
       <div className="set-list">
-        <label className="switch row"><span><Bell size={17} /> {t('Push notifications', 'الإشعارات')}<small className="muted">{t('Proof ready, out for delivery', 'جاهزية البروفة وخروج الطلب للتوصيل')}</small></span><input type="checkbox" checked={push} onChange={e => setPush(e.target.checked)} /><span className="sw" /></label>
-        <label className="switch row"><span>{t('WhatsApp updates', 'تحديثات واتساب')}<small className="muted">{t('Proofs and delivery messages', 'البروفات ورسائل التوصيل')}</small></span><input type="checkbox" checked={wa} onChange={e => setWa(e.target.checked)} /><span className="sw" /></label>
+        <label className="switch row"><span><Bell size={17} /> {t('Push notifications', 'الإشعارات')}<small className="muted">{t('Order updates, out for delivery', 'تحديثات الطلب وخروجه للتوصيل')}</small></span><input type="checkbox" checked={push} onChange={e => setPush(e.target.checked)} /><span className="sw" /></label>
+        <label className="switch row"><span>{t('WhatsApp updates', 'تحديثات واتساب')}<small className="muted">{t('Order and delivery messages', 'رسائل الطلب والتوصيل')}</small></span><input type="checkbox" checked={wa} onChange={e => setWa(e.target.checked)} /><span className="sw" /></label>
         <button type="button" className="row-btn" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}><span>{t('Language', 'اللغة')}</span><span className="muted">{lang === 'en' ? 'English' : 'العربية'}</span></button>
       </div>
       <button type="button" className="btn danger-ghost block" onClick={signOut}><LogOut size={16} />{t('Sign out', 'تسجيل الخروج')}</button>

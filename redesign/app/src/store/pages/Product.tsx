@@ -46,6 +46,9 @@ export default function ProductPage({ slug }: { slug: string }) {
   const p = products.find(x => x.slug === slug) ?? products[0];
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
   useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setErr(''); }, [p.id]);
+  const [openOpt, setOpenOpt] = useState<string | null>(null);
+  const [moreQty, setMoreQty] = useState(false);
+  useEffect(() => { setOpenOpt(null); setMoreQty(false); }, [p.id]);
   const isBag = p.slug === 'paper-bags';
   const [bag, setBag] = useState<BagResult | null>(null);
   const price = useMemo(() => {
@@ -96,26 +99,42 @@ export default function ProductPage({ slug }: { slug: string }) {
           <h1>{tx(p.name)}</h1>
           <p className="lead muted">{tx(p.short)}</p>
           <ul className="pdp-meta">
-            <li><Clock size={16} />{t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`)}</li>
+            <li><Clock size={16} />{p.proof ? t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`) : t(`Ready ${p.turnaround} working days after we check your file`, `جاهز خلال ${p.turnaround} أيام عمل من مراجعة ملفك`)}</li>
             <li><Truck size={16} />{t('Delivery anywhere in Kuwait, or pick up', 'توصيل لكل مناطق الكويت، أو استلام من المحل')}</li>
           </ul>
 
           <div className="opts">
             {isBag ? <BagCalculator onChange={setBag} /> : <>
-            {p.options.map(o => (
-              <div className="opt" key={o.id}>
-                <div className="opt-h"><span>{tx(o.label)}</span><small className="muted">{tx(o.values.find(v => v.id === sel[o.id])?.label ?? '')}</small></div>
-                {o.values.length > 1 ? (
-                  <Segmented label={o.label} value={sel[o.id]} onChange={v => setSel(s => ({ ...s, [o.id]: v }))}
-                    options={o.values.map(v => ({ id: v.id, label: tx(v.label), hint: v.add ? `+${money(v.add, { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined }))} />
-                ) : <div className="fixed-opt">{tx(o.values[0].label)}</div>}
-              </div>
-            ))}
+            <div className="cfg" role="list">
+              {p.options.map(o => {
+                const cur = tx(o.values.find(v => v.id === sel[o.id])?.label ?? '');
+                if (o.values.length < 2) return <div className="cfg-row fixed" role="listitem" key={o.id}><div className="cfg-h static"><span className="cfg-l">{tx(o.label)}</span><span className="cfg-v">{cur}</span></div></div>;
+                const open = openOpt === o.id;
+                return (
+                  <div className={`cfg-row ${open ? 'open' : ''}`} role="listitem" key={o.id}>
+                    <button type="button" className="cfg-h" aria-expanded={open} aria-controls={`cfg-${o.id}`} onClick={() => setOpenOpt(open ? null : o.id)}>
+                      <span className="cfg-l">{tx(o.label)}</span><span className="cfg-v">{cur}</span>
+                      <ChevronDown size={18} className="cfg-c" aria-hidden />
+                    </button>
+                    <AnimatePresence initial={false}>
+                      {open && (
+                        <motion.div id={`cfg-${o.id}`} className="cfg-b" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: .25, ease: [0.22, 1, 0.36, 1] }}>
+                          <div>
+                            <Segmented label={o.label} value={sel[o.id]} onChange={v => { setSel(s => ({ ...s, [o.id]: v })); }}
+                              options={o.values.map(v => ({ id: v.id, label: tx(v.label), hint: v.add ? `+${money(v.add, { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined }))} />
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
+            </div>
 
             <div className="opt">
-              <div className="opt-h"><span>{t('Quantity', 'الكمية')}</span><small className="muted">{t('Bigger runs cost less per piece', 'كلما زادت الكمية قلّ سعر القطعة')}</small></div>
+              <div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div>
               <div className="qty-grid" role="radiogroup" aria-label={t('Quantity', 'الكمية')}>
-                {p.tiers.map(([q]) => {
+                {p.tiers.filter(([q], i) => moreQty || i < 4 || sel.qty === String(q)).map(([q]) => {
                   const pr = priceOf(p, { ...sel, qty: String(q) });
                   const on = sel.qty === String(q);
                   return (
@@ -127,6 +146,10 @@ export default function ProductPage({ slug }: { slug: string }) {
                   );
                 })}
               </div>
+              {p.tiers.length > 4 && !moreQty && !p.tiers.slice(4).some(([q]) => sel.qty === String(q)) && (
+                <button type="button" className="linkbtn qty-more" onClick={() => setMoreQty(true)}>{t(`Larger runs: ${p.tiers.slice(4).map(x => x[0].toLocaleString('en-US')).join(', ')}`, `كميات أكبر: ${p.tiers.slice(4).map(x => x[0].toLocaleString('en-US')).join('، ')}`)}</button>
+              )}
+              <small className="muted">{t('Bigger runs cost less per piece.', 'كلما زادت الكمية قلّ سعر القطعة.')}</small>
             </div>
             </>}
 
@@ -166,7 +189,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                 )}
                 {art === 'later' && (
                   <motion.div key="lt" className="info-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                    <Clock size={20} /><div><b>{t('We will message you for the file', 'سنتواصل معك لاستلام الملف')}</b><p className="muted small">{t('Production starts once the file arrives and you approve the proof.', 'يبدأ التنفيذ بعد وصول الملف وموافقتك على البروفة.')}</p></div>
+                    <Clock size={20} /><div><b>{t('We will message you for the file', 'سنتواصل معك لاستلام الملف')}</b><p className="muted small">{p.proof ? t('Production starts once the file arrives and you approve the proof.', 'يبدأ التنفيذ بعد وصول الملف وموافقتك على البروفة.') : t('Production starts once the file arrives and we have checked it.', 'يبدأ التنفيذ بعد وصول الملف ومراجعتنا له.')}</p></div>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -174,11 +197,8 @@ export default function ProductPage({ slug }: { slug: string }) {
             </div>
           </div>
 
-          <Accordion title={t('Specifications', 'المواصفات')} open>
-            <dl className="specs">{price.lines.map(l => <div key={l.label}><dt>{tx(l.label)}</dt><dd>{tx(l.value)}</dd></div>)}<div><dt>{t('Quantity', 'الكمية')}</dt><dd className="num">{price.qty.toLocaleString('en-US')}</dd></div></dl>
-          </Accordion>
           <Accordion title={t('Artwork guidelines', 'إرشادات الملف')}>
-            <p className="muted">{t('CMYK, 300 dpi, 3 mm bleed on every edge, fonts outlined. We check every file and send a proof before printing.', 'ألوان CMYK، دقة 300، هامش قص 3 مم من كل جهة، والخطوط محوّلة. نراجع كل ملف ونرسل بروفة قبل الطباعة.')}</p>
+            <p className="muted">{t('CMYK, 300 dpi, 3 mm bleed on every edge, fonts outlined. We check every file before printing.', 'ألوان CMYK، دقة 300، هامش قص 3 مم من كل جهة، والخطوط محوّلة. نراجع كل ملف قبل الطباعة.')}</p>
           </Accordion>
         </div>
 
@@ -196,7 +216,7 @@ export default function ProductPage({ slug }: { slug: string }) {
             <Deema total={price.total} />
             <button type="button" className="btn primary block lg" onClick={onAdd}>{t('Add to cart', 'أضف إلى السلة')}</button>
             <button type="button" className="btn ghost block" onClick={() => { if (canAdd) { onAdd(); go('cart'); } else onAdd(); }}>{t('Buy now', 'اشترِ الآن')}</button>
-            <ul className="trust"><li><ShieldCheck size={16} />{t('Free proof before printing', 'بروفة مجانية قبل الطباعة')}</li><li><Check size={16} />{t('KNET, cards, Apple Pay or Deema', 'كي نت أو البطاقات أو Apple Pay أو ديما')}</li></ul>
+            <ul className="trust"><li><ShieldCheck size={16} />{p.proof ? t('Proof for your approval before printing', 'بروفة لموافقتك قبل الطباعة') : t('We check your file before printing', 'نراجع ملفك قبل الطباعة')}</li><li><Check size={16} />{t('KNET, cards, Apple Pay or Deema', 'كي نت أو البطاقات أو Apple Pay أو ديما')}</li></ul>
           </div>
         </aside>
       </div>

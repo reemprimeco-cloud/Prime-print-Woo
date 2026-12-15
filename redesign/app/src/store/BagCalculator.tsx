@@ -54,7 +54,7 @@ export default function BagCalculator({ onChange }: { onChange: (r: BagResult) =
   const r = useMemo(() => bagPrice(valid ? i : { ...i, w: 25, h: 32, d: 10, qty: Math.max(1, i.qty || 1) }), [i, valid]);
   useEffect(() => { onChange({ ...r, input: i, valid }); }, [r, i, valid]); // eslint-disable-line
   const preset = BAG_PRESETS.find(p => p.w === i.w && p.h === i.h && p.d === i.d)?.id ?? 'custom';
-  const qtyChips = [50, 100, 250, 500, 1000];
+  const qtyChips = [100, 250, 500, 1000];
 
   return (
     <div className="bagcalc">
@@ -70,7 +70,7 @@ export default function BagCalculator({ onChange }: { onChange: (r: BagResult) =
         {!valid && (errs.w || errs.h || errs.d) && <p className="field-err" role="alert"><AlertCircle size={14} />{t('Size must be within the limits shown under each box. For other sizes, request a quote.', 'المقاس يجب أن يكون ضمن الحدود تحت كل خانة. لأي مقاس آخر اطلب عرض سعر.')}</p>}
         <div className="bag-preview">
           <Dieline w={valid ? i.w : 25} h={valid ? i.h : 32} d={valid ? i.d : 10} />
-          <p className="muted xsmall">{t(`Flat sheet ${r.sheet.w} × ${r.sheet.h} cm, with 3 mm bleed. We send the dieline with your proof.`, `الورقة المفرودة ${r.sheet.w} × ${r.sheet.h} سم مع هامش قص 3 مم. نرسل خط القص مع البروفة.`)}</p>
+          <p className="muted xsmall">{t(`Flat sheet ${r.sheet.w} × ${r.sheet.h} cm, with 3 mm bleed. We check the dieline with your file.`, `الورقة المفرودة ${r.sheet.w} × ${r.sheet.h} سم مع هامش قص 3 مم. نراجع خط القص مع ملفك.`)}</p>
         </div>
       </div>
 
@@ -84,7 +84,7 @@ export default function BagCalculator({ onChange }: { onChange: (r: BagResult) =
       </div>
 
       <div className="opt">
-        <div className="opt-h"><span>{t('Quantity', 'الكمية')}</span><small className="muted">{t('Any number. The price per bag drops as you order more.', 'أي عدد، وسعر الكيس ينخفض كلما زادت الكمية.')}</small></div>
+        <div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div>
         <div className="bag-qty">
           <label className={`bag-num big ${errs.qty ? 'bad' : ''}`} htmlFor="bag-q"><span className="sr">{t('Number of bags', 'عدد الأكياس')}</span>
             <span className="bag-num-in" dir="ltr"><button type="button" onClick={() => set({ qty: Math.max(1, (i.qty || 1) - 10) })} aria-label="−10">−</button>
@@ -92,6 +92,7 @@ export default function BagCalculator({ onChange }: { onChange: (r: BagResult) =
               <button type="button" onClick={() => set({ qty: (i.qty || 0) + 10 })} aria-label="+10">+</button></span></label>
           <div className="qchips">{qtyChips.map(q => <button key={q} type="button" className={i.qty === q ? 'chip on' : 'chip'} onClick={() => set({ qty: q })}><span className="num">{q}</span></button>)}</div>
         </div>
+        <small className="muted">{t('Any number. The price per bag drops as you order more.', 'أي عدد، وسعر الكيس ينخفض كلما زادت الكمية.')}</small>
         <div className="tiers-row" aria-label={t('Quantity discounts', 'خصومات الكمية')}>
           {[...BAG_CONSTANTS.tiers.map(([a, b, f]) => ({ l: `${a}–${b}`, f, on: r.qty >= a && r.qty <= b })), { l: `500+`, f: BAG_CONSTANTS.tierAbove, on: r.qty >= 500 }].map(x => (
             <span key={x.l} className={x.on ? 'on' : ''}><b className="num">{x.l}</b><small className="num">{x.f < 1 ? `−${Math.round((1 - x.f) * 100)}%` : t('base', 'أساسي')}</small></span>

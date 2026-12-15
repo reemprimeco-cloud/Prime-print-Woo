@@ -563,3 +563,20 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 .bag-break div { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .bag-break dt { color: var(--ink-2); } .bag-break dd { margin: 0; }
 .bag-break .disc dd { color: var(--ok); }
+
+/* ---------- product options: one quiet list, one row open at a time ---------- */
+.cfg { border-top: 1px solid var(--line); }
+.cfg-row { border-bottom: 1px solid var(--line); }
+.cfg-h { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 2px; border: 0; background: none; text-align: start; color: var(--navy); }
+.cfg-h.static { cursor: default; }
+.cfg-l { font-weight: 600; font-size: 15px; flex: none; }
+.cfg-v { margin-inline-start: auto; color: var(--ink-2); font-size: 14.5px; text-align: end; }
+.cfg-c { color: var(--ink-3); flex: none; transition: transform .3s var(--ease); }
+.cfg-row.open .cfg-c { transform: rotate(180deg); }
+.cfg-row.open .cfg-v { color: var(--navy); }
+@media (hover: hover) { button.cfg-h:hover .cfg-c { color: var(--navy); } }
+.cfg-b { overflow: hidden; }
+.cfg-b > div { padding: 2px 0 16px; }
+.cfg-row.fixed .cfg-h { min-height: 48px; }
+.qty-more { margin-top: 2px; min-height: 44px; }
+.opt > small.muted { font-size: 12.5px; }

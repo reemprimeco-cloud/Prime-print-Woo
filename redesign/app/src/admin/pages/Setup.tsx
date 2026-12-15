@@ -92,7 +92,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
   const { t, tx } = useLang();
   const money = useMoney();
   const { notify } = useAdmin();
-  const [s, setS] = useState({ guest: true, remember: true, waDefault: true, company: true, cancel: true, proofReq: true, deemaP: true, deemaC: true, deemaK: true, autoAr: true, freeOver: 30, pickup: true });
+  const [s, setS] = useState({ guest: true, remember: true, waDefault: true, company: true, cancel: true, proofReq: false, deemaP: true, deemaC: true, deemaK: true, autoAr: true, freeOver: 30, pickup: true });
   const set = (k: keyof typeof s, v: boolean | number) => setS(x => ({ ...x, [k]: v }));
   const [fees, setFees] = useState<Record<string, number>>(Object.fromEntries(governorates.map((g, i) => [g.id, [2, 2, 2.5, 2.5, 3, 3.5][i]])));
   const [gloss, setGloss] = useState(Object.entries(GLOSSARY).slice(0, 14));
@@ -123,7 +123,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
           </div></Card>}
 
           {tab === 'products' && <Card title={t('Products and artwork', 'المنتجات والملفات')}>
-            <Toggle checked={s.proofReq} onChange={v => set('proofReq', v)} label={t('Require proof approval before printing', 'اشتراط الموافقة على البروفة قبل الطباعة')} />
+            <Toggle checked={s.proofReq} onChange={v => set('proofReq', v)} label={t('Send a proof on every order', 'إرسال بروفة لكل طلب')} sub={t('Off by default. Proof and customer approval are optional: turn them on per product, or ask for one on a single order when needed.', 'متوقفة افتراضياً. البروفة وموافقة العميل اختياريتان: فعّلهما لمنتج محدد، أو اطلبهما لطلب واحد عند الحاجة.')} />
             <div className="form">
               <Field label={t('Accepted artwork files', 'صيغ الملفات المقبولة')}><input className="inp" dir="ltr" defaultValue="pdf, ai, eps, tiff, png, jpg" /></Field>
               <Field label={t('Max upload size (MB)', 'أقصى حجم للرفع (ميغابايت)')}><input className="inp num" type="number" defaultValue={200} /></Field>

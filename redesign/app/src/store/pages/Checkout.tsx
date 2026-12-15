@@ -118,7 +118,7 @@ export function CheckoutPage() {
   const validate = (): Errors => {
     const e: Errors = {};
     if (f.name.trim().length < 2) e.name = t('Enter your full name.', 'اكتب اسمك الكامل.');
-    if (!/^\S+@\S+\.\S+$/.test(f.email)) e.email = t('Enter a valid email so we can send the proof.', 'اكتب إيميلاً صحيحاً لنرسل لك البروفة.');
+    if (!/^\S+@\S+\.\S+$/.test(f.email)) e.email = t('Enter a valid email so we can send your receipt.', 'اكتب إيميلاً صحيحاً لنرسل لك الفاتورة.');
     const digits = f.phone.replace(/\D/g, '');
     if (!/^[2569]\d{7}$/.test(digits)) e.phone = t('Kuwaiti numbers have 8 digits and start with 5, 6, 9 or 2.', 'رقم الكويت من 8 أرقام ويبدأ بـ 5 أو 6 أو 9 أو 2.');
     if (!pickup && useSaved === 'new') {
@@ -186,7 +186,7 @@ export function CheckoutPage() {
             <h2><span className="co-n num">1</span>{t('Your details', 'بياناتك')}</h2>
             <div className="fgrid">
               <Field id="f-name" label={t('Full name', 'الاسم الكامل')} error={errors.name}>{inp('name', { autoComplete: 'name' })}</Field>
-              <Field id="f-email" label={t('Email', 'الإيميل')} error={errors.email} hint={t('Proofs and receipts are sent here.', 'نرسل البروفة والفاتورة على هذا الإيميل.')}>{inp('email', { type: 'email', autoComplete: 'email', dir: 'ltr' })}</Field>
+              <Field id="f-email" label={t('Email', 'الإيميل')} error={errors.email} hint={t('Receipts and order updates are sent here.', 'نرسل الفاتورة وتحديثات الطلب على هذا الإيميل.')}>{inp('email', { type: 'email', autoComplete: 'email', dir: 'ltr' })}</Field>
               <Field id="f-phone" label={t('Mobile', 'رقم الجوال')} error={errors.phone} hint={t('For the driver and WhatsApp updates.', 'للمندوب وتحديثات واتساب.')}>
                 <div className="phone" dir="ltr"><span>+965</span>{inp('phone', { inputMode: 'tel', autoComplete: 'tel-national', placeholder: '5XXX XXXX', maxLength: 9 })}</div>
               </Field>
@@ -305,13 +305,15 @@ export function ConfirmationPage() {
   const money = useMoney();
   const { lastOrder } = useStore();
   const o = lastOrder ?? { number: 'PP-10499', total: 22.75, method: 'upayments' as const, lines: [], pickup: false, email: 'you@example.com' };
+  const needsProof = o.lines.some(l => productById(l.productId).proof);
   const steps = useMemo(() => [
+
     { h: t('Order received', 'استلمنا طلبك'), p: t('Paid and confirmed.', 'تم الدفع والتأكيد.'), done: true },
     { h: t('Artwork check', 'مراجعة الملف'), p: t('Our team checks size, bleed and colours.', 'نراجع المقاس والهوامش والألوان.') },
-    { h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('Sent to your email and WhatsApp, usually the same day.', 'تصلك على الإيميل وواتساب، غالباً في نفس اليوم.') },
-    { h: t('Printing', 'الطباعة'), p: t('Starts as soon as you approve.', 'تبدأ فور موافقتك.') },
+    ...(needsProof ? [{ h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('Sent to your email and WhatsApp, usually the same day.', 'تصلك على الإيميل وواتساب، غالباً في نفس اليوم.') }] : []),
+    { h: t('Printing', 'الطباعة'), p: needsProof ? t('Starts as soon as you approve.', 'تبدأ فور موافقتك.') : t('Starts as soon as we have checked your file.', 'تبدأ فور مراجعتنا لملفك.') },
     { h: o.pickup ? t('Ready for pick up', 'جاهز للاستلام') : t('Out for delivery', 'خرج للتوصيل'), p: o.pickup ? t('We will message you.', 'سنراسلك.') : t('Track the driver live from your account.', 'تابع المندوب مباشرة من حسابك.') },
-  ], [t, o.pickup]);
+  ], [t, o.pickup, needsProof]);
   return (
     <div className="wrap page narrow">
       <div className="confirm">

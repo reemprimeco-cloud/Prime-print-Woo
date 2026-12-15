@@ -15,7 +15,7 @@ export default function AboutPage() {
       <section className="wrap about-hero">
         <Reveal><span className="pill"><span className="mark" />{t('About Prime', 'عن برايم')}</span></Reveal>
         <Reveal delay={.05}><h1>{t('A print studio that sweats the details, so you don’t have to.', 'استوديو طباعة يهتم بالتفاصيل، لترتاح أنت.')}</h1></Reveal>
-        <Reveal delay={.1}><p className="lead muted">{t('Prime Printing Co. prints for cafés, shops, schools, events and everyone in between, all from one place in Kuwait. Every job is checked by a person and proofed before it touches the press.', 'تطبع برايم للمقاهي والمحلات والمدارس والفعاليات وللجميع، من مكان واحد في الكويت. كل طلب يراجعه شخص، ويُرسل كبروفة قبل أن يصل للمطبعة.')}</p></Reveal>
+        <Reveal delay={.1}><p className="lead muted">{t('Prime Printing Co. prints for cafés, shops, schools, events and everyone in between, all from one place in Kuwait. Every file is checked by a person before it touches the press.', 'تطبع برايم للمقاهي والمحلات والمدارس والفعاليات وللجميع، من مكان واحد في الكويت. كل ملف يراجعه شخص قبل أن يصل للمطبعة.')}</p></Reveal>
       </section>
       <section className="wrap about-strip">
         {['stationery-printing.jpg', 'luxury-box.jpg', 'stickers.jpg', 'bags-printing.jpg'].map((s, i) => (
@@ -24,7 +24,7 @@ export default function AboutPage() {
       </section>
       <section className="wrap values">
         {[
-          [t('Proof first', 'البروفة أولاً'), t('Nothing prints until you approve it.', 'لا نطبع شيئاً قبل موافقتك.')],
+          [t('Checked by a person', 'يراجعها شخص'), t('Every file is checked before it prints. Where it helps, we send a proof for your OK.', 'كل ملف يُراجع قبل الطباعة، وعند الحاجة نرسل بروفة لموافقتك.')],
           [t('Exact prices', 'أسعار دقيقة'), t('Calculated live, to the fils.', 'تُحسب مباشرة حتى آخر فلس.')],
           [t('Local and fast', 'محلي وسريع'), t('Ships 48 hours after approval.', 'يُشحن خلال 48 ساعة من الموافقة.')],
         ].map(([h, p], i) => <Reveal key={h} delay={i * .06} className="value"><Check size={20} /><h3>{h}</h3><p className="muted">{p}</p></Reveal>)}
