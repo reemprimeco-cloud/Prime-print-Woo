@@ -1,0 +1,27 @@
+{
+  "name": "prime-redesign",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build:store": "APP=store vite build",
+    "build:admin": "APP=admin vite build",
+    "build": "npm run build:store && npm run build:admin",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "embla-carousel-react": "^8.5.1",
+    "framer-motion": "^11.11.17",
+    "lucide-react": "^0.460.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}
