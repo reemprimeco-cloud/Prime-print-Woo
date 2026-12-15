@@ -1,0 +1,60 @@
+/**
+ * PUBLIC geometry for stickers and UV DTF: sheet and roll sizes, spacing, and where the pieces sit.
+ * Nothing here is a cost or a margin, so the storefront preview may import it. Prices and cost rates are in
+ * stickers.ts, which is server only.
+ */
+export const PAPER_SHEET = { w: 26, h: 62, spacing: 0.2 };   // usable printing area, cm
+export const PP_SHEET = { w: 82, h: 32, spacing: 0.2 };
+export const UV_ROLL = { w: 60, spacing: 0.5 };               // roll width, cm
+export const DIECUT_SHEET = { w: 31, h: 46, gap: 0.1, fullW: 33, fullH: 48 };   // printable area of the 33 × 48 sheet (1 cm margin), cm
+
+/**
+ * Where the pieces sit. Same maths as the prices above (the preview and the charge cannot disagree).
+ * 'sheet': a fixed printing sheet, as many sheets as the run needs. 'roll': UV DTF film, 60 cm wide, as long as the run needs.
+ */
+export type Nesting = {
+  kind: 'sheet' | 'roll';
+  fits: boolean;
+  w: number; h: number; spacing: number; qty: number;
+  sheetW: number;     // width of the sheet or roll, cm
+  sheetH: number;     // height of one sheet, or the roll length the run needs, cm
+  cols: number;       // pieces across
+  rows: number;       // rows on one sheet, or on the whole roll
+  slots: number;      // cols × rows
+  sheets: number;     // sheets needed (always 1 for a roll)
+  rotated?: boolean;  // die-cut: the pieces are turned 90° because that fits more on the sheet (w and h above are already swapped)
+};
+
+/** Die-cut cards: the better of the card as entered and turned 90°. Mirrors prime_diecut_nest(). */
+export function diecutFit(w: number, h: number) {
+  const k = DIECUT_SHEET;
+  const tryIt = (a: number, b: number) => {
+    const cols = Math.floor(k.w / (a + k.gap)), rows = Math.floor(k.h / (b + k.gap));
+    return cols < 1 || rows < 1 ? null : { cols, rows, yield: cols * rows };
+  };
+  const normal = tryIt(w, h), turned = tryIt(h, w);
+  if (normal && (!turned || turned.yield <= normal.yield)) return { ...normal, rotated: false };
+  if (turned) return { ...turned, rotated: true };
+  return null;
+}
+
+export function nestSticker(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards', w: number, h: number, qty: number): Nesting {
+  const q = Math.max(1, Math.floor(qty) || 1);
+  if (model === 'diecut_cards') {
+    const f = diecutFit(w, h), k = DIECUT_SHEET;
+    const dw = f?.rotated ? h : w, dh = f?.rotated ? w : h;
+    return { kind: 'sheet', fits: !!f, w: dw, h: dh, spacing: k.gap, qty: q, sheetW: k.w, sheetH: k.h, cols: f?.cols ?? 0, rows: f?.rows ?? 0, slots: f?.yield ?? 0, sheets: f ? Math.ceil(q / f.yield) : 0, rotated: f?.rotated ?? false };
+  }
+  if (model === 'uv_dtf') {
+    const c = { rollW: UV_ROLL.w, spacing: UV_ROLL.spacing };
+    let across = 1;
+    for (let n = 1; n <= 100; n++) { if (n * w + (n - 1) * c.spacing <= c.rollW + 0.5) across = n; else break; }
+    const rows = Math.ceil(q / across);
+    const length = Math.ceil(rows * h + (rows - 1) * c.spacing);
+    return { kind: 'roll', fits: true, w, h, spacing: c.spacing, qty: q, sheetW: c.rollW, sheetH: length, cols: across, rows, slots: across * rows, sheets: 1 };
+  }
+  const c = model === 'paper_sticker' ? PAPER_SHEET : PP_SHEET;
+  const cols = Math.floor(c.w / (w + c.spacing)), rows = Math.floor(c.h / (h + c.spacing));
+  const slots = cols * rows;
+  return { kind: 'sheet', fits: slots >= 1, w, h, spacing: c.spacing, qty: q, sheetW: c.w, sheetH: c.h, cols, rows, slots, sheets: slots >= 1 ? Math.ceil(q / slots) : 0 };
+}

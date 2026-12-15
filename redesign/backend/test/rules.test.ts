@@ -23,7 +23,7 @@ test('the server refuses what the browser might fake', () => {
   assert.equal(code(() => priceLine({ ...cards, inStock: false }, { productId: 1, qty: 100 })), 'PRODUCT_UNAVAILABLE');
   assert.equal(code(() => priceLine(bag, { productId: 2, qty: 100, bag: { w: 99, h: 30, d: 10, paper: 'p230', handle: 'flat' } })), 'BAD_SIZE');
   assert.equal(code(() => priceLine(bag, { productId: 2, qty: 100, bag: { w: 25, h: 30, d: 10, paper: 'gold', handle: 'flat' } })), 'UNKNOWN_VALUE');
-  assert.equal(code(() => priceLine({ ...cards, pricingModel: 'diecut_cards' }, { productId: 1, qty: 100 })), 'MODEL_NOT_SUPPORTED');
+  assert.equal(code(() => priceLine({ ...cards, pricingModel: 'area_formula' }, { productId: 1, qty: 100 })), 'MODEL_NOT_SUPPORTED');
 });
 
 test('options are priced: double-sided ×1.35 plus foil +9', () => {

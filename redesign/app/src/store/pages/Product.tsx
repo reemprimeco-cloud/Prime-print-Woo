@@ -8,6 +8,7 @@ import { go } from '../../shared/router';
 import { A, Carousel, Deema, Price, ProductCard, Segmented, WaLink } from '../ui';
 import { waUrl } from '../../shared/contact';
 import BagCalculator, { type BagResult } from '../BagCalculator';
+import StickerCalculator, { type StickerResult } from '../StickerCalculator';
 import { useStore, type CartLine } from '../state';
 
 const ACCEPT = ['pdf', 'ai', 'eps', 'png', 'jpg', 'jpeg', 'tif', 'tiff'];
@@ -42,7 +43,10 @@ export default function ProductPage({ slug }: { slug: string }) {
   useEffect(() => { setOpenOpt(null); setMoreQty(false); }, [p.id]);
   const isBag = p.slug === 'paper-bags';
   const [bag, setBag] = useState<BagResult | null>(null);
+  const calc = p.calc;
+  const [st, setSt] = useState<StickerResult | null>(null);
   const price = useMemo(() => {
+    if (calc && st) return { base: st.total, total: st.total, unit: st.unit, qty: st.qty, lines: st.spec.map(v => ({ label: '', value: v, delta: 0 })) };
     if (!isBag || !bag) return priceOf(p, sel);
     const { w, h, d } = bag.input;
     return { base: bag.setup, total: bag.total, unit: bag.unit, qty: bag.qty, lines: [
@@ -50,7 +54,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       { label: 'Paper', value: bag.paper.label.en, delta: 0 },
       { label: 'Handle', value: bag.handle.label.en, delta: 0 },
     ] };
-  }, [p, sel, isBag, bag]);
+  }, [p, sel, isBag, bag, calc, st]);
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
   const [file, setFile] = useState<{ name: string; size: number; progress: number } | null>(null);
@@ -72,13 +76,14 @@ export default function ProductPage({ slug }: { slug: string }) {
 
   const canAdd = art !== 'upload' || (file && file.progress >= 100);
   const onAdd = () => {
+    if (calc && st && !st.valid) { setErr(st.error); return; }
     if (isBag && bag && !bag.valid) { setErr(t('Check the bag size: it is outside the limits.', 'راجع مقاس الكيس، فهو خارج الحدود المسموحة.')); return; }
     if (!canAdd) {
       setErr(t('Upload your file first, or choose “Design it online” or “Send it later”.', 'ارفع ملفك أولاً، أو اختر «صمّمه أونلاين» أو «أرسله لاحقاً».'));
       document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       return;
     }
-    add(p, sel, { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value) } : undefined);
+    add(p, sel, { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value) } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -105,7 +110,7 @@ export default function ProductPage({ slug }: { slug: string }) {
           </ul>
 
           <div className="opts">
-            {isBag ? <BagCalculator onChange={setBag} /> : <>
+            {calc ? <StickerCalculator key={p.id} model={calc} onChange={setSt} /> : isBag ? <BagCalculator onChange={setBag} /> : <>
             <div className="cfg" role="list">
               {p.options.map(o => {
                 const cur = tx(o.values.find(v => v.id === sel[o.id])?.label ?? '');
@@ -215,7 +220,9 @@ export default function ProductPage({ slug }: { slug: string }) {
             <div className="buy-total"><span className="muted">{t('Total', 'الإجمالي')}</span><Price value={price.total} className="big" /></div>
             <div className="buy-unit muted"><span className="num">{money(price.unit)}</span> {t('per piece', 'للقطعة')} · <span className="num">{price.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</div>
             <ul className="buy-lines">
-              {isBag && bag ? <>
+              {calc && st ? <>
+                {st.rows.map(r => <li key={r.l}><span>{r.l}</span><span className="num">{r.v}</span></li>)}
+              </> : isBag && bag ? <>
                 <li><span>{t('Per bag', 'سعر الكيس')}</span><span className="num">{money(bag.each)} × {bag.qty}</span></li>
                 <li><span>{t('Setup', 'التجهيز')}</span><span className="num">{money(bag.setup)}</span></li>
               </> : <li><span>{t('Base price', 'السعر الأساسي')}</span><span className="num">{money(price.base)}</span></li>}
@@ -242,7 +249,7 @@ export default function ProductPage({ slug }: { slug: string }) {
         <WaLink text={waAsk} icon className="btn ghost" />
         {quoteMode
           ? <a className="btn primary" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote', 'اطلب عرض سعر')}</a>
-          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>}
+          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : t('Upload file', 'ارفع الملف')}</button>}
       </div>
 
       <section className="sec">

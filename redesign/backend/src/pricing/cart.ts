@@ -1,6 +1,7 @@
 import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
 import { priceTiered } from './tiered.ts';
 import { priceBag } from './paperBag.ts';
+import { priceDiecut } from './diecut.ts';
 import { pricePaperSticker, pricePpSticker, priceUvDtf } from './stickers.ts';
 
 export function priceLine(p: CatalogProduct | undefined, input: LineInput): PricedLine {
@@ -11,6 +12,7 @@ export function priceLine(p: CatalogProduct | undefined, input: LineInput): Pric
     case 'paper_sticker': return pricePaperSticker(p, input);
     case 'pp_sticker': return pricePpSticker(p, input);
     case 'uv_dtf': return priceUvDtf(p, input);
+    case 'diecut_cards': return priceDiecut(p, input);
     default: throw new PricingError('MODEL_NOT_SUPPORTED', `Pricing model "${p.pricingModel}" is not built yet`);
   }
 }

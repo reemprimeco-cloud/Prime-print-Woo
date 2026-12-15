@@ -1,0 +1,52 @@
+/**
+ * Stands in for the pricing server in the preview. It knows SELL prices only (see previewPricing.generated.ts):
+ * no costs, margins or markups ever reach the browser. In the real site this is one API call that returns the same numbers;
+ * backend/test/preview.test.ts proves this file agrees with the real engine on every reference case.
+ */
+import { SELL } from './previewPricing.generated.ts';
+import { diecutFit, nestSticker } from '../../../backend/src/pricing/geometry.ts';
+
+export type CalcModel = 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards';
+export type CalcInput = { w: number; h: number; qty: number; extra?: boolean; sides?: 'single' | 'double'; lamination?: '' | 'matt' | 'gloss' };
+export type CalcOut = { ok: true; total: number; unit: number; d: Record<string, number | boolean> } | { ok: false; code: 'SIZE' | 'QTY' | 'TOO_BIG' | 'MIN_QTY' };
+
+const kwd = (n: number) => Math.round(n * 1000) / 1000;
+export const DIECUT_MIN_QTY = SELL.diecut.minQty;
+export const EXTRA_PRICE = { paper_sticker: SELL.paper.lamination, pp_sticker: SELL.pp.lamination, uv_dtf: SELL.uv.cuttingPerPiece, diecut_cards: 0.05 } as const;
+
+export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
+  if (!(Number.isFinite(i.w) && i.w >= 0.1 && Number.isFinite(i.h) && i.h >= 0.1)) return { ok: false, code: 'SIZE' };
+  if (!(Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 1_000_000)) return { ok: false, code: 'QTY' };
+  if (model === 'uv_dtf') {
+    const n = nestSticker('uv_dtf', i.w, i.h, i.qty);
+    const raw = n.sheetH * SELL.uv.ratePerCm;
+    const sheetTotal = kwd(Math.max(raw, SELL.uv.minOrder));
+    const cutting = i.extra ? kwd(i.qty * SELL.uv.cuttingPerPiece) : 0;
+    const total = kwd(sheetTotal + cutting);
+    return { ok: true, total, unit: total / i.qty, d: { lengthCm: n.sheetH, sheetTotal, cutting, minApplied: raw < SELL.uv.minOrder } };
+  }
+  if (model === 'diecut_cards') {
+    if (i.qty < SELL.diecut.minQty) return { ok: false, code: 'MIN_QTY' };
+    const fit = diecutFit(i.w, i.h);
+    if (!fit) return { ok: false, code: 'TOO_BIG' };
+    const sheets = Math.ceil(i.qty / fit.yield);
+    const band = SELL.diecut.bands.find(b => b.upTo === null || i.qty <= b.upTo)!;
+    const sell = (band.sell as Record<string, number>)[`${i.lamination ? 1 : 0}${i.sides === 'double' ? 1 : 0}`];
+    const raw = sheets * sell;
+    const total = kwd(Math.max(raw, SELL.diecut.minPrice));
+    return { ok: true, total, unit: total / i.qty, d: { sheets, minApplied: raw < SELL.diecut.minPrice } };
+  }
+  const n = nestSticker(model, i.w, i.h, i.qty);
+  if (!n.fits) return { ok: false, code: 'TOO_BIG' };
+  if (model === 'paper_sticker') {
+    const price = SELL.paper.tiers.find(t => n.sheets >= t.min && n.sheets <= t.max)?.price ?? SELL.paper.above;
+    const lam = i.extra ? n.sheets * SELL.paper.lamination : 0;
+    const total = kwd(n.sheets * price + lam);
+    return { ok: true, total, unit: total / i.qty, d: { sheets: n.sheets, sheetPrice: price, sheetSum: kwd(n.sheets * price), lamination: kwd(lam) } };
+  }
+  const base = n.sheets * SELL.pp.perSheet;
+  const disc = n.sheets >= SELL.pp.bulkQty ? base * SELL.pp.bulkPct : 0;
+  const lam = i.extra ? n.sheets * SELL.pp.lamination : 0;
+  const total = kwd(base - disc + lam);
+  return { ok: true, total, unit: total / i.qty, d: { sheets: n.sheets, baseCost: kwd(base), discount: kwd(disc), lamination: kwd(lam), large: i.qty > SELL.pp.largeOrderQty } };
+}

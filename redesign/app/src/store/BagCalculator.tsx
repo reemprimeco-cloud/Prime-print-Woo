@@ -28,17 +28,17 @@ function Dieline({ w, h, d }: { w: number; h: number; d: number }) {
   );
 }
 
-function Num({ id, label, value, onChange, lim, err }: { id: string; label: string; value: number; onChange: (n: number) => void; lim: readonly [number, number]; err: boolean }) {
+export function Num({ id, label, value, onChange, lim, err, step = 1, hint }: { id: string; label: string; value: number; onChange: (n: number) => void; lim: readonly [number, number]; err: boolean; step?: number; hint?: string }) {
   const { t } = useLang();
   return (
     <label className={`bag-num ${err ? 'bad' : ''}`} htmlFor={id}>
       <span>{label}</span>
       <span className="bag-num-in" dir="ltr">
-        <button type="button" onClick={() => onChange(Math.max(lim[0], value - 1))} aria-label={t(`Decrease ${label}`, `إنقاص ${label}`)}>−</button>
+        <button type="button" onClick={() => onChange(Math.max(lim[0], Math.round(((value || 0) - step) * 100) / 100))} aria-label={t(`Decrease ${label}`, `إنقاص ${label}`)}>−</button>
         <input id={id} type="number" inputMode="decimal" step={0.5} min={lim[0]} max={lim[1]} value={Number.isFinite(value) ? value : ''} onChange={e => onChange(parseFloat(e.target.value))} aria-invalid={err} />
-        <button type="button" onClick={() => onChange(Math.min(lim[1], (value || 0) + 1))} aria-label={t(`Increase ${label}`, `زيادة ${label}`)}>+</button>
+        <button type="button" onClick={() => onChange(Math.min(lim[1], Math.round(((value || 0) + step) * 100) / 100))} aria-label={t(`Increase ${label}`, `زيادة ${label}`)}>+</button>
       </span>
-      <small className="muted num">{lim[0]}–{lim[1]} {t('cm', 'سم')}</small>
+      <small className="muted num">{hint ?? `${lim[0]}–${lim[1]} ${t('cm', 'سم')}`}</small>
     </label>
   );
 }

@@ -55,3 +55,30 @@ test('UV DTF cutting is added after the 5 KWD minimum', () => {
   const l = priceLine(prod('uv_dtf'), { productId: 1, qty: 10, sticker: { w: 1, h: 1, cutting: true } });
   assert.equal(l.total, 5.2);   // minimum 5.000 + 10 × 0.020
 });
+
+test('nesting geometry agrees with the prices (same pieces per sheet, same sheet count, same film length)', async () => {
+  const { nestSticker } = await import('../src/pricing/index.ts');
+  for (const x of gold.paper as Row[]) { const n = nestSticker('paper_sticker', x.w, x.h, x.qty); assert.equal(n.fits ? n.slots : 0, x.r.pieces_per_sheet); if (n.fits) assert.equal(n.sheets, x.r.sheets); }
+  for (const x of gold.pp as Row[]) { const n = nestSticker('pp_sticker', x.w, x.h, x.qty); assert.equal(n.fits ? n.slots : 0, x.r.pieces_per_sheet); if (n.fits) assert.equal(n.sheets, x.r.sheets); }
+  for (const x of gold.uvdtf as Row[]) { const n = nestSticker('uv_dtf', x.w, x.h, x.qty); assert.equal(n.sheetH, x.r.sheet_length_cm); }
+});
+
+test('die-cut cards match the live calculator, including rotation, the 50-piece minimum and the 5 KWD floor', async () => {
+  const { nestSticker } = await import('../src/pricing/index.ts');
+  let priced = 0, refused = 0, rotated = 0;
+  for (const x of gold.diecut as { w: number; h: number; qty: number; lam: string; sides: string; r: Record<string, number | boolean> }[]) {
+    const input = { productId: 1, qty: x.qty, diecut: { w: x.w, h: x.h, lamination: x.lam as '' | 'matt' | 'gloss', sides: x.sides as 'single' | 'double' } };
+    const fits = (x.r.yield as number) >= 1;
+    if (!fits || x.qty < 50) {
+      assert.throws(() => priceLine(prod('diecut_cards'), input), (e: unknown) => e instanceof PricingError && (e.code === 'BAD_SIZE' || e.code === 'BAD_QTY'), `${x.w}x${x.h} qty ${x.qty}`);
+      refused++; continue;
+    }
+    const got = priceLine(prod('diecut_cards'), input);
+    assert.equal(got.total, x.r.total, `${x.w}x${x.h} qty ${x.qty} ${x.lam} ${x.sides}`);
+    const n = nestSticker('diecut_cards', x.w, x.h, x.qty);
+    assert.deepEqual([n.slots, n.cols, n.rows, n.sheets, !!n.rotated], [x.r.yield, x.r.cols, x.r.rows, x.r.sheets, x.r.rotated]);
+    if (x.r.rotated) rotated++;
+    priced++;
+  }
+  assert.ok(priced > 300 && refused > 50 && rotated > 10, JSON.stringify({ priced, refused, rotated }));
+});

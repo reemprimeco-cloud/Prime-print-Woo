@@ -67,3 +67,7 @@ Tests (`npm test` in `backend/`) compare it against the preview's own pricing: 1
 
 ### Calculators ported from the live theme
 Paper stickers, PP stickers and UV DTF now run on the server with Reem's real figures from `inc/paper-sticker-calculator.php`, `inc/pp-sticker-calculator.php` and `inc/uv-dtf-calculator.php`. `test/gen-legacy-fixtures.php` runs the **live PHP functions** (read-only) and saves their results; the engine matches them on every case (paper 280, PP and UV DTF 500+ each, including the sizes the live site refuses). The browser never sees the cost rates or margin (the old theme put them in the page): it gets only the price. Still not ported: diecut cards (`inc/diecut-cards-calculator.php`) and the generic area formula.
+
+### Die-cut cards, nesting preview, and what the browser may know
+Die-cut cards (`inc/diecut-cards-calculator.php`) run on the server too: sheet 31 × 46 cm printable, card turned 90° when that fits more, 50-piece minimum, 5 KWD floor; matched against the live PHP on every reference case.
+**Rule: the browser only ever receives prices.** Cost rates, margins and markups live in `src/pricing/stickers.ts` and `diecut.ts` (server only). The storefront preview imports only `geometry.ts` (sheet and roll sizes, where the pieces sit) and a generated file of selling prices (`scripts/gen-preview-pricing.ts`), and a test proves it agrees with the real engine. The built storefront was scanned for the cost figures and has none.

@@ -24,6 +24,8 @@ export type Product = {
   /** Optional. When on, orders of this product are sent a proof for the customer to approve. Off by default; staff can still ask for a proof on any single order when needed. */
   proof?: boolean;
   designer: boolean; // "Design online" available
+  /** Size-and-quantity calculators priced on the server from the live site's own formulas. */
+  calc?: 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards';
   status: 'published' | 'draft';
   stock: 'in' | 'out';
   sold: number;
@@ -34,7 +36,7 @@ export type Product = {
 export const categories = [
   { id: 'stationery', name: { en: 'Stationery', ar: 'قرطاسية' }, img: 'stationery-printing.jpg', count: 4 },
   { id: 'packaging', name: { en: 'Packaging', ar: 'تغليف' }, img: 'luxury-box.jpg', count: 4 },
-  { id: 'stickers', name: { en: 'Stickers & labels', ar: 'ملصقات وستيكرات' }, img: 'stickers.jpg', count: 2 },
+  { id: 'stickers', name: { en: 'Stickers & labels', ar: 'ملصقات وستيكرات' }, img: 'stickers.jpg', count: 5 },
   { id: 'marketing', name: { en: 'Marketing', ar: 'مطبوعات تسويقية' }, img: 'calendars.jpg', count: 2 },
   { id: 'office', name: { en: 'Office', ar: 'مكتبيات' }, img: 'desk-set.jpg', count: 2 },
   { id: 'occasions', name: { en: 'Occasions', ar: 'المناسبات' }, img: 'occasions.jpg', count: 3 },
@@ -98,6 +100,30 @@ export const products: Product[] = [
       { id: 'size', label: 'Size', values: [{ id: '5', label: '5 × 5 cm' }, { id: '7', label: '7 × 7 cm', mult: 1.3 }, { id: '10', label: '10 × 10 cm', mult: 1.7 }] },
       { id: 'paper', label: 'Material', values: [{ id: 'p', label: 'Paper sticker' }, { id: 'wv', label: 'White vinyl', mult: 1.25 }, { id: 'cv', label: 'Clear vinyl', mult: 1.35 }] },
     ],
+  },
+  {
+    id: 112, slug: 'paper-stickers', calc: 'paper_sticker', cat: 'stickers', status: 'published', stock: 'in', sold: 0, arStatus: 'reviewed',
+    name: { en: 'Paper stickers', ar: 'ملصقات ورقية' },
+    short: { en: 'Sheet stickers on paper in any size you enter, with optional lamination. See how they fit the sheet as you type.', ar: 'ملصقات ورقية على شيت بالمقاس الذي تدخله، مع تغليف اختياري. شاهد توزيعها على الشيت أثناء الكتابة.' },
+    images: ['stickers.jpg'], tiers: [[1, 3]], turnaround: 2, designer: true, options: [],
+  },
+  {
+    id: 113, slug: 'pp-stickers', calc: 'pp_sticker', cat: 'stickers', status: 'published', stock: 'in', sold: 0, arStatus: 'reviewed',
+    name: { en: 'PP stickers', ar: 'ملصقات PP' },
+    short: { en: 'Durable PP stickers in any size you enter, with optional lamination. See how they fit the sheet as you type.', ar: 'ملصقات PP متينة بالمقاس الذي تدخله، مع تغليف اختياري. شاهد توزيعها على الشيت أثناء الكتابة.' },
+    images: ['stickers.jpg'], tiers: [[1, 5]], turnaround: 2, designer: true, options: [],
+  },
+  {
+    id: 114, slug: 'uv-dtf', calc: 'uv_dtf', cat: 'stickers', status: 'published', stock: 'in', sold: 0, arStatus: 'reviewed',
+    name: { en: 'UV DTF transfers', ar: 'ملصقات UV DTF' },
+    short: { en: 'UV DTF transfer film, printed by the metre. Enter the size and quantity and see the nesting on the roll.', ar: 'فيلم UV DTF يُطبع بالمتر. أدخل المقاس والكمية وشاهد توزيع القطع على الرول.' },
+    images: ['stickers.jpg'], tiers: [[1, 5]], turnaround: 2, designer: false, options: [],
+  },
+  {
+    id: 115, slug: 'die-cut-cards', calc: 'diecut_cards', cat: 'stationery', status: 'published', stock: 'in', sold: 0, arStatus: 'reviewed',
+    name: { en: 'Die-cut cards', ar: 'بطاقات بقص خاص' },
+    short: { en: 'Cards cut to any shape, from 50 pieces. Enter the size and see how many fit the sheet.', ar: 'بطاقات مقصوصة بأي شكل، من 50 قطعة. أدخل المقاس وشاهد كم تتسع في الشيت.' },
+    images: ['stationery-printing.jpg'], tiers: [[50, 5]], turnaround: 2, designer: true, options: [],
   },
   {
     id: 105, slug: 'notepads', cat: 'office', status: 'published', stock: 'in', sold: 430, arStatus: 'auto',

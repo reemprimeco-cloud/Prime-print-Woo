@@ -667,3 +667,25 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 .ftr-brand .ftr-tag + p { margin-top: 6px; }
 .hero h1 { max-width: 12ch; }
 .cfg-note { margin: 8px 2px 0; }
+
+/* Nesting preview (stickers, UV DTF, die-cut) */
+.stickercalc { display: grid; gap: 18px; --nest-bg: var(--surface-2, #F3F7FA); }
+.bag-dims.two { grid-template-columns: 1fr 1fr; }
+.check-row { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding: 10px 2px; cursor: pointer; }
+.check-row input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--navy); }
+.nest-box { background: var(--nest-bg); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: grid; place-items: center; }
+.nest { width: 100%; max-height: 360px; display: block; }
+.nest.is-roll { max-height: 420px; }
+.nest-sheet { fill: #fff; stroke: var(--line-2); stroke-width: .25; vector-effect: non-scaling-stroke; }
+.nest-piece { fill: var(--navy); fill-opacity: .9; }
+.nest-ghost { fill: var(--sky); fill-opacity: .28; }
+.nest .dash { stroke: #fff; stroke-width: .15; stroke-dasharray: .4 .3; }
+.nest-read { margin: 10px 0 2px; font-size: 14px; }
+.nest-key { display: flex; gap: 16px; margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
+.nest-key span { display: inline-flex; align-items: center; gap: 6px; }
+.nest-key i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.k-piece { background: var(--navy); }
+.k-ghost { background: var(--sky); opacity: .45; }
+.nest-wrap small { display: block; margin-top: 2px; }
+select.inp { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 12px; background: #fff; color: var(--navy); font: inherit; }
+select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2px; }

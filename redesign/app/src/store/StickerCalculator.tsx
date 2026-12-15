@@ -1,0 +1,196 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Layers, Ruler } from 'lucide-react';
+import { useLang, useMoney } from '../shared/i18n';
+import { nestSticker, type Nesting } from '../../../backend/src/pricing/geometry.ts';
+import { DIECUT_MIN_QTY, EXTRA_PRICE, previewPrice, type CalcModel } from './previewPricing';
+import { Num } from './BagCalculator';
+import { Segmented } from './ui';
+
+export type StickerModel = CalcModel;
+export type StickerResult = {
+  valid: boolean; error: string; total: number; unit: number; qty: number;
+  spec: string[]; rows: { l: string; v: string }[];
+};
+
+const SHAPES = [
+  { id: 'rectangle', en: 'Rectangle', ar: 'مستطيل' }, { id: 'square', en: 'Square', ar: 'مربع' },
+  { id: 'round', en: 'Round', ar: 'دائري' }, { id: 'custom', en: 'Custom shape', ar: 'شكل خاص' },
+] as const;
+const DIE_SHAPES = [
+  { id: 'circle', en: 'Circle', ar: 'دائرة' }, { id: 'star', en: 'Star', ar: 'نجمة' }, { id: 'heart', en: 'Heart', ar: 'قلب' },
+  { id: 'square', en: 'Square', ar: 'مربع' }, { id: 'rectangle', en: 'Rectangle', ar: 'مستطيل' }, { id: 'hexagon', en: 'Hexagon', ar: 'سداسي' },
+  { id: 'triangle', en: 'Triangle', ar: 'مثلث' }, { id: 'custom', en: 'Custom shape', ar: 'شكل خاص' },
+] as const;
+type ShapeId = string;
+
+const num = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 1 });
+
+/** One piece, drawn at w × h. Shapes are indicative: the die-cut line is made from the customer's file. */
+function Piece({ shape, w, h, cls }: { shape: ShapeId; w: number; h: number; cls: string }) {
+  const pts = (list: [number, number][]) => list.map(([x, y]) => `${x * w},${y * h}`).join(' ');
+  switch (shape) {
+    case 'round': case 'circle': return <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} className={cls} />;
+    case 'star': return <polygon className={cls} points={pts([[.5, 0], [.62, .36], [1, .38], [.7, .6], [.81, 1], [.5, .76], [.19, 1], [.3, .6], [0, .38], [.38, .36]])} />;
+    case 'hexagon': return <polygon className={cls} points={pts([[.25, 0], [.75, 0], [1, .5], [.75, 1], [.25, 1], [0, .5]])} />;
+    case 'triangle': return <polygon className={cls} points={pts([[.5, 0], [1, 1], [0, 1]])} />;
+    case 'heart': return <path className={cls} d={`M${w / 2} ${h} C${-w * .25} ${h * .45} ${w * .15} ${-h * .1} ${w / 2} ${h * .3} C${w * .85} ${-h * .1} ${w * 1.25} ${h * .45} ${w / 2} ${h}Z`} />;
+    case 'custom': return <rect width={w} height={h} rx={Math.min(w, h) * .3} className={`${cls} dash`} />;
+    default: return <rect width={w} height={h} rx={Math.min(w, h) * .06} className={cls} />;
+  }
+}
+
+/** The nesting picture: the pieces laid out on the sheet or roll exactly as the price assumes. Pattern fills keep it light for thousands of pieces. */
+function NestingPreview({ n, shape, label, orig }: { n: Nesting; shape: ShapeId; label: string; orig: { w: number; h: number } }) {
+  const id = useMemo(() => `nest-${Math.random().toString(36).slice(2, 8)}`, []);
+  const { w, h, spacing: sp, cols, rows, sheetW: W } = n;
+  const pw = w + sp, ph = h + sp;
+  const gridW = cols * pw - sp, gridH = rows * ph - sp;
+  const roll = n.kind === 'roll';
+  const cap = W * 3;                                 // a very long roll is shown from the top, with a fade
+  const H = roll ? Math.min(n.sheetH, cap) : n.sheetH;
+  const cut = roll && n.sheetH > cap;
+  const x0 = (W - gridW) / 2, y0 = roll ? 0 : (n.sheetH - gridH) / 2;
+  const drawn = roll ? n.qty : Math.min(n.qty, n.slots);
+  const fullRows = Math.floor(drawn / cols), rem = drawn % cols;
+  const tile = (cls: string) => n.rotated
+    ? <g transform={`translate(${w / 2} ${h / 2}) rotate(90) translate(${-orig.w / 2} ${-orig.h / 2})`}><Piece shape={shape} w={orig.w} h={orig.h} cls={cls} /></g>
+    : <Piece shape={shape} w={w} h={h} cls={cls} />;
+  return (
+    <svg className={`nest ${roll ? 'is-roll' : 'is-sheet'}`} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} preserveAspectRatio="xMidYMin meet">
+      <defs>
+        <pattern id={`${id}-ghost`} width={pw} height={ph} patternUnits="userSpaceOnUse">{tile('nest-ghost')}</pattern>
+        <pattern id={`${id}-fill`} width={pw} height={ph} patternUnits="userSpaceOnUse">{tile('nest-piece')}</pattern>
+        {cut && <linearGradient id={`${id}-fade`} x1="0" y1="0" x2="0" y2="1"><stop offset="75%" stopColor="var(--nest-bg)" stopOpacity="0" /><stop offset="100%" stopColor="var(--nest-bg)" stopOpacity="1" /></linearGradient>}
+      </defs>
+      <rect x={0} y={0} width={W} height={H} className="nest-sheet" />
+      <g transform={`translate(${x0} ${y0})`}>
+        <rect width={gridW + sp} height={gridH + sp} fill={`url(#${id}-ghost)`} />
+        {fullRows > 0 && <rect width={gridW + sp} height={fullRows * ph} fill={`url(#${id}-fill)`} />}
+        {rem > 0 && <rect y={fullRows * ph} width={rem * pw} height={ph} fill={`url(#${id}-fill)`} />}
+      </g>
+      {cut && <rect x={0} y={0} width={W} height={H} fill={`url(#${id}-fade)`} />}
+    </svg>
+  );
+}
+
+export default function StickerCalculator({ model, onChange }: { model: StickerModel; onChange: (r: StickerResult) => void }) {
+  const { t, lang } = useLang();
+  const money = useMoney();
+  const uv = model === 'uv_dtf', die = model === 'diecut_cards';
+  const [i, setI] = useState({
+    w: uv ? 5 : die ? 6 : 10, h: uv ? 5 : die ? 9 : 10, qty: uv ? 10 : die ? 100 : 50,
+    shape: (die ? 'circle' : 'rectangle') as ShapeId, extra: false, lamination: '' as '' | 'matt' | 'gloss', sides: 'single' as 'single' | 'double',
+  });
+  const set = (patch: Partial<typeof i>) => setI(x => ({ ...x, ...patch }));
+
+  const sizeOk = Number.isFinite(i.w) && i.w >= 0.1 && Number.isFinite(i.h) && i.h >= 0.1;
+  const qtyOk = Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 1_000_000;
+  const [lastGood, setLastGood] = useState(() => ({ w: i.w, h: i.h, qty: i.qty }));
+  useEffect(() => { if (sizeOk && qtyOk) setLastGood({ w: i.w, h: i.h, qty: i.qty }); }, [i.w, i.h, i.qty, sizeOk, qtyOk]);
+
+  const res = useMemo(() => previewPrice(model, { w: i.w, h: i.h, qty: i.qty, extra: i.extra, sides: i.sides, lamination: i.lamination }), [model, i]);
+  const nest = useMemo(() => nestSticker(model, lastGood.w, lastGood.h, lastGood.qty), [model, lastGood]);
+  const bigMsg = model === 'diecut_cards' ? t('That size is bigger than our 33 × 48 cm sheet. Ask us for a custom quote.', 'هذا المقاس أكبر من شيتنا 33 × 48 سم. اطلب عرض سعر خاص.')
+    : t(`That size is bigger than the printing area (${nest.sheetW} × ${nest.sheetH} cm). Try a smaller sticker, or ask us for a custom quote.`, `هذا المقاس أكبر من منطقة الطباعة (${nest.sheetW} × ${nest.sheetH} سم). جرّب مقاساً أصغر، أو اطلب عرض سعر خاص.`);
+  const error = res.ok ? '' : res.code === 'SIZE' ? t('Enter a width and height of at least 0.1 cm.', 'أدخل عرضاً وارتفاعاً لا يقلان عن 0.1 سم.')
+    : res.code === 'QTY' ? t('Enter how many pieces you need (a whole number).', 'أدخل عدد القطع المطلوبة (عدداً صحيحاً).')
+    : res.code === 'MIN_QTY' ? t(`Minimum order is ${DIECUT_MIN_QTY} pieces.`, `الحد الأدنى للطلب ${DIECUT_MIN_QTY} قطعة.`) : bigMsg;
+  const shapeList = die ? DIE_SHAPES : SHAPES;
+  const shapeEn = shapeList.find(s => s.id === i.shape)?.en ?? '';
+
+  const d = res.ok ? res.d : {};
+  const perSheet = d.sheetPrice !== undefined ? Number(d.sheetPrice) : Number(d.baseCost) / Number(d.sheets);
+  const rows: StickerResult['rows'] = res.ok ? (uv ? [
+    { l: t('Film length', 'طول الفيلم'), v: `${d.lengthCm} ${t('cm', 'سم')}` },
+    { l: t('Film and printing', 'الفيلم والطباعة'), v: money(Number(d.sheetTotal)) },
+    ...(d.minApplied ? [{ l: t('Minimum order applies', 'يُطبَّق الحد الأدنى للطلب'), v: money(5) }] : []),
+    ...(i.extra ? [{ l: t('Cutting', 'القص'), v: money(Number(d.cutting)) }] : []),
+  ] : die ? [
+    { l: t(`${d.sheets} sheet(s)`, `${d.sheets} شيت`), v: money(res.total) },
+    ...(d.minApplied ? [{ l: t('Minimum order applies', 'يُطبَّق الحد الأدنى للطلب'), v: money(5) }] : []),
+  ] : [
+    { l: t(`${d.sheets} sheet(s) × ${money(perSheet)}`, `${d.sheets} شيت × ${money(perSheet)}`), v: money(Number(d.sheetSum ?? d.baseCost)) },
+    ...(Number(d.discount) > 0 ? [{ l: t('Bulk discount', 'خصم الكمية'), v: `−${money(Number(d.discount))}` }] : []),
+    ...(i.extra ? [{ l: t('Lamination', 'التغليف'), v: money(Number(d.lamination)) }] : []),
+  ]) : [];
+  const spec = [`${num(i.w)} × ${num(i.h)} cm`, ...(uv ? [] : [shapeEn]), ...(die ? [i.sides === 'double' ? 'Both sides' : 'One side', ...(i.lamination ? [`${i.lamination === 'matt' ? 'Matt' : 'Gloss'} lamination`] : [])] : i.extra ? [uv ? 'Cutting' : 'Lamination'] : [])];
+
+  const [last, setLast] = useState({ total: 0, unit: 0 });
+  useEffect(() => { if (res.ok) setLast({ total: res.total, unit: res.unit }); }, [res]);
+  useEffect(() => {
+    onChange({ valid: res.ok, error, total: res.ok ? res.total : last.total, unit: res.ok ? res.unit : last.unit, qty: res.ok ? i.qty : lastGood.qty, spec, rows });
+  }, [res, error, i, rows.length, lang]); // eslint-disable-line
+
+  const label = nest.kind === 'roll'
+    ? t(`${nest.cols} across, ${nest.rows} rows, ${nest.sheetH} cm of film on a ${nest.sheetW} cm roll`, `${nest.cols} بالعرض، ${nest.rows} صفوف، ${nest.sheetH} سم من الفيلم على رول ${nest.sheetW} سم`)
+    : t(`${nest.slots} per sheet on a ${nest.sheetW} by ${nest.sheetH} cm sheet`, `${nest.slots} في الشيت الواحد على شيت ${nest.sheetW} × ${nest.sheetH} سم`);
+  const qtyChips = uv ? [10, 50, 100, 500] : die ? [50, 100, 250, 500, 1000] : [50, 100, 500, 1000];
+  const orig = { w: lastGood.w, h: lastGood.h };
+
+  return (
+    <div className="stickercalc">
+      <div className="opt">
+        <div className="opt-h"><span><Ruler size={16} /> {die ? t('Size of one card', 'مقاس البطاقة الواحدة') : t('Size of one piece', 'مقاس القطعة الواحدة')}</span><small className="muted">{t('Width × height, in cm', 'العرض × الارتفاع بالسنتيمتر')}</small></div>
+        <div className="bag-dims two">
+          <Num id="st-w" label={t('Width', 'العرض')} value={i.w} onChange={w => set({ w })} lim={[0.1, 100]} step={0.5} err={!(i.w >= 0.1)} hint={t('cm', 'سم')} />
+          <Num id="st-h" label={t('Height', 'الارتفاع')} value={i.h} onChange={h => set({ h })} lim={[0.1, 100]} step={0.5} err={!(i.h >= 0.1)} hint={t('cm', 'سم')} />
+        </div>
+        {!uv && (
+          <>
+            <div className="opt-h" style={{ marginTop: 14 }}><span>{t('Shape', 'الشكل')}</span></div>
+            {die
+              ? <select className="inp" aria-label={t('Shape', 'الشكل')} value={i.shape} onChange={e => set({ shape: e.target.value })}>{DIE_SHAPES.map(s => <option key={s.id} value={s.id}>{lang === 'ar' ? s.ar : s.en}</option>)}</select>
+              : <Segmented label="sticker-shape" value={i.shape} onChange={shape => set({ shape })} options={SHAPES.map(s => ({ id: s.id, label: lang === 'ar' ? s.ar : s.en }))} />}
+            <p className="hint">{t('The shape is recorded for production and does not change the price.', 'الشكل يُسجَّل للإنتاج ولا يغيّر السعر.')}</p>
+          </>
+        )}
+      </div>
+
+      {die && (
+        <div className="opt">
+          <div className="opt-h"><span>{t('Printing', 'الطباعة')}</span></div>
+          <Segmented label="die-sides" value={i.sides} onChange={sides => set({ sides })} options={[{ id: 'single', label: t('One side', 'وجه واحد') }, { id: 'double', label: t('Both sides', 'وجهان')}]} />
+          <div className="opt-h" style={{ marginTop: 14 }}><span>{t('Lamination', 'التغليف')}</span></div>
+          <Segmented label="die-lam" value={i.lamination} onChange={lamination => set({ lamination })} options={[{ id: '', label: t('None', 'بدون') }, { id: 'matt', label: t('Matt', 'مطفي') }, { id: 'gloss', label: t('Gloss', 'لامع') }]} />
+        </div>
+      )}
+
+      <div className="opt">
+        <div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div>
+        <div className="bag-qty">
+          <label className={`bag-num big ${!qtyOk || (die && i.qty < DIECUT_MIN_QTY) ? 'bad' : ''}`} htmlFor="st-q"><span className="sr">{t('Number of pieces', 'عدد القطع')}</span>
+            <span className="bag-num-in" dir="ltr"><button type="button" onClick={() => set({ qty: Math.max(1, (i.qty || 1) - 10) })} aria-label="−10">−</button>
+              <input id="st-q" type="number" inputMode="numeric" min={1} value={Number.isFinite(i.qty) ? i.qty : ''} onChange={e => set({ qty: parseInt(e.target.value, 10) })} aria-invalid={!qtyOk} />
+              <button type="button" onClick={() => set({ qty: (i.qty || 0) + 10 })} aria-label="+10">+</button></span></label>
+          <div className="qchips">{qtyChips.map(q => <button key={q} type="button" className={i.qty === q ? 'chip on' : 'chip'} onClick={() => set({ qty: q })}><span className="num">{q}</span></button>)}</div>
+        </div>
+        {!die && (
+          <label className="check-row">
+            <input type="checkbox" checked={i.extra} onChange={e => set({ extra: e.target.checked })} />
+            <span>{uv ? t('Cut each piece', 'قص كل قطعة') : t('Add lamination', 'إضافة تغليف')} <small className="muted num">+{money(EXTRA_PRICE[model])} {uv ? t('per piece', 'للقطعة') : t('per sheet', 'للشيت')}</small></span>
+          </label>
+        )}
+      </div>
+
+      {error && <p className="field-err" role="alert"><AlertCircle size={14} />{error}</p>}
+
+      <div className="opt nest-wrap">
+        <div className="opt-h"><span><Layers size={16} /> {uv ? t('Nesting on the roll', 'توزيع القطع على الرول') : t('Nesting on the sheet', 'توزيع القطع على الشيت')}</span></div>
+        <div className="nest-box">{nest.fits || nest.kind === 'roll' ? <NestingPreview n={nest} shape={i.shape} label={label} orig={orig} /> : <p className="muted xsmall">{t('This size does not fit the sheet.', 'هذا المقاس لا يناسب الشيت.')}</p>}</div>
+        <p className="nest-read" aria-live="polite">
+          {nest.kind === 'roll'
+            ? <><b className="num">{nest.cols}</b> {t('across', 'بالعرض')} · <b className="num">{nest.rows}</b> {t('rows', 'صفوف')} · <b className="num">{nest.sheetH}</b> {t('cm of film', 'سم من الفيلم')} <span className="muted">({t(`${nest.sheetW} cm roll`, `رول ${nest.sheetW} سم`)})</span></>
+            : <><b className="num">{nest.slots}</b> {t('per sheet', 'في الشيت')} · <b className="num">{nest.sheets}</b> {nest.sheets === 1 ? t('sheet', 'شيت') : t('sheets', 'شيتات')} <span className="muted">({t(`usable area ${nest.sheetW} × ${nest.sheetH} cm`, `منطقة الطباعة ${nest.sheetW} × ${nest.sheetH} سم`)})</span></>}
+        </p>
+        {nest.rotated && <small className="muted">{t('Turned 90° because it fits more cards on the sheet.', 'مُدارة 90° لأنها تتسع لبطاقات أكثر في الشيت.')}</small>}
+        {nest.kind === 'sheet' && nest.sheets > 1 && <small className="muted">{t('Showing the first sheet. The rest are laid out the same way.', 'نعرض الشيت الأول، وباقي الشيتات بنفس التوزيع.')}</small>}
+        {nest.kind === 'roll' && nest.sheetH > nest.sheetW * 3 && <small className="muted">{t('Showing the start of the roll.', 'نعرض بداية الرول.')}</small>}
+        <div className="nest-key"><span><i className="k-piece" />{t('Your pieces', 'قطعك')}</span>{nest.kind === 'sheet' && <span><i className="k-ghost" />{t('Free space', 'مساحة فارغة')}</span>}</div>
+      </div>
+
+      {res.ok && <dl className="bag-break">
+        {rows.map(r => <div key={r.l}><dt>{r.l}</dt><dd className="num">{r.v}</dd></div>)}
+      </dl>}
+    </div>
+  );
+}

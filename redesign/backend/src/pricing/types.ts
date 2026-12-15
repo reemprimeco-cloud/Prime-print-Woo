@@ -22,6 +22,8 @@ export type LineInput = {
   options?: Record<string, string>;   // group key → value key
   bag?: { w: number; h: number; d: number; paper: string; handle: string };
   /** Stickers and UV DTF: size in cm, plus optional lamination (stickers) or cutting (UV DTF). `shape` is recorded for production and never changes the price. */
+  /** Die-cut cards: size in cm, lamination (none / matt / gloss), sides, and shape (recorded, never priced). */
+  diecut?: { w: number; h: number; lamination?: '' | 'matt' | 'gloss'; sides?: 'single' | 'double'; shape?: string };
   sticker?: { w: number; h: number; lamination?: boolean; cutting?: boolean; shape?: string };
 };
 

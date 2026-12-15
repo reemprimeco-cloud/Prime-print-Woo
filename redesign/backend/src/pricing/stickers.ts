@@ -1,4 +1,5 @@
 import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
+import { PAPER_SHEET, PP_SHEET, UV_ROLL } from './geometry.ts';
 
 /**
  * Ported from the live theme's inc/paper-sticker-calculator.php, inc/pp-sticker-calculator.php and
@@ -6,13 +7,16 @@ import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine
  * they stay on the server: the browser only ever receives the resulting price (the old theme sent
  * the UV DTF cost rates and margin to the page; this does not).
  * Any of them can be overridden per product through products.pricing_config.
+ *
+ * SERVER ONLY. UV_DTF holds Reem's costs and margin. Never import this file from the storefront or the admin bundle:
+ * the browser may only receive prices. Public geometry (sheet sizes, spacing) lives in geometry.ts.
  */
 export type PaperStickerConfig = {
   sheetW: number; sheetH: number; spacing: number; lamination: number;
   tiers: { min: number; max: number; price: number }[]; tierAbove: number;
 };
 export const PAPER_STICKER: PaperStickerConfig = {
-  sheetW: 26, sheetH: 62, spacing: 0.2, lamination: 0.05,
+  sheetW: PAPER_SHEET.w, sheetH: PAPER_SHEET.h, spacing: PAPER_SHEET.spacing, lamination: 0.05,
   tiers: [{ min: 1, max: 5, price: 3 }, { min: 6, max: 10, price: 2 }, { min: 11, max: 20, price: 1.5 }, { min: 21, max: 50, price: 1 }],
   tierAbove: 0.8,
 };
@@ -21,15 +25,15 @@ export type PpStickerConfig = {
   bulkQty: number; bulkPct: number; largeOrderQty: number;
 };
 export const PP_STICKER: PpStickerConfig = {
-  sheetW: 82, sheetH: 32, spacing: 0.2, pricePerSheet: 5, lamination: 0.5, bulkQty: 10, bulkPct: 0.1, largeOrderQty: 1000,
+  sheetW: PP_SHEET.w, sheetH: PP_SHEET.h, spacing: PP_SHEET.spacing, pricePerSheet: 5, lamination: 0.5, bulkQty: 10, bulkPct: 0.1, largeOrderQty: 1000,
 };
 export type UvDtfConfig = {
   rollW: number; filmPerCm: number; inkPerCm: number; shippingPerCm: number; fixedPerCm: number;
   margin: number; minOrder: number; spacing: number; cuttingPerPiece: number;
 };
 export const UV_DTF: UvDtfConfig = {
-  rollW: 60, filmPerCm: 0.0034615, inkPerCm: 0.0006821, shippingPerCm: 0.0021176, fixedPerCm: 0.1171982,
-  margin: 0.5, minOrder: 5, spacing: 0.5, cuttingPerPiece: 0.02,
+  rollW: UV_ROLL.w, filmPerCm: 0.0034615, inkPerCm: 0.0006821, shippingPerCm: 0.0021176, fixedPerCm: 0.1171982,
+  margin: 0.5, minOrder: 5, spacing: UV_ROLL.spacing, cuttingPerPiece: 0.02,
 };
 
 const MAX_QTY = 1_000_000;   // server-side sanity limit, not part of the live formulas
@@ -82,8 +86,10 @@ export function priceUvDtf(p: CatalogProduct, input: LineInput): PricedLine {
   const rows = Math.ceil(i.qty / across);
   const sheetLength = Math.ceil(rows * i.h + (rows - 1) * c.spacing);
   const ratePerCm = (c.filmPerCm + c.inkPerCm + c.shippingPerCm + c.fixedPerCm) / (1 - c.margin);
-  const sheetTotal = kwd(Math.max(sheetLength * ratePerCm, c.minOrder));
+  const rawSheet = sheetLength * ratePerCm;
+  const sheetTotal = kwd(Math.max(rawSheet, c.minOrder));
   const cutting = i.cutting ? kwd(i.qty * c.cuttingPerPiece) : 0;   // added after the minimum, never absorbed by it
   const total = kwd(sheetTotal + cutting);
-  return { productId: p.id, qty: i.qty, total, unit: total / i.qty, lines: [], detail: { sheetLengthCm: sheetLength, sheetTotal, cuttingCost: cutting } };
+  return { productId: p.id, qty: i.qty, total, unit: total / i.qty, lines: [], detail: { sheetLengthCm: sheetLength, sheetTotal, cuttingCost: cutting, minApplied: rawSheet < c.minOrder } };
 }
+
