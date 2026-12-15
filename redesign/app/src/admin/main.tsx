@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { BarChart3, Bell, Home, Menu, Monitor, Moon, Package, Plug, Plus, Search, Settings, ShoppingCart, Sun, Tag, Users, X } from 'lucide-react';
+import { BarChart3, Bell, Home, Lock, Menu, Monitor, Moon, Package, Plug, Plus, Search, Settings, ShoppingCart, Sun, Tag, Users, X } from 'lucide-react';
 import '../shared/tokens.css';
 import './admin.css';
 import { LangProvider, useLang } from '../shared/i18n';
@@ -18,7 +18,7 @@ import { IntegrationsPage, SettingsPage } from './pages/Setup';
 function Shell() {
   const r = useRoute();
   const { t, lang, setLang } = useLang();
-  const { orders } = useAdmin();
+  const { orders, role, setRole, can } = useAdmin();
   const [theme, setTheme] = useTheme();
   const [nav, setNav] = useState(false);
   useEffect(() => { setNav(false); }, [r.join('/')]);
@@ -33,6 +33,8 @@ function Shell() {
     { id: 'integrations', icon: <Plug size={19} />, l: t('Integrations', 'الربط') },
     { id: 'settings', icon: <Settings size={19} />, l: t('Settings', 'الإعدادات') },
   ];
+  const need: Record<string, Parameters<typeof can>[0]> = { products: 'products.edit', customers: 'customers', offers: 'offers', reports: 'reports', integrations: 'settings', settings: 'settings' };
+  const navItems = items.filter(i => !need[i.id] || can(need[i.id]));
   const cur = r[0] ?? '';
   let page;
   switch (cur) {
@@ -45,6 +47,9 @@ function Shell() {
     case 'settings': page = <SettingsPage tab={r[1]} />; break;
     default: page = <Overview />;
   }
+  if (need[cur] && !can(need[cur])) page = (
+    <div className="noaccess"><Lock size={28} /><h1>{t('No access', 'لا توجد صلاحية')}</h1><p className="muted">{t('Your role can check and finalize orders only. Ask the owner if you need more.', 'صلاحيتك تقتصر على مراجعة الطلبات وإنهائها. اطلب من المالكة إن احتجت أكثر.')}</p><A to="orders" className="btn primary">{t('Go to orders', 'الذهاب للطلبات')}</A></div>
+  );
   const themeNext = theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system';
   return (
     <div className={`shell ${nav ? 'nav-open' : ''}`}>
@@ -52,7 +57,7 @@ function Shell() {
         <div className="side-top"><A to="" className="brand"><img src={img('logo-navy.png')} alt="Prime" className="logo-l" /><img src={img('logo-white.png')} alt="" className="logo-d" /><span>{t('Back office', 'لوحة التحكم')}</span></A>
           <button type="button" className="ibtn only-t" onClick={() => setNav(false)} aria-label={t('Close menu', 'إغلاق القائمة')}><X size={18} /></button></div>
         <nav>
-          {items.map(i => (
+          {navItems.map(i => (
             <A key={i.id} to={i.id} className={cur === i.id ? 'on' : ''} aria-current={cur === i.id ? 'page' : undefined}>
               {cur === i.id && <motion.span layoutId="side-on" className="side-on" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
               <span className="side-i">{i.icon}</span><span className="side-l">{i.l}</span>{i.n ? <span className="side-n num">{i.n}</span> : null}
@@ -61,7 +66,9 @@ function Shell() {
         </nav>
         <div className="side-foot">
           <a href="./" className="side-store" onClick={e => e.preventDefault()}>{t('View store', 'عرض المتجر')} ↗</a>
-          <div className="me"><span className="av">R</span><span><b>Reem</b><small className="muted">{t('Owner', 'المالكة')}</small></span></div>
+          <div className="me"><span className="av">{role === 'owner' ? 'R' : 'A'}</span><span><b>{role === 'owner' ? 'Reem' : 'Ahmad'}</b><small className="muted">{role === 'owner' ? t('Owner', 'المالكة') : t('Employee', 'موظف')}</small></span></div>
+          <label className="viewas"><span className="xs muted">{t('Prototype: view as', 'للنموذج: العرض بصلاحية')}</span>
+            <select className="inp" value={role} onChange={e => { setRole(e.target.value as typeof role); go(''); }}><option value="owner">{t('Owner', 'المالكة')}</option><option value="employee">{t('Employee', 'موظف')}</option></select></label>
         </div>
       </aside>
       {nav && <div className="scrim side-scrim" onClick={() => setNav(false)} />}
@@ -70,7 +77,7 @@ function Shell() {
           <button type="button" className="ibtn only-t" onClick={() => setNav(true)} aria-label={t('Open menu', 'فتح القائمة')}><Menu size={20} /></button>
           <label className="gsearch"><Search size={17} /><input placeholder={t('Search orders, customers, products…', 'ابحث عن طلب أو عميل أو منتج…')} aria-label={t('Search', 'بحث')} onKeyDown={e => { if (e.key === 'Enter') go('orders'); }} /><kbd>/</kbd></label>
           <div className="top-a">
-            <button type="button" className="btn primary sm hide-s" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button>
+            {can('products.edit') && <button type="button" className="btn primary sm hide-s" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button>}
             <button type="button" className="ibtn" onClick={() => setTheme(themeNext)} aria-label={t(`Theme: ${theme}`, `المظهر: ${theme === 'dark' ? 'داكن' : theme === 'light' ? 'فاتح' : 'حسب النظام'}`)} title={theme}>{theme === 'dark' ? <Moon size={18} /> : theme === 'light' ? <Sun size={18} /> : <Monitor size={18} />}</button>
             <button type="button" className="ibtn lang" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>{lang === 'en' ? 'ع' : 'EN'}</button>
             <button type="button" className="ibtn" aria-label={t('Notifications', 'الإشعارات')} onClick={() => go('orders')}><Bell size={18} /><span className="dot" /></button>

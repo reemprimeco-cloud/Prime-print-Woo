@@ -99,11 +99,11 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
   const [term, setTerm] = useState({ en: '', ar: '' });
   const save = () => notify(t('Settings saved', 'تم حفظ الإعدادات'));
   const staff = [
-    { n: 'Reem', r: 'Owner', e: 'owner@example.com' }, { n: 'Ahmad', r: 'Production', e: 'production@example.com' },
+    { n: 'Reem', r: 'Owner', e: 'owner@example.com' }, { n: 'Ahmad', r: 'Employee', e: 'employee@example.com' },
     { n: 'Fatima', r: 'Customer service', e: 'cs@example.com' }, { n: 'Accountant', r: 'Accounts (read only)', e: 'accounts@example.com' },
   ];
-  const perms = ['Orders', 'Products & prices', 'Customers', 'Refunds', 'Reports', 'Settings & integrations'];
-  const matrix: Record<string, boolean[]> = { Owner: [true, true, true, true, true, true], Production: [true, false, false, false, false, false], 'Customer service': [true, false, true, true, false, false], 'Accounts (read only)': [false, false, false, false, true, false] };
+  const perms = [t('View and check orders', 'عرض الطلبات ومراجعتها'), t('Update stage, upload proof, finalize', 'تحديث المرحلة ورفع البروفة وإنهاء الطلب'), t('Add, edit or delete products', 'إضافة المنتجات أو تعديلها أو حذفها'), t('Cancel and refund', 'الإلغاء والاسترداد'), t('Customers, coupons', 'العملاء والكوبونات'), t('Revenue and reports', 'الإيرادات والتقارير'), t('Settings and integrations', 'الإعدادات والربط')];
+  const matrix: Record<string, boolean[]> = { Owner: [true, true, true, true, true, true, true], Employee: [true, true, false, false, false, false, false], 'Customer service': [true, true, false, true, true, false, false], 'Accounts (read only)': [true, false, false, false, false, true, false] };
 
   return (
     <>
@@ -174,7 +174,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
             </Card>
             <Card title={t('Roles', 'الصلاحيات')} pad={false}>
               <div className="tscroll"><table className="tbl perm"><thead><tr><th />{Object.keys(matrix).map(r => <th key={r}>{r}</th>)}</tr></thead>
-                <tbody>{perms.map((p, i) => <tr key={p}><td>{p}</td>{Object.values(matrix).map((v, k) => <td key={k}><input type="checkbox" defaultChecked={v[i]} disabled={k === 0} aria-label={`${p}`} /></td>)}</tr>)}</tbody></table></div>
+                <tbody>{perms.map((p, i) => <tr key={p}><td>{p}</td>{Object.values(matrix).map((v, k) => <td key={k}><input type="checkbox" defaultChecked={v[i]} disabled={k <= 1} aria-label={`${p}`} /></td>)}</tr>)}</tbody></table></div>
             </Card>
           </>}
 

@@ -386,3 +386,8 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 
 .toast-w { position: fixed; inset-inline: 0; bottom: 24px; display: grid; place-items: center; z-index: 80; pointer-events: none; }
 .toast { background: var(--ink); color: var(--surface); padding: 11px 18px; border-radius: 999px; font-weight: 500; box-shadow: var(--sh-sheet); }
+
+.viewas { display: grid; gap: 4px; padding: 0 6px; }
+.viewas .inp { min-height: 36px; font-size: 14px; }
+.noaccess { display: grid; justify-items: center; text-align: center; gap: 12px; padding: 80px 16px; color: var(--ink-2); }
+.noaccess h1 { font-size: 24px; color: var(--ink); }

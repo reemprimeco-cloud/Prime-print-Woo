@@ -6,7 +6,18 @@ import { go } from '../shared/router';
 import { orders as seedOrders, products as seedProducts, stageLabel, stageTone, type Order, type Product, type Stage } from '../shared/data';
 
 /* ---------- admin state: orders and products are editable in the session ---------- */
+/** Staff roles. Employee: check orders, move them through stages and finalize
+ *  them. No adding or deleting anything, no refunds, no money figures. */
+export type Role = 'owner' | 'employee';
+export type Perm = 'orders.update' | 'orders.cancel' | 'products.edit' | 'customers' | 'offers' | 'reports' | 'revenue' | 'settings';
+const ROLE_PERMS: Record<Role, Perm[]> = {
+  owner: ['orders.update', 'orders.cancel', 'products.edit', 'customers', 'offers', 'reports', 'revenue', 'settings'],
+  employee: ['orders.update'],
+};
 type Ctx = {
+  role: Role;
+  setRole: (r: Role) => void;
+  can: (p: Perm) => boolean;
   orders: Order[];
   moveOrder: (id: number, stage: Stage) => void;
   patchOrder: (id: number, patch: Partial<Order>) => void;
@@ -21,13 +32,15 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [orders, setOrders] = useState(seedOrders);
   const [products, setProducts] = useState(seedProducts);
   const [toast, setToast] = useState<string | null>(null);
+  const [role, setRole] = useState<Role>('owner');
   const notify = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(t => (t === m ? null : t)), 2600); }, []);
   const value = useMemo<Ctx>(() => ({
+    role, setRole, can: (p: Perm) => ROLE_PERMS[role].includes(p),
     orders, products, toast, notify,
     moveOrder: (id, stage) => setOrders(list => list.map(o => (o.id === id ? { ...o, stage, proof: stage === 'proof' ? 'sent' : stage === 'approved' ? 'approved' : o.proof } : o))),
     patchOrder: (id, patch) => setOrders(list => list.map(o => (o.id === id ? { ...o, ...patch } : o))),
     saveProduct: p => setProducts(list => (list.some(x => x.id === p.id) ? list.map(x => (x.id === p.id ? p : x)) : [p, ...list])),
-  }), [orders, products, toast, notify]);
+  }), [role, orders, products, toast, notify]);
   return <AdminCtx.Provider value={value}>{children}</AdminCtx.Provider>;
 }
 export function useAdmin() { const c = useContext(AdminCtx); if (!c) throw new Error('useAdmin outside provider'); return c; }

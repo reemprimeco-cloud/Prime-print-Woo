@@ -9,7 +9,7 @@ export default function Overview() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { orders } = useAdmin();
+  const { orders, can } = useAdmin();
   const today = orders.filter(o => hoursAgo(o.created) < 24 && o.stage !== 'failed');
   const revToday = today.reduce((s, o) => s + o.total, 0);
   const awaiting = orders.filter(o => o.stage === 'proof');
@@ -26,10 +26,10 @@ export default function Overview() {
   return (
     <>
       <PageHead title={t('Good morning, Reem', 'صباح الخير يا ريم')} sub={t('Tuesday 15 December · here is what needs you today', 'الثلاثاء 15 ديسمبر · هذا ما يحتاجك اليوم')}
-        actions={<><button type="button" className="btn ghost" onClick={() => go('orders')}>{t('Open pipeline', 'لوحة الطلبات')}</button><button type="button" className="btn primary" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button></>} />
+        actions={<><button type="button" className="btn ghost" onClick={() => go('orders')}>{t('Open pipeline', 'لوحة الطلبات')}</button>{can('products.edit') && <button type="button" className="btn primary" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button>}</>} />
 
       <div className="kpis">
-        {kpis.map(k => (
+        {kpis.filter(k => can('revenue') || !k.spark || k.spark === orders14).map(k => (
           <button type="button" key={k.l} className={`kpi ${k.tone ?? ''}`} onClick={() => k.to && go(k.to)} disabled={!k.to}>
             <span className="kpi-i">{k.icon}</span>
             <span className="kpi-l">{k.l}</span>
@@ -39,10 +39,10 @@ export default function Overview() {
         ))}
       </div>
 
-      <div className="g-2-1">
-        <Card title={t('Revenue, last 14 days', 'الإيراد، آخر 14 يوماً')} action={<span className="muted small num">{money(revenue14.reduce((a, b) => a + b, 0))}</span>}>
+      <div className={can('revenue') ? 'g-2-1' : 'g-2'}>
+        {can('revenue') && <Card title={t('Revenue, last 14 days', 'الإيراد، آخر 14 يوماً')} action={<span className="muted small num">{money(revenue14.reduce((a, b) => a + b, 0))}</span>}>
           <AreaChart values={revenue14} labels={days} label={t('Daily revenue in KWD', 'الإيراد اليومي بالدينار')} />
-        </Card>
+        </Card>}
         <Card title={t('Orders by stage', 'الطلبات حسب المرحلة')} action={<A to="orders" className="link">{t('Pipeline', 'اللوحة')}<ArrowRight size={14} className="flip" /></A>}>
           <BarList rows={byStage} />
         </Card>

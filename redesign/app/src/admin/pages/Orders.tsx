@@ -122,7 +122,7 @@ export function OrderDetail({ id }: { id: number }) {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { orders, moveOrder, patchOrder, notify } = useAdmin();
+  const { orders, moveOrder, patchOrder, notify, can } = useAdmin();
   const o = orders.find(x => x.id === id) ?? orders[0];
   const c = customerOf(o);
   const [ticket, setTicket] = useState(false);
@@ -151,7 +151,8 @@ export function OrderDetail({ id }: { id: number }) {
         actions={<>
           <button type="button" className="btn ghost" onClick={() => setTicket(true)}><Printer size={16} />{t('Job ticket', 'بطاقة العمل')}</button>
           <button type="button" className="btn ghost" onClick={() => setInvoice(true)}><Receipt size={16} />{t('Invoice', 'الفاتورة')}</button>
-          {next && <button type="button" className="btn primary" onClick={() => { moveOrder(o.id, next); notify(t('Stage updated. Customer notified.', 'تم تحديث المرحلة وإشعار العميل.')); }}>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</button>}
+          {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { moveOrder(o.id, next); notify(next === 'delivered' ? t('Order finalized. Customer notified.', 'تم إنهاء الطلب وإشعار العميل.') : t('Stage updated. Customer notified.', 'تم تحديث المرحلة وإشعار العميل.')); }}>{next === 'delivered' ? <><Check size={16} />{t('Finalize order', 'إنهاء الطلب')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
+          {o.stage === 'ready' && o.shipping.method === 'pickup' && can('orders.update') && <button type="button" className="btn primary" onClick={() => { moveOrder(o.id, 'delivered'); notify(t('Picked up. Order finalized.', 'تم الاستلام وإنهاء الطلب.')); }}><Check size={16} />{t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب')}</button>}
         </>} />
 
       {o.stage !== 'cancelled' && o.stage !== 'failed' ? (
@@ -243,7 +244,7 @@ export function OrderDetail({ id }: { id: number }) {
               )}
           </Card>
 
-          {!['cancelled', 'delivered', 'failed'].includes(o.stage) && <button type="button" className="btn danger-ghost block" onClick={() => setCancel(true)}><XCircle size={16} />{t('Cancel and refund', 'إلغاء واسترداد')}</button>}
+          {can('orders.cancel') && !['cancelled', 'delivered', 'failed'].includes(o.stage) && <button type="button" className="btn danger-ghost block" onClick={() => setCancel(true)}><XCircle size={16} />{t('Cancel and refund', 'إلغاء واسترداد')}</button>}
         </div>
       </div>
 
