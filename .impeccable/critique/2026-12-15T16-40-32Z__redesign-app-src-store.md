@@ -8,6 +8,7 @@ p1_count: 2
 target_identity: "file:/home/user/prime-print-woo/redesign/app/src/store"
 timestamp: 2026-12-15T16-40-32Z
 slug: redesign-app-src-store
+closed: true
 ---
 # Critique: storefront prototype (redesign/app/src/store)
 
