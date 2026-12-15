@@ -1,0 +1,72 @@
+/* Prime Printing — redesign tokens (Direction C: Paper stack).
+   Single source of truth for both apps. Fonts are two variables so the
+   typeface can be swapped in one place (Reem plans to change it later). */
+:root {
+  --font-lat: 'Montserrat';
+  --font-ar: 'Tajawal';
+  --font: var(--font-lat), system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Brand */
+  --navy: #10254A;
+  --navy-deep: #08132A;
+  --sky: #7CA5C4;
+  --sky-ink: #3F6F96;
+  --sky-wash: #EAF1F6;
+
+  /* Surfaces (light) */
+  --bg: #FFFFFF;
+  --bg-soft: #F4F7F9;
+  --surface: #FFFFFF;
+  --ink: #08132A;
+  --ink-2: rgba(8, 19, 42, .64);
+  --ink-3: rgba(8, 19, 42, .48);
+  --line: rgba(16, 37, 74, .12);
+  --line-2: rgba(16, 37, 74, .22);
+
+  /* Status: small pills only */
+  --ok: #1D7A4F;     --ok-wash: #E8F4EE;
+  --warn: #B5730C;   --warn-wash: #FBF2E3;
+  --danger: #B23A38; --danger-wash: #FBEDEC;
+  --info: #3F6F96;   --info-wash: #EAF1F6;
+
+  /* Shape */
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-pill: 999px;
+
+  /* Elevation: flat by default, depth as a response */
+  --sh-1: 0 1px 2px rgba(16, 37, 74, .06), 0 0 0 1px var(--line);
+  --sh-2: 0 0 0 1px var(--line), 0 18px 40px -18px rgba(16, 37, 74, .32);
+  --sh-sheet: 0 1px 2px rgba(16, 37, 74, .08), 0 24px 48px -12px rgba(16, 37, 74, .28);
+
+  /* Motion */
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --dur: .45s;
+
+  --gutter: max(5vw, 16px);
+  --maxw: 1280px;
+}
+
+[dir=rtl] { --font: var(--font-ar), var(--font-lat), system-ui, sans-serif; }
+
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 88px; }
+body { margin: 0; font-family: var(--font); font-weight: 400; color: var(--ink); background: var(--bg); line-height: 1.6; overflow-x: clip; -webkit-font-smoothing: antialiased; }
+[dir=rtl] body { font-size: 17px; letter-spacing: 0 !important; }
+img { display: block; max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+h1, h2, h3, h4 { margin: 0; line-height: 1.12; font-weight: 400; color: var(--navy); }
+[dir=rtl] h1, [dir=rtl] h2, [dir=rtl] h3 { font-weight: 500; line-height: 1.3; }
+p { margin: 0; }
+:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
+[dir=rtl] .flip { transform: scaleX(-1); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+}

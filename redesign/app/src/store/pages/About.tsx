@@ -1,0 +1,77 @@
+import { useState } from 'react';
+import { motion } from 'framer-motion';
+import { Check, Clock, Instagram, Mail, MessageCircle, PenTool, Phone } from 'lucide-react';
+import { useLang } from '../../shared/i18n';
+import { img } from '../../shared/data';
+import { A, Arrow, Reveal } from '../ui';
+
+export default function AboutPage() {
+  const { t } = useLang();
+  const [sent, setSent] = useState(false);
+  const [f, setF] = useState({ name: '', email: '', topic: 'quote', msg: '' });
+  const ok = f.name.trim() && /^\S+@\S+\.\S+$/.test(f.email) && f.msg.trim().length > 4;
+  return (
+    <div className="page">
+      <section className="wrap about-hero">
+        <Reveal><span className="pill"><span className="mark" />{t('About Prime', 'عن برايم')}</span></Reveal>
+        <Reveal delay={.05}><h1>{t('A print studio that sweats the details, so you don’t have to.', 'استوديو طباعة يهتم بالتفاصيل، لترتاح أنت.')}</h1></Reveal>
+        <Reveal delay={.1}><p className="lead muted">{t('Prime Printing Co. prints for cafés, shops, schools, events and everyone in between, all from one place in Kuwait. Every job is checked by a person and proofed before it touches the press.', 'تطبع برايم للمقاهي والمحلات والمدارس والفعاليات وللجميع، من مكان واحد في الكويت. كل طلب يراجعه شخص، ويُرسل كبروفة قبل أن يصل للمطبعة.')}</p></Reveal>
+      </section>
+      <section className="wrap about-strip">
+        {['stationery-printing.jpg', 'luxury-box.jpg', 'stickers.jpg', 'bags-printing.jpg'].map((s, i) => (
+          <motion.img key={s} src={img(s)} alt="" initial={{ opacity: 0, y: 30, rotate: 0 }} whileInView={{ opacity: 1, y: 0, rotate: [-3, 2, -2, 3][i] }} viewport={{ once: true }} transition={{ delay: i * .08, type: 'spring', stiffness: 120, damping: 18 }} />
+        ))}
+      </section>
+      <section className="wrap values">
+        {[
+          [t('Proof first', 'البروفة أولاً'), t('Nothing prints until you approve it.', 'لا نطبع شيئاً قبل موافقتك.')],
+          [t('Exact prices', 'أسعار دقيقة'), t('Calculated live, to the fils.', 'تُحسب مباشرة حتى آخر فلس.')],
+          [t('Local and fast', 'محلي وسريع'), t('Ships 48 hours after approval.', 'يُشحن خلال 48 ساعة من الموافقة.')],
+        ].map(([h, p], i) => <Reveal key={h} delay={i * .06} className="value"><Check size={20} /><h3>{h}</h3><p className="muted">{p}</p></Reveal>)}
+      </section>
+
+      <section className="wrap contact" id="contact">
+        <div className="contact-info">
+          <h2>{t('Talk to us', 'تواصل معنا')}</h2>
+          <p className="muted">{t('Quotes, artwork questions or a rush job. We reply the same working day.', 'عروض أسعار أو أسئلة عن الملفات أو طلب مستعجل. نرد في نفس يوم العمل.')}</p>
+          <ul className="contact-list">
+            <li><MessageCircle size={18} /><span><b>WhatsApp</b><a href="https://wa.me/96555500000" dir="ltr">+965 5550 0000</a></span></li>
+            <li><Phone size={18} /><span><b>{t('Phone', 'الهاتف')}</b><span dir="ltr">+965 5550 0000</span></span></li>
+            <li><Mail size={18} /><span><b>{t('Email', 'الإيميل')}</b><span dir="ltr">hello@example.com</span></span></li>
+            <li><Clock size={18} /><span><b>{t('Hours', 'ساعات العمل')}</b><span>{t('Saturday to Thursday, 9:00 to 21:00', 'السبت إلى الخميس، 9:00 إلى 21:00')}</span></span></li>
+            <li><Instagram size={18} /><span><b>Instagram</b><span dir="ltr">@primekw</span></span></li>
+          </ul>
+          <p className="sample">{t('Sample contact details for the prototype.', 'بيانات تواصل تجريبية للنموذج.')}</p>
+        </div>
+        <form className="contact-form" onSubmit={e => { e.preventDefault(); if (ok) setSent(true); }} noValidate>
+          {sent ? (
+            <motion.div className="sent" initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }}><span className="tick sm"><Check size={22} /></span><h3>{t('Thanks, message received.', 'شكراً، وصلتنا رسالتك.')}</h3><p className="muted">{t('We will reply by email today.', 'سنرد عليك بالإيميل اليوم.')}</p></motion.div>
+          ) : (
+            <>
+              <div className="field"><label htmlFor="c-n">{t('Name', 'الاسم')}</label><input id="c-n" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
+              <div className="field"><label htmlFor="c-e">{t('Email', 'الإيميل')}</label><input id="c-e" type="email" dir="ltr" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></div>
+              <div className="field"><label htmlFor="c-t">{t('Topic', 'الموضوع')}</label><select id="c-t" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}><option value="quote">{t('Custom quote', 'عرض سعر خاص')}</option><option value="order">{t('An existing order', 'طلب حالي')}</option><option value="artwork">{t('Artwork help', 'مساعدة في الملف')}</option></select></div>
+              <div className="field"><label htmlFor="c-m">{t('Message', 'الرسالة')}</label><textarea id="c-m" rows={4} value={f.msg} onChange={e => setF({ ...f, msg: e.target.value })} /></div>
+              <button type="submit" className="btn primary block" disabled={!ok}>{t('Send message', 'إرسال')}</button>
+            </>
+          )}
+        </form>
+      </section>
+    </div>
+  );
+}
+
+export function DesignerPage() {
+  const { t } = useLang();
+  return (
+    <div className="wrap page narrow">
+      <div className="designer-card">
+        <span className="st-icon"><PenTool size={24} /></span>
+        <h1>Prime Designer</h1>
+        <p className="muted">{t('The existing online designer opens here, unchanged. It saves the design to the cart line and exports a print-ready CMYK PDF with the dieline.', 'يفتح المصمّم الحالي هنا كما هو، ويحفظ التصميم مع المنتج في السلة ويُصدّر ملف PDF جاهزاً للطباعة بألوان CMYK مع خط القص.')}</p>
+        <div className="designer-mock" aria-hidden><div className="dm-side" /><div className="dm-canvas"><span /></div><div className="dm-side r" /></div>
+        <A to="shop" className="btn primary">{t('Choose a product to design', 'اختر منتجاً لتصميمه')}<Arrow /></A>
+      </div>
+    </div>
+  );
+}

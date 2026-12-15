@@ -1,0 +1,331 @@
+/**
+ * Mock catalogue, customers and orders for the prototypes.
+ * Shapes mirror what the WooCommerce REST API returns (products, orders,
+ * customers) closely enough that the mock can be swapped for real fetches.
+ * Prices and names are sample data.
+ */
+import type { L10n } from './i18n';
+
+export const img = (f: string) => `./img/${f}`;
+
+export type OptionValue = { id: string; label: string; mult?: number; add?: number };
+export type OptionGroup = { id: string; label: string; values: OptionValue[] };
+export type Product = {
+  id: number;
+  slug: string;
+  cat: string;
+  name: L10n;
+  short: L10n;
+  images: string[];
+  badge?: L10n;
+  tiers: [number, number][]; // [quantity, base price KWD]
+  options: OptionGroup[];
+  turnaround: number; // working days after proof approval
+  designer: boolean; // "Design online" available
+  status: 'published' | 'draft';
+  stock: 'in' | 'out';
+  sold: number;
+  /** Arabic text status, produced on save from the English source. */
+  arStatus: 'auto' | 'reviewed' | 'edited';
+};
+
+export const categories = [
+  { id: 'stationery', name: { en: 'Stationery', ar: 'قرطاسية' }, img: 'stationery-printing.jpg', count: 4 },
+  { id: 'packaging', name: { en: 'Packaging', ar: 'تغليف' }, img: 'luxury-box.jpg', count: 4 },
+  { id: 'stickers', name: { en: 'Stickers & labels', ar: 'ملصقات وستيكرات' }, img: 'stickers.jpg', count: 2 },
+  { id: 'marketing', name: { en: 'Marketing', ar: 'مطبوعات تسويقية' }, img: 'calendars.jpg', count: 2 },
+  { id: 'office', name: { en: 'Office', ar: 'مكتبيات' }, img: 'desk-set.jpg', count: 2 },
+  { id: 'occasions', name: { en: 'Occasions', ar: 'المناسبات' }, img: 'occasions.jpg', count: 3 },
+];
+
+const finishing: OptionGroup = {
+  id: 'finish', label: 'Finishing', values: [
+    { id: 'none', label: 'None' },
+    { id: 'round', label: 'Rounded corners', add: 1.5 },
+    { id: 'spot', label: 'Spot UV', add: 6 },
+    { id: 'foil', label: 'Gold foil', add: 9 },
+  ],
+};
+const sides: OptionGroup = { id: 'sides', label: 'Sides', values: [{ id: 's1', label: 'Single-sided' }, { id: 's2', label: 'Double-sided', mult: 1.35 }] };
+
+export const products: Product[] = [
+  {
+    id: 101, slug: 'business-cards', cat: 'stationery', status: 'published', stock: 'in', sold: 1284, arStatus: 'reviewed',
+    name: { en: 'Business cards', ar: 'بطاقات أعمال' },
+    short: { en: 'Crisp, heavy cards that make the first hello count. Matte, gloss, soft-touch or cotton stock.', ar: 'بطاقات سميكة وواضحة تترك انطباعاً أولاً مميزاً. ورق مطفي أو لامع أو مخملي أو قطني.' },
+    images: ['stationery-printing.jpg', 'desk-set.jpg', 'notebooks.jpg'], badge: { en: 'Best seller', ar: 'الأكثر مبيعاً' },
+    tiers: [[100, 4.5], [250, 7], [500, 9.25], [1000, 14], [2000, 24]], turnaround: 2, designer: true,
+    options: [
+      { id: 'size', label: 'Size', values: [{ id: '9x5', label: '9 × 5 cm' }, { id: '85x55', label: '8.5 × 5.5 cm' }, { id: 'sq', label: '6.5 × 6.5 cm', mult: 1.1 }] },
+      { id: 'paper', label: 'Paper', values: [{ id: 'm350', label: 'Matte 350gsm' }, { id: 'g350', label: 'Gloss 350gsm' }, { id: 'st400', label: 'Soft-touch 400gsm', mult: 1.3 }, { id: 'c600', label: 'Cotton 600gsm', mult: 1.8 }] },
+      sides, finishing,
+    ],
+  },
+  {
+    id: 102, slug: 'rigid-boxes', cat: 'packaging', status: 'published', stock: 'in', sold: 312, arStatus: 'auto',
+    name: { en: 'Rigid boxes', ar: 'علب فاخرة' },
+    short: { en: 'Magnetic and lid-and-base gift boxes wrapped in printed or plain paper.', ar: 'علب هدايا بغطاء مغناطيسي أو غطاء وقاعدة، مغلّفة بورق مطبوع أو سادة.' },
+    images: ['luxury-box.jpg', 'packaging.jpg', 'gift-wrapping.jpg'], badge: { en: 'Premium', ar: 'فاخر' },
+    tiers: [[50, 62], [100, 105], [250, 230], [500, 410]], turnaround: 7, designer: false,
+    options: [
+      { id: 'size', label: 'Size', values: [{ id: 's', label: '15 × 15 × 5 cm' }, { id: 'm', label: '20 × 20 × 8 cm', mult: 1.25 }, { id: 'l', label: '30 × 25 × 10 cm', mult: 1.6 }] },
+      { id: 'paper', label: 'Material', values: [{ id: 'gb', label: 'Grey board 2mm' }] },
+      { id: 'finish', label: 'Finishing', values: [{ id: 'none', label: 'None' }, { id: 'gold', label: 'Gold foil', add: 18 }, { id: 'emb', label: 'Embossing', add: 22 }] },
+    ],
+  },
+  {
+    id: 103, slug: 'paper-bags', cat: 'packaging', status: 'published', stock: 'in', sold: 540, arStatus: 'reviewed',
+    name: { en: 'Paper bags', ar: 'أكياس ورقية' },
+    short: { en: 'Branded shopping bags in kraft or white art paper, with your choice of handle.', ar: 'أكياس تسوّق بشعارك من ورق كرافت أو آرت أبيض، مع اختيار نوع المقبض.' },
+    images: ['bags-printing.jpg', 'packaging.jpg'],
+    tiers: [[100, 38], [250, 79], [500, 135], [1000, 240]], turnaround: 6, designer: true,
+    options: [
+      { id: 'size', label: 'Size', values: [{ id: 's', label: '18 × 8 × 22 cm' }, { id: 'm', label: '25 × 10 × 32 cm', mult: 1.2 }, { id: 'l', label: '32 × 12 × 42 cm', mult: 1.45 }] },
+      { id: 'paper', label: 'Paper', values: [{ id: 'k', label: 'Kraft 120gsm' }, { id: 'w', label: 'White art 170gsm', mult: 1.15 }] },
+      { id: 'handle', label: 'Handle', values: [{ id: 'tw', label: 'Twisted paper' }, { id: 'fl', label: 'Flat paper' }, { id: 'rb', label: 'Ribbon', add: 12 }] },
+    ],
+  },
+  {
+    id: 104, slug: 'stickers-labels', cat: 'stickers', status: 'published', stock: 'in', sold: 2210, arStatus: 'reviewed',
+    name: { en: 'Stickers & labels', ar: 'ملصقات وستيكرات' },
+    short: { en: 'Die-cut or sheet stickers on paper, white or clear vinyl. Waterproof options.', ar: 'ملصقات مقصوصة أو على شيت، ورقية أو فينيل أبيض أو شفاف، مع خيارات مقاومة للماء.' },
+    images: ['stickers.jpg', 'party-theme.jpg'], badge: { en: 'New finishes', ar: 'تشطيبات جديدة' },
+    tiers: [[100, 6], [250, 11.5], [500, 19], [1000, 32]], turnaround: 2, designer: true,
+    options: [
+      { id: 'shape', label: 'Shape', values: [{ id: 'c', label: 'Circle' }, { id: 'sq', label: 'Square' }, { id: 'cu', label: 'Custom shape', mult: 1.2 }] },
+      { id: 'size', label: 'Size', values: [{ id: '5', label: '5 × 5 cm' }, { id: '7', label: '7 × 7 cm', mult: 1.3 }, { id: '10', label: '10 × 10 cm', mult: 1.7 }] },
+      { id: 'paper', label: 'Material', values: [{ id: 'p', label: 'Paper sticker' }, { id: 'wv', label: 'White vinyl', mult: 1.25 }, { id: 'cv', label: 'Clear vinyl', mult: 1.35 }] },
+    ],
+  },
+  {
+    id: 105, slug: 'notepads', cat: 'office', status: 'published', stock: 'in', sold: 430, arStatus: 'auto',
+    name: { en: 'Notepads', ar: 'نوت باد' },
+    short: { en: 'Glued-top notepads with your logo on every sheet. 50 sheets per pad.', ar: 'نوت باد بلصق علوي وشعارك على كل ورقة. 50 ورقة في كل دفتر.' },
+    images: ['notebooks.jpg', 'desk-set.jpg'],
+    tiers: [[10, 18], [25, 39], [50, 70], [100, 125]], turnaround: 3, designer: true,
+    options: [
+      { id: 'size', label: 'Size', values: [{ id: 'a6', label: 'A6' }, { id: 'a5', label: 'A5', mult: 1.4 }, { id: 'a4', label: 'A4', mult: 2.1 }] },
+      { id: 'paper', label: 'Paper', values: [{ id: 'o80', label: 'Offset 80gsm' }] },
+      { id: 'bind', label: 'Finishing', values: [{ id: 'gt', label: 'Glued top' }] },
+    ],
+  },
+  {
+    id: 106, slug: 'tent-cards', cat: 'marketing', status: 'published', stock: 'in', sold: 188, arStatus: 'reviewed',
+    name: { en: 'Tent cards', ar: 'بطاقات طاولة' },
+    short: { en: 'Folded table cards for cafés, events and receptions. Stands on its own.', ar: 'بطاقات طاولة مطوية للمقاهي والفعاليات والاستقبال، تقف وحدها.' },
+    images: ['desk-set.jpg', 'occasions.jpg'],
+    tiers: [[25, 9], [50, 15], [100, 26], [250, 55]], turnaround: 2, designer: true,
+    options: [
+      { id: 'size', label: 'Size', values: [{ id: 'a6', label: '10 × 15 cm' }, { id: 'a5', label: '15 × 21 cm', mult: 1.35 }] },
+      { id: 'paper', label: 'Paper', values: [{ id: 'm350', label: 'Matte 350gsm' }, { id: 'g350', label: 'Gloss 350gsm' }] },
+      { id: 'lam', label: 'Lamination', values: [{ id: 'none', label: 'None' }, { id: 'ml', label: 'Matte lamination', mult: 1.15 }] },
+    ],
+  },
+  {
+    id: 107, slug: 'booklets', cat: 'marketing', status: 'published', stock: 'in', sold: 96, arStatus: 'auto',
+    name: { en: 'Booklets', ar: 'كتيّبات' },
+    short: { en: 'Menus, catalogues and company profiles, stapled or perfect bound.', ar: 'قوائم طعام وكتالوجات وملفات تعريفية، بالتدبيس أو بالتجليد الحراري.' },
+    images: ['calendars.jpg', 'notebooks.jpg'],
+    tiers: [[25, 45], [50, 78], [100, 135], [250, 290]], turnaround: 5, designer: false,
+    options: [
+      { id: 'pages', label: 'Pages', values: [{ id: '8', label: '8' }, { id: '16', label: '16', mult: 1.6 }, { id: '24', label: '24', mult: 2.2 }] },
+      { id: 'size', label: 'Size', values: [{ id: 'a5', label: 'A5' }, { id: 'a4', label: 'A4', mult: 1.5 }] },
+      { id: 'bind', label: 'Finishing', values: [{ id: 'st', label: 'Stapled' }, { id: 'pb', label: 'Perfect bound', add: 15 }] },
+    ],
+  },
+  {
+    id: 108, slug: 'binders', cat: 'office', status: 'published', stock: 'in', sold: 74, arStatus: 'reviewed',
+    name: { en: 'Binders', ar: 'ملفات' },
+    short: { en: 'Printed ring binders for schools and offices, designed online.', ar: 'ملفات حلقات مطبوعة للمدارس والمكاتب، تُصمَّم أونلاين.' },
+    images: ['teacher-supplies.jpg', 'stationery-printing.jpg'],
+    tiers: [[1, 3.5], [10, 30], [25, 70], [50, 125]], turnaround: 3, designer: true,
+    options: [
+      { id: 'size', label: 'Size', values: [{ id: 'a4', label: 'A4' }] },
+      { id: 'lam', label: 'Lamination', values: [{ id: 'gl', label: 'Gloss lamination' }, { id: 'ml', label: 'Matte lamination' }] },
+    ],
+  },
+  {
+    id: 109, slug: 'sleeves', cat: 'packaging', status: 'published', stock: 'in', sold: 141, arStatus: 'auto',
+    name: { en: 'Sleeves', ar: 'أغلفة' },
+    short: { en: 'Printed sleeves that slide over boxes, cups and trays.', ar: 'أغلفة مطبوعة تنزلق فوق العلب والأكواب والصواني.' },
+    images: ['packaging.jpg', 'gifts-printing.jpg'],
+    tiers: [[100, 22], [250, 46], [500, 80], [1000, 140]], turnaround: 4, designer: false,
+    options: [
+      { id: 'size', label: 'Size', values: [{ id: 's', label: '20 × 6 cm' }, { id: 'm', label: '28 × 8 cm', mult: 1.3 }] },
+      { id: 'paper', label: 'Paper', values: [{ id: 'k', label: 'Kraft 120gsm' }, { id: 'w', label: 'White art 170gsm' }] },
+    ],
+  },
+  {
+    id: 110, slug: 'die-cut-items', cat: 'occasions', status: 'published', stock: 'in', sold: 260, arStatus: 'reviewed',
+    name: { en: 'Die-cut items', ar: 'قطع بقص خاص' },
+    short: { en: 'Toppers, tags and shaped cards cut to any outline for parties and Gergea’an.', ar: 'توبرز وتاغات وبطاقات بأي شكل للحفلات والقرقيعان.' },
+    images: ['party-theme.jpg', 'ramadan.jpg', 'occasions.jpg'], badge: { en: 'Seasonal', ar: 'موسمي' },
+    tiers: [[25, 7], [50, 12], [100, 20], [250, 42]], turnaround: 3, designer: true,
+    options: [
+      { id: 'shape', label: 'Shape', values: [{ id: 'c', label: 'Circle' }, { id: 'cu', label: 'Custom shape', mult: 1.15 }] },
+      { id: 'paper', label: 'Paper', values: [{ id: 'm350', label: 'Matte 350gsm' }, { id: 'g350', label: 'Gloss 350gsm' }] },
+      { id: 'finish', label: 'Finishing', values: [{ id: 'none', label: 'None' }, { id: 'gold', label: 'Gold foil', add: 6 }] },
+    ],
+  },
+  {
+    id: 111, slug: 'ramadan-gift-tags', cat: 'occasions', status: 'draft', stock: 'in', sold: 0, arStatus: 'auto',
+    name: { en: 'Ramadan gift tags', ar: 'تاغات هدايا رمضان' },
+    short: { en: 'Printed tags for Ramadan and Eid gifts.', ar: 'تاغات مطبوعة لهدايا رمضان والعيد.' },
+    images: ['ramadan.jpg'],
+    tiers: [[50, 8], [100, 14]], turnaround: 2, designer: true,
+    options: [{ id: 'paper', label: 'Paper', values: [{ id: 'm350', label: 'Matte 350gsm' }] }],
+  },
+];
+
+export type Selection = Record<string, string> & { qty: string };
+
+export function defaultSelection(p: Product): Selection {
+  const s: Record<string, string> = { qty: String(p.tiers[Math.min(1, p.tiers.length - 1)][0]) };
+  p.options.forEach(o => { s[o.id] = o.values[0].id; });
+  return s as Selection;
+}
+
+/** Price = tier base × Π(option multipliers) + Σ(flat add-ons). Mirrors the
+ *  pricing-matrix model edited in the admin. */
+export function priceOf(p: Product, sel: Selection) {
+  const qty = Number(sel.qty);
+  const base = p.tiers.find(t => t[0] === qty)?.[1] ?? p.tiers[0][1];
+  let mult = 1, add = 0;
+  const lines: { label: string; value: string; delta: number }[] = [];
+  p.options.forEach(o => {
+    const v = o.values.find(x => x.id === sel[o.id]) ?? o.values[0];
+    const before = base * mult;
+    if (v.mult) mult *= v.mult;
+    if (v.add) add += v.add;
+    lines.push({ label: o.label, value: v.label, delta: base * mult - before + (v.add ?? 0) });
+  });
+  const total = Math.round((base * mult + add) * 1000) / 1000;
+  return { base, total, unit: total / qty, qty, lines };
+}
+
+export const fromPrice = (p: Product) => p.tiers[0][1];
+
+/* ---------------- Kuwait geography ---------------- */
+export const governorates: { id: string; name: L10n; areas: L10n[] }[] = [
+  { id: 'capital', name: { en: 'Capital', ar: 'العاصمة' }, areas: [
+    { en: 'Kuwait City', ar: 'مدينة الكويت' }, { en: 'Sharq', ar: 'شرق' }, { en: 'Dasma', ar: 'الدسمة' }, { en: 'Shuwaikh', ar: 'الشويخ' }, { en: 'Kaifan', ar: 'كيفان' }, { en: 'Qadsiya', ar: 'القادسية' }, { en: 'Yarmouk', ar: 'اليرموك' } ] },
+  { id: 'hawalli', name: { en: 'Hawalli', ar: 'حولي' }, areas: [
+    { en: 'Salmiya', ar: 'السالمية' }, { en: 'Hawalli', ar: 'حولي' }, { en: 'Jabriya', ar: 'الجابرية' }, { en: 'Rumaithiya', ar: 'الرميثية' }, { en: 'Bayan', ar: 'بيان' }, { en: 'Mishref', ar: 'مشرف' }, { en: 'Salwa', ar: 'سلوى' } ] },
+  { id: 'farwaniya', name: { en: 'Farwaniya', ar: 'الفروانية' }, areas: [
+    { en: 'Farwaniya', ar: 'الفروانية' }, { en: 'Khaitan', ar: 'خيطان' }, { en: 'Ardiya', ar: 'العارضية' }, { en: 'Jleeb Al-Shuyoukh', ar: 'جليب الشيوخ' }, { en: 'Abdullah Al-Mubarak', ar: 'عبدالله المبارك' } ] },
+  { id: 'mubarak', name: { en: 'Mubarak Al-Kabeer', ar: 'مبارك الكبير' }, areas: [
+    { en: 'Mubarak Al-Kabeer', ar: 'مبارك الكبير' }, { en: 'Sabah Al-Salem', ar: 'صباح السالم' }, { en: 'Qurain', ar: 'القرين' }, { en: 'Adan', ar: 'العدان' }, { en: 'Messila', ar: 'المسيلة' } ] },
+  { id: 'ahmadi', name: { en: 'Ahmadi', ar: 'الأحمدي' }, areas: [
+    { en: 'Fintas', ar: 'الفنطاس' }, { en: 'Mahboula', ar: 'المهبولة' }, { en: 'Mangaf', ar: 'المنقف' }, { en: 'Fahaheel', ar: 'الفحيحيل' }, { en: 'Abu Halifa', ar: 'أبو حليفة' }, { en: 'Sabah Al-Ahmad', ar: 'صباح الأحمد' } ] },
+  { id: 'jahra', name: { en: 'Jahra', ar: 'الجهراء' }, areas: [
+    { en: 'Jahra', ar: 'الجهراء' }, { en: 'Saad Al-Abdullah', ar: 'سعد العبدالله' }, { en: 'Qasr', ar: 'القصر' }, { en: 'Naseem', ar: 'النسيم' } ] },
+];
+
+export type Address = {
+  id: string; label: string; governorate: string; area: string; block: string; street: string;
+  avenue?: string; house: string; floor?: string; apartment?: string; notes?: string; isDefault?: boolean;
+};
+
+/* ---------------- Orders, customers ---------------- */
+export const STAGES = ['new', 'artwork', 'proof', 'approved', 'production', 'ready', 'delivery', 'delivered'] as const;
+export type Stage = typeof STAGES[number] | 'cancelled' | 'failed';
+export const stageLabel: Record<Stage, L10n> = {
+  new: { en: 'New', ar: 'جديد' },
+  artwork: { en: 'Artwork check', ar: 'مراجعة التصميم' },
+  proof: { en: 'Proof sent', ar: 'تم إرسال البروفة' },
+  approved: { en: 'Approved', ar: 'تمت الموافقة' },
+  production: { en: 'In production', ar: 'قيد الطباعة' },
+  ready: { en: 'Ready', ar: 'جاهز' },
+  delivery: { en: 'Out for delivery', ar: 'خرج للتوصيل' },
+  delivered: { en: 'Delivered', ar: 'تم التوصيل' },
+  cancelled: { en: 'Cancelled', ar: 'ملغي' },
+  failed: { en: 'Failed payment', ar: 'فشل الدفع' },
+};
+export const stageTone: Record<Stage, 'info' | 'warn' | 'ok' | 'danger' | 'muted'> = {
+  new: 'info', artwork: 'warn', proof: 'warn', approved: 'info', production: 'info', ready: 'ok', delivery: 'info', delivered: 'ok', cancelled: 'muted', failed: 'danger',
+};
+
+export type Customer = { id: number; name: string; nameAr: string; company?: string; phone: string; email: string; whatsapp: boolean; orders: number; spent: number; since: string; governorate: string; addresses: Address[] };
+
+const cust = (id: number, name: string, nameAr: string, phone: string, gov: string, area: string, orders: number, spent: number, since: string, company?: string, whatsapp = true): Customer => ({
+  id, name, nameAr, company, phone, whatsapp, orders, spent, since, governorate: gov,
+  email: name.toLowerCase().replace(/[^a-z]+/g, '.').replace(/^\.|\.$/g, '') + '@example.com',
+  addresses: [{ id: `a${id}`, label: company ? 'Office' : 'Home', governorate: gov, area, block: String((id % 12) + 1), street: String((id * 7) % 40 + 1), house: String((id * 13) % 90 + 1), isDefault: true }],
+});
+
+export const customers: Customer[] = [
+  cust(1, 'Noura Al-Mutairi', 'نورة المطيري', '+965 5550 1201', 'hawalli', 'Salmiya', 14, 486.25, '2024-03-11', 'Bloom Café'),
+  cust(2, 'Abdullah Al-Enezi', 'عبدالله العنزي', '+965 5550 1202', 'capital', 'Shuwaikh', 6, 212.5, '2025-01-20'),
+  cust(3, 'Dana Al-Rashidi', 'دانة الرشيدي', '+965 5550 1203', 'ahmadi', 'Mangaf', 9, 341.75, '2024-08-02', 'Dana Sweets'),
+  cust(4, 'Yousef Al-Kandari', 'يوسف الكندري', '+965 5550 1204', 'mubarak', 'Qurain', 3, 64.5, '2025-06-14'),
+  cust(5, 'Maryam Al-Ajmi', 'مريم العجمي', '+965 5550 1205', 'jahra', 'Saad Al-Abdullah', 5, 128, '2025-02-28', undefined, false),
+  cust(6, 'Khaled Al-Shammari', 'خالد الشمري', '+965 5550 1206', 'farwaniya', 'Ardiya', 11, 690.4, '2023-11-05', 'Nuqat Studio'),
+  cust(7, 'Hessa Al-Otaibi', 'حصة العتيبي', '+965 5550 1207', 'capital', 'Kaifan', 2, 41.25, '2025-10-30'),
+  cust(8, 'Fahad Al-Azmi', 'فهد العازمي', '+965 5550 1208', 'ahmadi', 'Fahaheel', 7, 255.9, '2024-05-18', 'Azmi Trading'),
+  cust(9, 'Sara Al-Hajri', 'سارة الهاجري', '+965 5550 1209', 'hawalli', 'Jabriya', 4, 97.5, '2025-04-09'),
+  cust(10, 'Bader Al-Fadhli', 'بدر الفضلي', '+965 5550 1210', 'capital', 'Yarmouk', 8, 402, '2024-01-22', 'Dar Al-Oud'),
+  cust(11, 'Latifa Al-Dosari', 'لطيفة الدوسري', '+965 5550 1211', 'hawalli', 'Mishref', 3, 58.75, '2025-09-01'),
+  cust(12, 'Ghadeer Behbehani', 'غدير بهبهاني', '+965 5550 1212', 'capital', 'Dasma', 12, 533.6, '2023-07-15', 'Ghadeer Events'),
+];
+
+export type OrderItem = { productId: number; name: L10n; img: string; qty: number; spec: string[]; total: number; artwork: 'uploaded' | 'designer' | 'missing'; file?: string };
+export type Order = {
+  id: number; number: string; customerId: number; created: string; due: string; stage: Stage; items: OrderItem[];
+  subtotal: number; delivery: number; discount: number; total: number;
+  payment: { method: 'knet' | 'card' | 'deema'; status: 'paid' | 'pending' | 'failed' | 'refunded'; ref: string; instalmentsPaid?: number };
+  shipping: { method: 'armada' | 'pickup'; tracking?: string; driver?: string; eta?: string };
+  proof: 'none' | 'sent' | 'approved' | 'changes';
+  companyInvoice?: { name: string; crn?: string };
+  late?: boolean; notes: { by: string; at: string; text: string }[];
+};
+
+const p = (id: number) => products.find(x => x.id === id)!;
+const item = (pid: number, qty: number, spec: string[], total: number, artwork: OrderItem['artwork'] = 'uploaded', file?: string): OrderItem =>
+  ({ productId: pid, name: p(pid).name, img: p(pid).images[0], qty, spec, total, artwork, file: artwork === 'uploaded' ? file ?? `${p(pid).slug}-print.pdf` : undefined });
+
+const day = (offsetH: number) => new Date(Date.UTC(2026, 11, 15, 9, 0) + offsetH * 3600e3).toISOString();
+
+type Seed = [number, number, Stage, number, OrderItem[], Order['payment']['method'], Order['payment']['status'], Order['proof'], boolean?, Order['shipping']['method']?];
+const seeds: Seed[] = [
+  [10498, 1, 'new', -1, [item(101, 500, ['Matte 350gsm', 'Double-sided', 'Spot UV'], 18.488)], 'knet', 'paid', 'none'],
+  [10497, 3, 'new', -2, [item(104, 250, ['Circle', '5 × 5 cm', 'White vinyl'], 14.375), item(110, 100, ['Custom shape', 'Gold foil'], 29)], 'deema', 'paid', 'none'],
+  [10496, 6, 'artwork', -4, [item(103, 500, ['25 × 10 × 32 cm', 'Kraft 120gsm', 'Twisted paper'], 162)], 'card', 'paid', 'none'],
+  [10495, 9, 'artwork', -6, [item(106, 100, ['10 × 15 cm', 'Matte 350gsm'], 26, 'designer')], 'knet', 'paid', 'none'],
+  [10494, 12, 'proof', -20, [item(102, 100, ['20 × 20 × 8 cm', 'Gold foil'], 149.25)], 'knet', 'paid', 'sent'],
+  [10493, 2, 'proof', -26, [item(101, 250, ['Cotton 600gsm', 'Single-sided'], 12.6)], 'deema', 'paid', 'sent', true],
+  [10492, 8, 'proof', -30, [item(107, 50, ['16', 'A4', 'Perfect bound'], 132)], 'card', 'paid', 'changes'],
+  [10491, 10, 'approved', -28, [item(105, 50, ['A5', 'Offset 80gsm'], 98)], 'knet', 'paid', 'approved'],
+  [10490, 1, 'production', -48, [item(103, 250, ['18 × 8 × 22 cm', 'White art 170gsm', 'Ribbon'], 102.85)], 'knet', 'paid', 'approved', true],
+  [10489, 4, 'production', -50, [item(104, 500, ['Square', '7 × 7 cm', 'Paper sticker'], 24.7)], 'knet', 'paid', 'approved'],
+  [10488, 11, 'production', -54, [item(108, 10, ['A4', 'Gloss lamination'], 30, 'designer')], 'deema', 'paid', 'approved'],
+  [10487, 5, 'ready', -70, [item(110, 50, ['Circle', 'Matte 350gsm', 'None'], 12)], 'card', 'paid', 'approved', false, 'pickup'],
+  [10486, 7, 'ready', -72, [item(106, 50, ['15 × 21 cm', 'Gloss 350gsm'], 20.25)], 'knet', 'paid', 'approved'],
+  [10485, 12, 'delivery', -76, [item(109, 500, ['28 × 8 cm', 'Kraft 120gsm'], 104)], 'knet', 'paid', 'approved'],
+  [10484, 6, 'delivery', -80, [item(101, 1000, ['Soft-touch 400gsm', 'Double-sided', 'Gold foil'], 33.57)], 'deema', 'paid', 'approved'],
+  [10483, 3, 'delivered', -100, [item(102, 50, ['15 × 15 × 5 cm', 'None'], 62)], 'card', 'paid', 'approved'],
+  [10482, 10, 'delivered', -120, [item(103, 1000, ['32 × 12 × 42 cm', 'Kraft 120gsm', 'Flat paper'], 348)], 'knet', 'paid', 'approved'],
+  [10481, 8, 'delivered', -140, [item(104, 1000, ['Custom shape', '10 × 10 cm', 'Clear vinyl'], 87.8)], 'deema', 'paid', 'approved'],
+  [10480, 9, 'cancelled', -150, [item(105, 25, ['A6', 'Offset 80gsm'], 39)], 'knet', 'refunded', 'none'],
+  [10479, 2, 'failed', -3, [item(101, 500, ['Gloss 350gsm', 'Single-sided'], 9.25)], 'card', 'failed', 'none'],
+];
+
+export const orders: Order[] = seeds.map(([num, cid, stage, h, items, method, status, proof, late, ship]) => {
+  const subtotal = Math.round(items.reduce((s, i) => s + i.total, 0) * 1000) / 1000;
+  const delivery = ship === 'pickup' ? 0 : 2;
+  const discount = num % 5 === 0 ? Math.round(subtotal * 0.1 * 1000) / 1000 : 0;
+  const c = customers.find(x => x.id === cid)!;
+  return {
+    id: num, number: `PP-${num}`, customerId: cid, created: day(h), due: day(h + 24 * Math.max(...items.map(i => p(i.productId).turnaround)) + 24),
+    stage, items, subtotal, delivery, discount, total: Math.round((subtotal + delivery - discount) * 1000) / 1000,
+    payment: { method, status, ref: method === 'deema' ? `DM-${num * 7}` : `UP-${num}${method === 'knet' ? 'K' : 'C'}`, instalmentsPaid: method === 'deema' ? 1 : undefined },
+    shipping: { method: ship ?? 'armada', ...(stage === 'delivery' ? { tracking: `ARM-${num}-KW`, driver: 'Mohammed A.', eta: '35' } : {}) },
+    proof, late, notes: num % 3 === 0 ? [{ by: 'Reem', at: day(h + 2), text: 'Customer asked for the logo 10% larger.' }] : [],
+    companyInvoice: c.company && num % 2 === 0 ? { name: c.company, crn: '' } : undefined,
+  };
+});
+
+export const customerOf = (o: Order) => customers.find(c => c.id === o.customerId)!;
+
+/** 14 days of revenue for charts, oldest first. */
+export const revenue14 = [412.5, 388.25, 520.75, 301.4, 466, 610.8, 702.35, 455.1, 398.6, 540.25, 621.9, 587.45, 498.3, 655.7];
+export const orders14 = [11, 9, 14, 8, 12, 16, 19, 12, 10, 14, 17, 15, 13, 18];

@@ -1,0 +1,114 @@
+import { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { SlidersHorizontal, X, Search } from 'lucide-react';
+import { useLang } from '../../shared/i18n';
+import { categories, fromPrice, products } from '../../shared/data';
+import { A, Empty, ProductCard } from '../ui';
+
+type Sort = 'popular' | 'low' | 'high' | 'fast';
+
+export default function ShopPage({ cat }: { cat?: string }) {
+  const { t, tx } = useLang();
+  const [q, setQ] = useState('');
+  const [cats, setCats] = useState<string[]>(cat ? [cat] : []);
+  const [max, setMax] = useState(60);
+  const [fast, setFast] = useState(false);
+  const [designer, setDesigner] = useState(false);
+  const [sort, setSort] = useState<Sort>('popular');
+  const [sheet, setSheet] = useState(false);
+
+  const current = categories.find(c => c.id === cat);
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    const r = products.filter(p => p.status === 'published')
+      .filter(p => !cats.length || cats.includes(p.cat))
+      .filter(p => fromPrice(p) <= max)
+      .filter(p => !fast || p.turnaround <= 2)
+      .filter(p => !designer || p.designer)
+      .filter(p => !s || p.name.en.toLowerCase().includes(s) || p.name.ar.includes(s));
+    return r.sort((a, b) => sort === 'low' ? fromPrice(a) - fromPrice(b) : sort === 'high' ? fromPrice(b) - fromPrice(a) : sort === 'fast' ? a.turnaround - b.turnaround : b.sold - a.sold);
+  }, [q, cats, max, fast, designer, sort]);
+
+  const toggle = (id: string) => setCats(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
+  const reset = () => { setCats([]); setMax(60); setFast(false); setDesigner(false); setQ(''); };
+  const active = cats.length + (max < 60 ? 1 : 0) + (fast ? 1 : 0) + (designer ? 1 : 0);
+
+  const filters = (
+    <div className="filters">
+      <fieldset><legend>{t('Category', 'الفئة')}</legend>
+        {categories.map(c => (
+          <label key={c.id} className="check"><input type="checkbox" checked={cats.includes(c.id)} onChange={() => toggle(c.id)} /><span>{tx(c.name)}</span><small className="muted num">{c.count}</small></label>
+        ))}
+      </fieldset>
+      <fieldset><legend>{t('Starting price', 'السعر الابتدائي')}</legend>
+        <input type="range" min={5} max={60} step={1} value={max} onChange={e => setMax(+e.target.value)} aria-label={t('Maximum starting price', 'أعلى سعر ابتدائي')} />
+        <div className="range-l muted"><span>{t('Up to', 'حتى')} <b className="num">{max === 60 ? t('any', 'الكل') : `${max}.000`}</b> {max < 60 && t('KWD', 'د.ك')}</span></div>
+      </fieldset>
+      <fieldset><legend>{t('Options', 'خيارات')}</legend>
+        <label className="switch"><input type="checkbox" checked={fast} onChange={e => setFast(e.target.checked)} /><span className="sw" /><span>{t('Ready in 2 days', 'جاهز خلال يومين')}</span></label>
+        <label className="switch"><input type="checkbox" checked={designer} onChange={e => setDesigner(e.target.checked)} /><span className="sw" /><span>{t('Design online available', 'متاح التصميم أونلاين')}</span></label>
+      </fieldset>
+      {active > 0 && <button type="button" className="btn ghost block" onClick={reset}>{t('Clear filters', 'مسح الفلاتر')}</button>}
+    </div>
+  );
+
+  return (
+    <div className="wrap page">
+      <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to="shop">{t('Shop', 'المتجر')}</A>{current && <><span>/</span><span>{tx(current.name)}</span></>}</nav>
+      <div className="page-h">
+        <h1>{current ? tx(current.name) : t('All products', 'كل المنتجات')}</h1>
+        <p className="muted">{t('Every price is calculated live from your options. No surprises at checkout.', 'كل سعر يُحسب مباشرة من اختياراتك، بلا مفاجآت عند الدفع.')}</p>
+      </div>
+
+      <div className="cat-chips" role="list">
+        <button type="button" className={!cats.length ? 'chip on' : 'chip'} onClick={() => setCats([])}>{t('All', 'الكل')}</button>
+        {categories.map(c => <button key={c.id} type="button" className={cats.includes(c.id) ? 'chip on' : 'chip'} onClick={() => toggle(c.id)}>{tx(c.name)}</button>)}
+      </div>
+
+      <div className="shop">
+        <aside className="only-d">{filters}</aside>
+        <div>
+          <div className="toolbar">
+            <label className="search"><Search size={17} /><input value={q} onChange={e => setQ(e.target.value)} placeholder={t('Search products', 'ابحث عن منتج')} aria-label={t('Search products', 'ابحث عن منتج')} /></label>
+            <button type="button" className="btn ghost only-m" onClick={() => setSheet(true)}><SlidersHorizontal size={16} />{t('Filters', 'الفلاتر')}{active > 0 && <span className="cnt num">{active}</span>}</button>
+            <select value={sort} onChange={e => setSort(e.target.value as Sort)} aria-label={t('Sort', 'الترتيب')}>
+              <option value="popular">{t('Most popular', 'الأكثر طلباً')}</option>
+              <option value="low">{t('Price: low to high', 'السعر: من الأقل')}</option>
+              <option value="high">{t('Price: high to low', 'السعر: من الأعلى')}</option>
+              <option value="fast">{t('Fastest turnaround', 'الأسرع تجهيزاً')}</option>
+            </select>
+          </div>
+          <p className="muted small"><span className="num">{list.length}</span> {t('products', 'منتج')}</p>
+          {list.length ? (
+            <motion.div layout className="grid">
+              <AnimatePresence mode="popLayout">
+                {list.map(p => (
+                  <motion.div key={p.id} layout initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .96 }} transition={{ duration: .3 }}>
+                    <ProductCard p={p} />
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </motion.div>
+          ) : (
+            <Empty title={t('Nothing matches those filters', 'لا توجد منتجات تطابق الفلاتر')} body={t('Try a wider price or fewer options.', 'جرّب نطاق سعر أوسع أو خيارات أقل.')} action={<button type="button" className="btn ghost" onClick={reset}>{t('Clear filters', 'مسح الفلاتر')}</button>} />
+          )}
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {sheet && (
+          <>
+            <motion.div className="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setSheet(false)} />
+            <motion.div className="bsheet" role="dialog" aria-modal="true" aria-label={t('Filters', 'الفلاتر')} initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 380, damping: 40 }}
+              drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: .6 }} onDragEnd={(_, i) => { if (i.offset.y > 120) setSheet(false); }}>
+              <span className="grab" aria-hidden />
+              <div className="bsheet-h"><h3>{t('Filters', 'الفلاتر')}</h3><button type="button" className="icon-btn" onClick={() => setSheet(false)} aria-label={t('Close', 'إغلاق')}><X size={20} /></button></div>
+              {filters}
+              <button type="button" className="btn primary block" onClick={() => setSheet(false)}>{t(`Show ${list.length} products`, `عرض ${list.length} منتج`)}</button>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

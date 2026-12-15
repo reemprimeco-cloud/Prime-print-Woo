@@ -1,0 +1,340 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AlertCircle, Building2, Check, CheckCircle2, FileText, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck } from 'lucide-react';
+import { useLang, useMoney } from '../../shared/i18n';
+import { governorates, img, priceOf, type Address } from '../../shared/data';
+import { go } from '../../shared/router';
+import { A, Arrow, Deema, Empty } from '../ui';
+import { COUPONS, productById, useStore } from '../state';
+
+const DELIVERY_FEE = 2;
+
+/* ============================== CART ============================== */
+export function CartPage() {
+  const { t, tx } = useLang();
+  const money = useMoney();
+  const { cart, remove, subtotal, coupon, setCoupon, discount } = useStore();
+  const [code, setCode] = useState(coupon ?? '');
+  const [cErr, setCErr] = useState('');
+  const apply = () => {
+    const c = code.trim().toUpperCase();
+    if (!c) return;
+    if (COUPONS[c]) { setCoupon(c); setCErr(''); } else setCErr(t('That code is not valid or has expired.', 'الكود غير صالح أو منتهي الصلاحية.'));
+  };
+  if (!cart.length) return <div className="wrap page"><Empty title={t('Your cart is empty', 'سلتك فارغة')} body={t('Start with business cards or stickers. Prices update live as you choose.', 'ابدأ ببطاقات الأعمال أو الملصقات، والأسعار تتحدّث مباشرة مع اختياراتك.')} action={<A to="shop" className="btn primary">{t('Browse products', 'تصفّح المنتجات')}</A>} /></div>;
+  const total = subtotal - discount;
+  return (
+    <div className="wrap page">
+      <div className="page-h"><h1>{t('Your cart', 'سلتك')}</h1><p className="muted"><span className="num">{cart.length}</span> {t('items', 'منتجات')}</p></div>
+      <div className="two-col">
+        <div className="lines">
+          <AnimatePresence initial={false}>
+            {cart.map(l => {
+              const p = productById(l.productId);
+              const pr = priceOf(p, l.sel);
+              return (
+                <motion.article key={l.key} className="line" layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -40, height: 0, marginBottom: 0, padding: 0 }}>
+                  <img src={img(p.images[0])} alt="" />
+                  <div className="line-b">
+                    <div className="line-top"><h3><A to={`product/${p.slug}`}>{tx(p.name)}</A></h3><b className="num">{money(pr.total)}</b></div>
+                    <p className="muted small">{pr.lines.map(x => tx(x.value)).join(' · ')} · <span className="num">{pr.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
+                    <div className="line-f">
+                      <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File to follow', 'الملف لاحقاً')}</>}</span>
+                      <button type="button" className="linkbtn danger" onClick={() => remove(l.key)}><Trash2 size={15} />{t('Remove', 'حذف')}</button>
+                    </div>
+                  </div>
+                </motion.article>
+              );
+            })}
+          </AnimatePresence>
+        </div>
+        <aside className="summary">
+          <h3>{t('Order summary', 'ملخص الطلب')}</h3>
+          <div className="coupon">
+            <label className="field-in"><Tag size={16} /><input value={code} onChange={e => setCode(e.target.value)} placeholder={t('Coupon code', 'كود الخصم')} aria-label={t('Coupon code', 'كود الخصم')} aria-invalid={!!cErr} /></label>
+            <button type="button" className="btn ghost" onClick={apply}>{t('Apply', 'تطبيق')}</button>
+          </div>
+          {cErr && <p className="field-err" role="alert"><AlertCircle size={15} />{cErr}</p>}
+          {coupon && <p className="ok-note"><Check size={15} />{t(`${coupon} applied`, `تم تطبيق ${coupon}`)} <button type="button" className="linkbtn" onClick={() => { setCoupon(null); setCode(''); }}>{t('Remove', 'إزالة')}</button></p>}
+          <p className="muted xsmall">{t('Try PRIME10 for the demo.', 'جرّب PRIME10 في النموذج.')}</p>
+          <dl className="totals">
+            <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(subtotal)}</dd></div>
+            {discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(discount)}</dd></div>}
+            <div><dt>{t('Delivery', 'التوصيل')}</dt><dd className="muted">{t('At checkout', 'عند الدفع')}</dd></div>
+            <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(total)}</dd></div>
+          </dl>
+          <Deema total={total} compact />
+          <A to="checkout" className="btn primary block lg">{t('Checkout', 'إتمام الطلب')}<Arrow /></A>
+          <p className="muted xsmall center"><Lock size={12} /> {t('Secure payment by UPayments and Deema', 'دفع آمن عبر UPayments وديما')}</p>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+/* ============================== CHECKOUT ============================== */
+type Form = {
+  name: string; email: string; phone: string;
+  gov: string; area: string; block: string; street: string; avenue: string; house: string; floor: string; apt: string; notes: string;
+  remember: boolean; company: boolean; companyName: string; crn: string; whatsapp: boolean; pay: '' | 'upayments' | 'deema'; terms: boolean;
+};
+type Errors = Partial<Record<keyof Form, string>>;
+
+function Field({ id, label, error, children, hint, optional }: { id: string; label: string; error?: string; children: React.ReactNode; hint?: string; optional?: boolean }) {
+  const { t } = useLang();
+  return (
+    <div className={`field ${error ? 'has-err' : ''}`}>
+      <label htmlFor={id}>{label}{optional && <span className="muted"> · {t('optional', 'اختياري')}</span>}</label>
+      {children}
+      {error ? <p className="field-err" id={`${id}-err`} role="alert"><AlertCircle size={14} />{error}</p> : hint ? <p className="hint">{hint}</p> : null}
+    </div>
+  );
+}
+
+export function CheckoutPage() {
+  const { t, tx, lang } = useLang();
+  const money = useMoney();
+  const { cart, subtotal, discount, user, addresses, saveAddress, setLastOrder, clear } = useStore();
+  const saved = addresses.find(a => a.isDefault) ?? addresses[0];
+  const [useSaved, setUseSaved] = useState<string>(saved ? saved.id : 'new');
+  const [pickup, setPickup] = useState(false);
+  const [f, setF] = useState<Form>({
+    name: user?.name ?? '', email: user?.email ?? '', phone: user?.phone ?? '',
+    gov: '', area: '', block: '', street: '', avenue: '', house: '', floor: '', apt: '', notes: '',
+    remember: true, company: false, companyName: '', crn: '', whatsapp: true, pay: '', terms: false,
+  });
+  const [errors, setErrors] = useState<Errors>({});
+  const [submitted, setSubmitted] = useState(false);
+  const [payFail, setPayFail] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const reduce = useReducedMotion();
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(x => ({ ...x, [k]: v }));
+  useEffect(() => { if (!cart.length && !busy) go('cart'); }, [cart.length, busy]);
+
+  const gov = governorates.find(g => g.id === f.gov);
+  const delivery = pickup ? 0 : DELIVERY_FEE;
+  const total = Math.round((subtotal - discount + delivery) * 1000) / 1000;
+
+  const validate = (): Errors => {
+    const e: Errors = {};
+    if (f.name.trim().length < 2) e.name = t('Enter your full name.', 'اكتب اسمك الكامل.');
+    if (!/^\S+@\S+\.\S+$/.test(f.email)) e.email = t('Enter a valid email so we can send the proof.', 'اكتب إيميلاً صحيحاً لنرسل لك البروفة.');
+    const digits = f.phone.replace(/\D/g, '');
+    if (!/^[2569]\d{7}$/.test(digits)) e.phone = t('Kuwaiti numbers have 8 digits and start with 5, 6, 9 or 2.', 'رقم الكويت من 8 أرقام ويبدأ بـ 5 أو 6 أو 9 أو 2.');
+    if (!pickup && useSaved === 'new') {
+      if (!f.gov) e.gov = t('Choose a governorate.', 'اختر المحافظة.');
+      if (!f.area) e.area = t('Choose an area.', 'اختر المنطقة.');
+      if (!f.block.trim()) e.block = t('Block is required.', 'رقم القطعة مطلوب.');
+      if (!f.street.trim()) e.street = t('Street is required.', 'الشارع مطلوب.');
+      if (!f.house.trim()) e.house = t('House or building is required.', 'رقم المنزل أو المبنى مطلوب.');
+    }
+    if (f.company && f.companyName.trim().length < 2) e.companyName = t('Enter the company name for the invoice.', 'اكتب اسم الشركة للفاتورة.');
+    if (!f.pay) e.pay = t('Choose how you want to pay.', 'اختر طريقة الدفع.');
+    if (!f.terms) e.terms = t('Please accept the terms to continue.', 'يرجى الموافقة على الشروط للمتابعة.');
+    return e;
+  };
+
+  const submit = (ev: React.FormEvent) => {
+    ev.preventDefault();
+    setSubmitted(true);
+    const e = validate();
+    setErrors(e);
+    if (Object.keys(e).length) {
+      const first = document.getElementById(`f-${Object.keys(e)[0]}`);
+      first?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+      first?.focus({ preventScroll: true });
+      return;
+    }
+    setBusy(true);
+    window.setTimeout(() => {
+      if (payFail) { setBusy(false); setErrors({ pay: t('KNET declined the payment. No money was taken. Try again or choose Deema.', 'رفضت كي نت عملية الدفع ولم يُخصم أي مبلغ. حاول مجدداً أو اختر ديما.') }); return; }
+      let address: Address | undefined = addresses.find(a => a.id === useSaved);
+      if (!pickup && useSaved === 'new') {
+        address = { id: `a${Date.now()}`, label: t('Home', 'المنزل'), governorate: f.gov, area: f.area, block: f.block, street: f.street, avenue: f.avenue, house: f.house, floor: f.floor, apartment: f.apt, notes: f.notes, isDefault: !addresses.length };
+        if (f.remember) saveAddress(address);
+      }
+      setLastOrder({ number: `PP-${10499 + Math.floor(Math.random() * 20)}`, total, method: f.pay as 'upayments' | 'deema', lines: cart, address: pickup ? undefined : address, pickup, email: f.email });
+      clear();
+      go('order-received');
+    }, 1300);
+  };
+
+  useEffect(() => { if (submitted) setErrors(validate()); /* live re-validate after first submit */ }, [f, pickup, useSaved]); // eslint-disable-line
+
+  const errCount = Object.keys(errors).length;
+  const inp = (k: keyof Form, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <input id={`f-${k}`} value={String(f[k])} onChange={e => set(k, e.target.value as never)} aria-invalid={!!errors[k]} aria-describedby={errors[k] ? `f-${k}-err` : undefined} {...props} />
+  );
+
+  return (
+    <form className="wrap page" onSubmit={submit} noValidate>
+      <div className="page-h"><h1>{t('Checkout', 'إتمام الطلب')}</h1>
+        {!user && <p className="muted">{t('Have an account?', 'عندك حساب؟')} <A to="account" className="link">{t('Sign in for saved addresses', 'سجّل الدخول لعناوينك المحفوظة')}</A></p>}
+      </div>
+
+      <AnimatePresence>
+        {submitted && errCount > 0 && (
+          <motion.div className="alert" role="alert" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <AlertCircle size={18} /><div><b>{t(`${errCount} thing${errCount > 1 ? 's' : ''} to fix before paying`, `يوجد ${errCount} ${errCount > 2 ? 'حقول' : 'حقل'} بحاجة لتصحيح قبل الدفع`)}</b><p>{t('They are marked in red below.', 'مظللة باللون الأحمر بالأسفل.')}</p></div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="two-col">
+        <div className="co">
+          <section className="co-sec">
+            <h2><span className="co-n num">1</span>{t('Your details', 'بياناتك')}</h2>
+            <div className="fgrid">
+              <Field id="f-name" label={t('Full name', 'الاسم الكامل')} error={errors.name}>{inp('name', { autoComplete: 'name' })}</Field>
+              <Field id="f-email" label={t('Email', 'الإيميل')} error={errors.email} hint={t('Proofs and receipts are sent here.', 'نرسل البروفة والفاتورة على هذا الإيميل.')}>{inp('email', { type: 'email', autoComplete: 'email', dir: 'ltr' })}</Field>
+              <Field id="f-phone" label={t('Mobile', 'رقم الجوال')} error={errors.phone} hint={t('For the Armada driver and WhatsApp updates.', 'لمندوب Armada وتحديثات واتساب.')}>
+                <div className="phone" dir="ltr"><span>+965</span>{inp('phone', { inputMode: 'tel', autoComplete: 'tel-national', placeholder: '5XXX XXXX', maxLength: 9 })}</div>
+              </Field>
+            </div>
+          </section>
+
+          <section className="co-sec">
+            <h2><span className="co-n num">2</span>{t('Delivery', 'التوصيل')}</h2>
+            <div className="ship-opts" role="radiogroup" aria-label={t('Delivery method', 'طريقة الاستلام')}>
+              <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Armada delivery', 'توصيل Armada')}</b><small className="muted">{t('Anywhere in Kuwait, live tracking', 'لكل مناطق الكويت، مع تتبّع مباشر')}</small></span><b className="num">{money(DELIVERY_FEE)}</b></button>
+              <button type="button" role="radio" aria-checked={pickup} className={pickup ? 'on' : ''} onClick={() => setPickup(true)}><Store size={20} /><span><b>{t('Pick up from Prime', 'الاستلام من برايم')}</b><small className="muted">{t('We message you when it is ready', 'نراسلك عندما يجهز الطلب')}</small></span><b>{t('Free', 'مجاناً')}</b></button>
+            </div>
+
+            {!pickup && (
+              <>
+                {addresses.length > 0 && (
+                  <div className="saved-addr" role="radiogroup" aria-label={t('Saved addresses', 'العناوين المحفوظة')}>
+                    {addresses.map(a => (
+                      <button type="button" key={a.id} role="radio" aria-checked={useSaved === a.id} className={useSaved === a.id ? 'on' : ''} onClick={() => setUseSaved(a.id)}>
+                        <MapPin size={18} /><span><b>{a.label}</b><small className="muted">{t(`${a.area}, Block ${a.block}, St ${a.street}, House ${a.house}`, `${governorates.flatMap(g => g.areas).find(x => x.en === a.area)?.ar ?? a.area}، قطعة ${a.block}، شارع ${a.street}، منزل ${a.house}`)}</small></span>{useSaved === a.id && <Check size={18} />}
+                      </button>
+                    ))}
+                    <button type="button" role="radio" aria-checked={useSaved === 'new'} className={useSaved === 'new' ? 'on' : ''} onClick={() => setUseSaved('new')}><MapPin size={18} /><span><b>{t('New address', 'عنوان جديد')}</b></span></button>
+                  </div>
+                )}
+                <AnimatePresence initial={false}>
+                  {useSaved === 'new' && (
+                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} style={{ overflow: 'hidden' }}>
+                      <div className="fgrid addr">
+                        <Field id="f-gov" label={t('Governorate', 'المحافظة')} error={errors.gov}>
+                          <select id="f-gov" value={f.gov} onChange={e => { set('gov', e.target.value); set('area', ''); }} aria-invalid={!!errors.gov}>
+                            <option value="">{t('Select…', 'اختر…')}</option>
+                            {governorates.map(g => <option key={g.id} value={g.id}>{tx(g.name)}</option>)}
+                          </select>
+                        </Field>
+                        <Field id="f-area" label={t('Area', 'المنطقة')} error={errors.area}>
+                          <select id="f-area" value={f.area} onChange={e => set('area', e.target.value)} disabled={!gov} aria-invalid={!!errors.area}>
+                            <option value="">{gov ? t('Select…', 'اختر…') : t('Choose a governorate first', 'اختر المحافظة أولاً')}</option>
+                            {gov?.areas.map(a => <option key={a.en} value={a.en}>{tx(a)}</option>)}
+                          </select>
+                        </Field>
+                        <Field id="f-block" label={t('Block', 'القطعة')} error={errors.block}>{inp('block', { inputMode: 'numeric' })}</Field>
+                        <Field id="f-street" label={t('Street', 'الشارع')} error={errors.street}>{inp('street')}</Field>
+                        <Field id="f-avenue" label={t('Avenue', 'الجادة')} optional>{inp('avenue')}</Field>
+                        <Field id="f-house" label={t('House / building', 'المنزل / المبنى')} error={errors.house}>{inp('house')}</Field>
+                        <Field id="f-floor" label={t('Floor', 'الدور')} optional>{inp('floor', { inputMode: 'numeric' })}</Field>
+                        <Field id="f-apt" label={t('Apartment', 'الشقة')} optional>{inp('apt')}</Field>
+                        <div className="span2"><Field id="f-notes" label={t('Directions for the driver', 'إرشادات للمندوب')} optional>{inp('notes', { placeholder: t('e.g. white gate next to the mosque', 'مثال: البوابة البيضاء بجانب المسجد') })}</Field></div>
+                      </div>
+                      <label className="check"><input type="checkbox" checked={f.remember} onChange={e => set('remember', e.target.checked)} /><span>{t('Remember this address for next time', 'احفظ هذا العنوان للمرة القادمة')}</span></label>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </>
+            )}
+          </section>
+
+          <section className="co-sec">
+            <h2><span className="co-n num">3</span>{t('Invoice and updates', 'الفاتورة والتحديثات')}</h2>
+            <label className="switch"><input type="checkbox" checked={f.company} onChange={e => set('company', e.target.checked)} /><span className="sw" /><span><Building2 size={16} /> {t('I need a company invoice', 'أحتاج فاتورة باسم شركة')}</span></label>
+            <AnimatePresence initial={false}>
+              {f.company && (
+                <motion.div className="fgrid" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} style={{ overflow: 'hidden' }}>
+                  <Field id="f-companyName" label={t('Company name', 'اسم الشركة')} error={errors.companyName}>{inp('companyName')}</Field>
+                  <Field id="f-crn" label={t('Commercial registration no.', 'رقم السجل التجاري')} optional>{inp('crn', { inputMode: 'numeric', dir: 'ltr' })}</Field>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <label className="check wa"><input type="checkbox" checked={f.whatsapp} onChange={e => set('whatsapp', e.target.checked)} /><span><MessageCircle size={16} /> {t('Send my proof and order updates on WhatsApp', 'أرسلوا البروفة وتحديثات الطلب على واتساب')}</span></label>
+          </section>
+
+          <section className="co-sec">
+            <h2><span className="co-n num">4</span>{t('Payment', 'الدفع')}</h2>
+            <div className={`pay-rows ${errors.pay ? 'has-err' : ''}`} role="radiogroup" aria-label={t('Payment method', 'طريقة الدفع')} id="f-pay" tabIndex={-1}>
+              <button type="button" role="radio" aria-checked={f.pay === 'upayments'} className={`pay-row ${f.pay === 'upayments' ? 'on' : ''}`} onClick={() => set('pay', 'upayments')}>
+                <span className="radio" />
+                <span className="pay-txt"><b>{t('KNET, card or Apple Pay', 'كي نت أو بطاقة أو Apple Pay')}</b><small className="muted">{t('Pay in full securely with UPayments', 'ادفع المبلغ كاملاً بأمان عبر UPayments')}</small></span>
+                <span className="pay-logos"><img src={img('upayments.svg')} alt="UPayments" className="upay" /><span className="knet">KNET</span><span>VISA</span><span>MC</span></span>
+              </button>
+              <button type="button" role="radio" aria-checked={f.pay === 'deema'} className={`pay-row ${f.pay === 'deema' ? 'on' : ''}`} onClick={() => set('pay', 'deema')}>
+                <span className="radio" />
+                <span className="pay-txt"><b>{t('Pay in 4 with Deema', 'قسّطها على 4 مع ديما')}</b><small className="muted"><span className="num">{money(total / 4)}</span> {t('today, then 3 monthly payments. No interest.', 'اليوم، ثم 3 دفعات شهرية بدون فوائد.')}</small></span>
+                <span className="pay-logos"><img src={img('deema.png')} alt="Deema" className="deema-l" /></span>
+              </button>
+            </div>
+            {errors.pay && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.pay}</p>}
+            {f.pay === 'deema' && <Deema total={total} />}
+            <label className={`check ${errors.terms ? 'has-err' : ''}`}><input id="f-terms" type="checkbox" checked={f.terms} onChange={e => set('terms', e.target.checked)} aria-invalid={!!errors.terms} /><span>{t('I agree to the terms and confirm my artwork is mine to print.', 'أوافق على الشروط وأؤكد أن لدي حق طباعة التصميم.')}</span></label>
+            {errors.terms && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.terms}</p>}
+            <label className="demo-toggle"><input type="checkbox" checked={payFail} onChange={e => setPayFail(e.target.checked)} /> {t('Prototype: simulate a declined payment', 'للنموذج: محاكاة رفض الدفع')}</label>
+          </section>
+        </div>
+
+        <aside className="summary sticky">
+          <h3>{t('Order summary', 'ملخص الطلب')}</h3>
+          <ul className="mini-lines">{cart.map(l => { const p = productById(l.productId); const pr = priceOf(p, l.sel); return <li key={l.key}><img src={img(p.images[0])} alt="" /><span><b>{tx(p.name)}</b><small className="muted num">{pr.qty.toLocaleString('en-US')} {t('pcs', 'قطعة')}</small></span><b className="num">{money(pr.total)}</b></li>; })}</ul>
+          <dl className="totals">
+            <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(subtotal)}</dd></div>
+            {discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(discount)}</dd></div>}
+            <div><dt>{pickup ? t('Pick up', 'الاستلام') : t('Armada delivery', 'توصيل Armada')}</dt><dd className="num">{delivery ? money(delivery) : t('Free', 'مجاناً')}</dd></div>
+            <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(total)}</dd></div>
+          </dl>
+          <button type="submit" className="btn primary block lg" disabled={busy}>
+            {busy ? <span className="spinner" aria-label={t('Processing', 'جارٍ المعالجة')} /> : <><Lock size={16} />{f.pay === 'deema' ? t(`Pay ${money(total / 4)} with Deema`, `ادفع ${money(total / 4)} مع ديما`) : t(`Pay ${money(total)}`, `ادفع ${money(total)}`)}</>}
+          </button>
+          <p className="muted xsmall center">{lang === 'ar' ? 'سيتم تحويلك إلى صفحة الدفع الآمنة.' : 'You will be taken to the secure payment page.'}</p>
+        </aside>
+      </div>
+    </form>
+  );
+}
+
+/* ============================== CONFIRMATION ============================== */
+export function ConfirmationPage() {
+  const { t, tx } = useLang();
+  const money = useMoney();
+  const { lastOrder } = useStore();
+  const o = lastOrder ?? { number: 'PP-10499', total: 22.75, method: 'upayments' as const, lines: [], pickup: false, email: 'you@example.com' };
+  const steps = useMemo(() => [
+    { h: t('Order received', 'استلمنا طلبك'), p: t('Paid and confirmed.', 'تم الدفع والتأكيد.'), done: true },
+    { h: t('Artwork check', 'مراجعة الملف'), p: t('Our team checks size, bleed and colours.', 'نراجع المقاس والهوامش والألوان.') },
+    { h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('Sent to your email and WhatsApp, usually the same day.', 'تصلك على الإيميل وواتساب، غالباً في نفس اليوم.') },
+    { h: t('Printing', 'الطباعة'), p: t('Starts as soon as you approve.', 'تبدأ فور موافقتك.') },
+    { h: o.pickup ? t('Ready for pick up', 'جاهز للاستلام') : t('Out with Armada', 'خرج مع Armada'), p: o.pickup ? t('We will message you.', 'سنراسلك.') : t('Track the driver live from your account.', 'تابع المندوب مباشرة من حسابك.') },
+  ], [t, o.pickup]);
+  return (
+    <div className="wrap page narrow">
+      <div className="confirm">
+        <motion.div className="tick" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}><Check size={36} strokeWidth={2.5} /></motion.div>
+        <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .15 }}>{t('Thank you! Your order is in.', 'شكراً لك! استلمنا طلبك.')}</motion.h1>
+        <p className="muted">{t(`Order ${o.number} · a receipt is on its way to ${o.email}`, `الطلب ${o.number} · أرسلنا الفاتورة إلى ${o.email}`)}</p>
+        <div className="confirm-total"><span>{o.method === 'deema' ? t('Paid today with Deema', 'المدفوع اليوم عبر ديما') : t('Paid with UPayments', 'المدفوع عبر UPayments')}</span><b className="num">{money(o.method === 'deema' ? o.total / 4 : o.total)}</b></div>
+      </div>
+      <section className="co-sec">
+        <h2>{t('What happens next', 'الخطوات القادمة')}</h2>
+        <ol className="timeline">
+          {steps.map((s, i) => (
+            <motion.li key={i} className={s.done ? 'done' : i === 1 ? 'now' : ''} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: .25 + i * .08 }}>
+              <span className="tl-dot">{s.done ? <CheckCircle2 size={18} /> : null}</span><div><b>{s.h}</b><p className="muted small">{s.p}</p></div>
+            </motion.li>
+          ))}
+        </ol>
+      </section>
+      {o.lines.length > 0 && <p className="muted small center">{o.lines.map(l => tx(productById(l.productId).name)).join(' · ')}</p>}
+      <div className="btns center">
+        <A to="account/orders" className="btn primary">{t('Track my order', 'تتبّع طلبي')}</A>
+        <A to="shop" className="btn ghost">{t('Keep shopping', 'متابعة التسوّق')}</A>
+      </div>
+    </div>
+  );
+}

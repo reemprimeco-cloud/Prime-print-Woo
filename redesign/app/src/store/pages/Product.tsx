@@ -1,0 +1,197 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import useEmblaCarousel from 'embla-carousel-react';
+import { AlertCircle, Check, ChevronDown, Clock, FileCheck2, FileUp, PenTool, ShieldCheck, Truck, Upload } from 'lucide-react';
+import { useLang, useMoney } from '../../shared/i18n';
+import { defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
+import { go } from '../../shared/router';
+import { A, Carousel, Deema, Price, ProductCard, Segmented } from '../ui';
+import { useStore, type CartLine } from '../state';
+
+const ACCEPT = ['pdf', 'ai', 'eps', 'png', 'jpg', 'jpeg', 'tif', 'tiff'];
+
+function Gallery({ images, name }: { images: string[]; name: string }) {
+  const { lang } = useLang();
+  const [ref, api] = useEmblaCarousel({ direction: lang === 'ar' ? 'rtl' : 'ltr' });
+  const [i, setI] = useState(0);
+  useEffect(() => { if (!api) return; const on = () => setI(api.selectedScrollSnap()); api.on('select', on); return () => { api.off('select', on); }; }, [api]);
+  useEffect(() => { api?.reInit({ direction: lang === 'ar' ? 'rtl' : 'ltr' }); }, [api, lang]);
+  return (
+    <div className="gallery">
+      <div className="embla g-main" ref={ref}>
+        <div className="embla-track">{images.map((s, k) => <div className="embla-slide" key={s}><img src={img(s)} alt={k === 0 ? name : ''} /></div>)}</div>
+      </div>
+      <div className="g-thumbs">
+        {images.map((s, k) => <button key={s} type="button" className={k === i ? 'on' : ''} onClick={() => api?.scrollTo(k)} aria-label={`${k + 1}`}><img src={img(s)} alt="" /></button>)}
+      </div>
+    </div>
+  );
+}
+
+function Accordion({ title, children, open = false }: { title: string; children: React.ReactNode; open?: boolean }) {
+  const [o, setO] = useState(open);
+  return (
+    <div className="acc">
+      <button type="button" aria-expanded={o} onClick={() => setO(!o)}>{title}<ChevronDown size={18} style={{ transform: o ? 'rotate(180deg)' : undefined, transition: 'transform .3s' }} /></button>
+      <AnimatePresence initial={false}>{o && <motion.div className="acc-b" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}><div>{children}</div></motion.div>}</AnimatePresence>
+    </div>
+  );
+}
+
+export default function ProductPage({ slug }: { slug: string }) {
+  const { t, tx } = useLang();
+  const money = useMoney();
+  const { add, showToast } = useStore();
+  const p = products.find(x => x.slug === slug) ?? products[0];
+  const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
+  useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setErr(''); }, [p.id]);
+  const price = useMemo(() => priceOf(p, sel), [p, sel]);
+
+  const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
+  const [file, setFile] = useState<{ name: string; size: number; progress: number } | null>(null);
+  const [err, setErr] = useState('');
+  const [drag, setDrag] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const accept = (f: File) => {
+    const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
+    if (!ACCEPT.includes(ext)) { setErr(t('That file type is not supported. Use PDF, AI, EPS, TIFF, PNG or JPG.', 'نوع الملف غير مدعوم. استخدم PDF أو AI أو EPS أو TIFF أو PNG أو JPG.')); return; }
+    if (f.size > 200 * 1024 * 1024) { setErr(t('Files up to 200 MB, please.', 'الحد الأقصى لحجم الملف 200 ميغابايت.')); return; }
+    setErr('');
+    setFile({ name: f.name, size: f.size, progress: 0 });
+    let pr = 0;
+    const id = window.setInterval(() => { pr = Math.min(100, pr + 12 + Math.random() * 18); setFile(x => (x ? { ...x, progress: pr } : x)); if (pr >= 100) window.clearInterval(id); }, 160);
+  };
+
+  const canAdd = art !== 'upload' || (file && file.progress >= 100);
+  const onAdd = () => {
+    if (!canAdd) { setErr(t('Upload your print file, or choose “Design online” or “Send it later”.', 'ارفع ملف الطباعة، أو اختر «صمّم أونلاين» أو «أرسله لاحقاً».')); return; }
+    add(p, sel, { kind: art, file: file?.name });
+    showToast(t('Added to cart', 'أُضيف إلى السلة'));
+  };
+
+  const related = products.filter(x => x.id !== p.id && x.status === 'published' && (x.cat === p.cat || x.sold > 400)).slice(0, 6);
+
+  return (
+    <div className="wrap page">
+      <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to={`shop/${p.cat}`}>{t('Shop', 'المتجر')}</A><span>/</span><span>{tx(p.name)}</span></nav>
+      <div className="pdp">
+        <div className="pdp-media"><Gallery images={p.images} name={tx(p.name)} /></div>
+
+        <div className="pdp-main">
+          {p.badge && <span className="badge static">{tx(p.badge)}</span>}
+          <h1>{tx(p.name)}</h1>
+          <p className="lead muted">{tx(p.short)}</p>
+          <ul className="pdp-meta">
+            <li><Clock size={16} />{t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`)}</li>
+            <li><Truck size={16} />{t('Armada delivery anywhere in Kuwait, or pick up', 'توصيل Armada لكل الكويت، أو استلام من المحل')}</li>
+          </ul>
+
+          <div className="opts">
+            {p.options.map(o => (
+              <div className="opt" key={o.id}>
+                <div className="opt-h"><span>{tx(o.label)}</span><small className="muted">{tx(o.values.find(v => v.id === sel[o.id])?.label ?? '')}</small></div>
+                {o.values.length > 1 ? (
+                  <Segmented label={o.label} value={sel[o.id]} onChange={v => setSel(s => ({ ...s, [o.id]: v }))}
+                    options={o.values.map(v => ({ id: v.id, label: tx(v.label), hint: v.add ? `+${money(v.add, { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined }))} />
+                ) : <div className="fixed-opt">{tx(o.values[0].label)}</div>}
+              </div>
+            ))}
+
+            <div className="opt">
+              <div className="opt-h"><span>{t('Quantity', 'الكمية')}</span><small className="muted">{t('Bigger runs cost less per piece', 'كلما زادت الكمية قلّ سعر القطعة')}</small></div>
+              <div className="qty-grid" role="radiogroup" aria-label={t('Quantity', 'الكمية')}>
+                {p.tiers.map(([q]) => {
+                  const pr = priceOf(p, { ...sel, qty: String(q) });
+                  const on = sel.qty === String(q);
+                  return (
+                    <button key={q} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => setSel(s => ({ ...s, qty: String(q) }))}>
+                      <b className="num">{q.toLocaleString('en-US')}</b>
+                      <span className="num">{money(pr.total)}</span>
+                      <small className="num muted">{money(pr.unit, { bare: true })} / {t('pc', 'قطعة')}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="opt">
+              <div className="opt-h"><span>{t('Artwork', 'ملف التصميم')}</span></div>
+              <div className="art-tabs" role="radiogroup" aria-label={t('Artwork', 'ملف التصميم')}>
+                <button type="button" role="radio" aria-checked={art === 'upload'} className={art === 'upload' ? 'on' : ''} onClick={() => setArt('upload')}><FileUp size={20} /><b>{t('Upload file', 'ارفع ملفك')}</b><small>{t('Print-ready PDF', 'PDF جاهز للطباعة')}</small></button>
+                <button type="button" role="radio" aria-checked={art === 'designer'} disabled={!p.designer} className={art === 'designer' ? 'on' : ''} onClick={() => setArt('designer')}><PenTool size={20} /><b>{t('Design online', 'صمّم أونلاين')}</b><small>{p.designer ? 'Prime Designer' : t('Not for this product', 'غير متاح لهذا المنتج')}</small></button>
+                <button type="button" role="radio" aria-checked={art === 'later'} className={art === 'later' ? 'on' : ''} onClick={() => setArt('later')}><Clock size={20} /><b>{t('Send it later', 'أرسله لاحقاً')}</b><small>{t('By WhatsApp or email', 'عبر واتساب أو الإيميل')}</small></button>
+              </div>
+
+              <AnimatePresence mode="wait" initial={false}>
+                {art === 'upload' && (
+                  <motion.div key="up" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                    {!file ? (
+                      <div className={`drop ${drag ? 'over' : ''} ${err ? 'bad' : ''}`} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+                        onDrop={e => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files[0]; if (f) accept(f); }}>
+                        <Upload size={22} />
+                        <p><b>{t('Drop your file here', 'اسحب ملفك هنا')}</b> {t('or', 'أو')} <button type="button" className="linkbtn" onClick={() => inputRef.current?.click()}>{t('browse', 'اختر من جهازك')}</button></p>
+                        <small className="muted">{t('PDF, AI, EPS, TIFF, PNG or JPG · 300 dpi · 3 mm bleed · up to 200 MB', 'PDF أو AI أو EPS أو TIFF أو PNG أو JPG · دقة 300 · هامش قص 3 مم · حتى 200 ميغابايت')}</small>
+                        <input ref={inputRef} type="file" hidden accept={ACCEPT.map(x => '.' + x).join(',')} onChange={e => { const f = e.target.files?.[0]; if (f) accept(f); }} />
+                      </div>
+                    ) : (
+                      <div className="file-row">
+                        <FileCheck2 size={22} />
+                        <div><b className="clamp1">{file.name}</b><small className="muted num">{(file.size / 1048576).toFixed(1)} MB · {file.progress >= 100 ? t('Uploaded. We will check it before printing.', 'تم الرفع، وسنراجعه قبل الطباعة.') : `${Math.round(file.progress)}%`}</small>
+                          <span className="bar"><i style={{ width: `${file.progress}%` }} /></span></div>
+                        <button type="button" className="linkbtn" onClick={() => setFile(null)}>{t('Replace', 'استبدال')}</button>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+                {art === 'designer' && (
+                  <motion.div key="ds" className="info-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                    <PenTool size={20} /><div><b>{t('Prime Designer opens after you add to cart', 'يفتح Prime Designer بعد الإضافة للسلة')}</b><p className="muted small">{t('Your design is saved to the order and exported as a print-ready file.', 'يُحفظ تصميمك مع الطلب ويُصدَّر كملف جاهز للطباعة.')}</p></div>
+                  </motion.div>
+                )}
+                {art === 'later' && (
+                  <motion.div key="lt" className="info-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                    <Clock size={20} /><div><b>{t('We will message you for the file', 'سنتواصل معك لاستلام الملف')}</b><p className="muted small">{t('Production starts once the file arrives and you approve the proof.', 'يبدأ التنفيذ بعد وصول الملف وموافقتك على البروفة.')}</p></div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              {err && <p className="field-err" role="alert"><AlertCircle size={15} />{err}</p>}
+            </div>
+          </div>
+
+          <Accordion title={t('Specifications', 'المواصفات')} open>
+            <dl className="specs">{price.lines.map(l => <div key={l.label}><dt>{tx(l.label)}</dt><dd>{tx(l.value)}</dd></div>)}<div><dt>{t('Quantity', 'الكمية')}</dt><dd className="num">{price.qty.toLocaleString('en-US')}</dd></div></dl>
+          </Accordion>
+          <Accordion title={t('Artwork guidelines', 'إرشادات الملف')}>
+            <p className="muted">{t('CMYK, 300 dpi, 3 mm bleed on every edge, fonts outlined. We check every file and send a proof before printing.', 'ألوان CMYK، دقة 300، هامش قص 3 مم من كل جهة، والخطوط محوّلة. نراجع كل ملف ونرسل بروفة قبل الطباعة.')}</p>
+          </Accordion>
+        </div>
+
+        <aside className="pdp-buy">
+          <div className="buy-card">
+            <div className="buy-total"><span className="muted">{t('Total', 'الإجمالي')}</span><Price value={price.total} className="big" /></div>
+            <div className="buy-unit muted"><span className="num">{money(price.unit)}</span> {t('per piece', 'للقطعة')} · <span className="num">{price.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</div>
+            <ul className="buy-lines">
+              <li><span>{t('Base price', 'السعر الأساسي')}</span><span className="num">{money(price.base)}</span></li>
+              {price.lines.filter(l => Math.abs(l.delta) > .0005).map(l => <li key={l.label}><span>{tx(l.value)}</span><span className="num">+{money(l.delta)}</span></li>)}
+            </ul>
+            <Deema total={price.total} />
+            <button type="button" className="btn primary block lg" onClick={onAdd}>{t('Add to cart', 'أضف إلى السلة')}</button>
+            <button type="button" className="btn ghost block" onClick={() => { if (canAdd) { onAdd(); go('cart'); } else onAdd(); }}>{t('Buy now', 'اشترِ الآن')}</button>
+            <ul className="trust"><li><ShieldCheck size={16} />{t('Free proof before printing', 'بروفة مجانية قبل الطباعة')}</li><li><Check size={16} />{t('KNET, cards, Apple Pay or Deema', 'كي نت أو البطاقات أو Apple Pay أو ديما')}</li></ul>
+          </div>
+        </aside>
+      </div>
+
+      <div className="buybar only-m">
+        <div><Price value={price.total} className="bb-price" /><small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small></div>
+        <button type="button" className="btn primary" onClick={onAdd}>{t('Add to cart', 'أضف إلى السلة')}</button>
+      </div>
+
+      <section className="sec">
+        <div className="sec-h"><h2>{t('You may also like', 'قد يعجبك أيضاً')}</h2></div>
+        <Carousel label={t('Related products', 'منتجات ذات صلة')} className="prods">{related.map(r => <ProductCard key={r.id} p={r} />)}</Carousel>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,287 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import useEmblaCarousel from 'embla-carousel-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package, Search, ShoppingBag, User, X, MessageCircle, Instagram } from 'lucide-react';
+import { useLang, useMoney } from '../shared/i18n';
+import { go } from '../shared/router';
+import { categories, fromPrice, img, type Product } from '../shared/data';
+import { useStore } from './state';
+
+/* ---------- primitives ---------- */
+export function A({ to, children, className, onClick, ...rest }: { to: string; children: ReactNode; className?: string; onClick?: () => void } & Record<string, unknown>) {
+  return <a href={`#/${to}`} className={className} onClick={e => { e.preventDefault(); onClick?.(); go(to); }} {...rest}>{children}</a>;
+}
+
+export function Arrow({ size = 18 }: { size?: number }) {
+  return <ArrowRight size={size} className="flip" aria-hidden />;
+}
+
+export function Logo({ white = false }: { white?: boolean }) {
+  return <img className="logo" src={img(white ? 'logo-white.png' : 'logo-navy.png')} alt="Prime Printing Co." width={120} height={52} />;
+}
+
+export function Reveal({ children, delay = 0, className }: { children: ReactNode; delay?: number; className?: string }) {
+  const reduce = useReducedMotion();
+  return (
+    <motion.div className={className} initial={reduce ? false : { opacity: 0, y: 22 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-60px' }} transition={{ duration: .7, ease: [0.22, 1, 0.36, 1], delay }}>
+      {children}
+    </motion.div>
+  );
+}
+
+export function Price({ value, className }: { value: number; className?: string }) {
+  const money = useMoney();
+  return (
+    <AnimatePresence mode="popLayout" initial={false}>
+      <motion.span key={value.toFixed(3)} className={`num ${className ?? ''}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: .28 }}>
+        {money(value)}
+      </motion.span>
+    </AnimatePresence>
+  );
+}
+
+export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string; hint?: string }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {options.map(o => (
+        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className={value === o.id ? 'on' : ''} onClick={() => onChange(o.id)}>
+          {value === o.id && <motion.span layoutId={`seg-${label}`} className="seg-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+          <span className="seg-t">{o.label}</span>
+          {o.hint && <span className="seg-h">{o.hint}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- Deema instalment widget (product, cart, checkout) ---------- */
+export function Deema({ total, compact = false }: { total: number; compact?: boolean }) {
+  const { t } = useLang();
+  const money = useMoney();
+  const part = Math.round((total / 4) * 1000) / 1000;
+  return (
+    <div className={`deema ${compact ? 'compact' : ''}`}>
+      <div className="deema-row">
+        <span>{t('Or 4 interest-free payments of', 'أو 4 دفعات بدون فوائد بقيمة')} <b className="num">{money(part)}</b></span>
+        <img src={img('deema.png')} alt="Deema" height={18} />
+      </div>
+      {!compact && (
+        <div className="deema-steps" aria-hidden>
+          {[0, 1, 2, 3].map(i => <span key={i}><i style={{ ['--p' as string]: (i + 1) / 4 }} /><small>{i === 0 ? t('Today', 'اليوم') : t(`${i} mo`, `بعد ${i} شهر`)}</small></span>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Embla carousel with RTL support ---------- */
+export function Carousel({ children, label, className = '', autoplay = 0 }: { children: ReactNode[]; label: string; className?: string; autoplay?: number }) {
+  const { lang, t } = useLang();
+  const reduce = useReducedMotion();
+  const [ref, api] = useEmblaCarousel({ direction: lang === 'ar' ? 'rtl' : 'ltr', align: 'start', containScroll: 'trimSnaps', dragFree: false });
+  const [state, setState] = useState({ prev: false, next: true, idx: 0, count: 0 });
+  const sync = useCallback(() => {
+    if (!api) return;
+    setState({ prev: api.canScrollPrev(), next: api.canScrollNext(), idx: api.selectedScrollSnap(), count: api.scrollSnapList().length });
+  }, [api]);
+  useEffect(() => { if (!api) return; sync(); api.on('select', sync).on('reInit', sync); }, [api, sync]);
+  useEffect(() => { api?.reInit({ direction: lang === 'ar' ? 'rtl' : 'ltr' }); }, [api, lang]);
+  useEffect(() => {
+    if (!api || !autoplay || reduce) return;
+    const id = window.setInterval(() => (api.canScrollNext() ? api.scrollNext() : api.scrollTo(0)), autoplay);
+    return () => window.clearInterval(id);
+  }, [api, autoplay, reduce]);
+  const onKey = (e: React.KeyboardEvent) => {
+    const fwd = lang === 'ar' ? 'ArrowLeft' : 'ArrowRight';
+    const back = lang === 'ar' ? 'ArrowRight' : 'ArrowLeft';
+    if (e.key === fwd) api?.scrollNext();
+    if (e.key === back) api?.scrollPrev();
+  };
+  return (
+    <div className={`carousel ${className}`} role="region" aria-roledescription="carousel" aria-label={label} onKeyDown={onKey}>
+      <div className="embla" ref={ref} tabIndex={0}>
+        <div className="embla-track">{children.map((c, i) => <div className="embla-slide" key={i}>{c}</div>)}</div>
+      </div>
+      <div className="carousel-ctrl">
+        <div className="dots" aria-hidden>{Array.from({ length: state.count }).map((_, i) => <i key={i} className={i === state.idx ? 'on' : ''} />)}</div>
+        <button type="button" className="icon-btn" disabled={!state.prev} onClick={() => api?.scrollPrev()} aria-label={t('Previous', 'السابق')}><ChevronLeft size={18} className="flip" /></button>
+        <button type="button" className="icon-btn" disabled={!state.next} onClick={() => api?.scrollNext()} aria-label={t('Next', 'التالي')}><ChevronRight size={18} className="flip" /></button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- product card ---------- */
+export function ProductCard({ p }: { p: Product }) {
+  const { t, tx } = useLang();
+  const money = useMoney();
+  return (
+    <A to={`product/${p.slug}`} className="pcard">
+      <div className="pcard-ph">
+        <img src={img(p.images[0])} alt="" loading="lazy" />
+        {p.images[1] && <img className="alt" src={img(p.images[1])} alt="" loading="lazy" />}
+        {p.badge && <span className="badge">{tx(p.badge)}</span>}
+      </div>
+      <div className="pcard-b">
+        <h3>{tx(p.name)}</h3>
+        <p className="muted clamp2">{tx(p.short)}</p>
+        <div className="pcard-f">
+          <span><small className="muted">{t('From', 'يبدأ من')}</small> <b className="num">{money(fromPrice(p))}</b></span>
+          <span className="go" aria-hidden><Arrow size={16} /></span>
+        </div>
+      </div>
+    </A>
+  );
+}
+
+export function CategoryTile({ c }: { c: typeof categories[number] }) {
+  const { t, tx } = useLang();
+  return (
+    <A to={`shop/${c.id}`} className="ctile">
+      <img src={img(c.img)} alt="" loading="lazy" />
+      <span className="ctile-l"><b>{tx(c.name)}</b><small>{c.count} {t('products', 'منتجات')}</small></span>
+    </A>
+  );
+}
+
+/* ---------- header, mobile menu, tab bar, footer ---------- */
+export function Header({ route }: { route: string[] }) {
+  const { t, lang, setLang } = useLang();
+  const { cart, user } = useStore();
+  const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 8);
+    on(); addEventListener('scroll', on, { passive: true });
+    return () => removeEventListener('scroll', on);
+  }, []);
+  useEffect(() => { setOpen(false); }, [route.join('/')]);
+  useEffect(() => { document.body.style.overflow = open ? 'hidden' : ''; }, [open]);
+  const nav = [
+    { to: 'shop', l: t('Shop', 'المتجر') },
+    { to: 'shop/packaging', l: t('Packaging', 'التغليف') },
+    { to: 'shop/stickers', l: t('Stickers', 'الملصقات') },
+    { to: 'designer', l: t('Design online', 'صمّم أونلاين') },
+    { to: 'about', l: t('About', 'من نحن') },
+  ];
+  const cur = route.join('/');
+  return (
+    <>
+      <header className={`hdr ${scrolled ? 'scrolled' : ''}`}>
+        <div className="wrap hdr-in">
+          <button type="button" className="icon-btn only-m" onClick={() => setOpen(true)} aria-label={t('Menu', 'القائمة')} aria-expanded={open}><Menu size={20} /></button>
+          <A to="" className="hdr-logo" aria-label="Prime Printing Co."><Logo /></A>
+          <nav className="hdr-nav only-d" aria-label={t('Main', 'الرئيسية')}>
+            {nav.map(n => <A key={n.to} to={n.to} className={cur === n.to ? 'on' : ''}>{n.l}</A>)}
+          </nav>
+          <div className="hdr-act">
+            <A to="shop" className="icon-btn only-d" aria-label={t('Search', 'بحث')}><Search size={19} /></A>
+            <button type="button" className="lang-btn" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')} aria-label={t('Switch to Arabic', 'التبديل إلى الإنجليزية')}>{lang === 'en' ? 'ع' : 'EN'}</button>
+            <A to="account" className="icon-btn only-d" aria-label={t('Account', 'الحساب')}>{user ? <span className="avatar">{user.name[0]}</span> : <User size={19} />}</A>
+            <A to="cart" className="icon-btn cart-btn" aria-label={t('Cart', 'السلة')}>
+              <ShoppingBag size={19} />
+              <AnimatePresence>{cart.length > 0 && <motion.span key={cart.length} className="cart-n num" initial={{ scale: .4 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 600, damping: 20 }}>{cart.length}</motion.span>}</AnimatePresence>
+            </A>
+          </div>
+        </div>
+      </header>
+
+      <AnimatePresence>
+        {open && (
+          <>
+            <motion.div className="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)} />
+            <motion.aside className="mmenu" role="dialog" aria-modal="true" aria-label={t('Menu', 'القائمة')}
+              initial={{ x: lang === 'ar' ? '100%' : '-100%' }} animate={{ x: 0 }} exit={{ x: lang === 'ar' ? '100%' : '-100%' }} transition={{ type: 'spring', stiffness: 380, damping: 38 }}>
+              <div className="mmenu-top"><Logo /><button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label={t('Close', 'إغلاق')}><X size={20} /></button></div>
+              <A to="shop" className="mm-search"><Search size={18} /> {t('Search products', 'ابحث عن منتج')}</A>
+              <nav className="mm-list">
+                {nav.map((n, i) => (
+                  <motion.div key={n.to} initial={{ opacity: 0, x: lang === 'ar' ? 16 : -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: .05 + i * .04 }}>
+                    <A to={n.to}>{n.l}<Arrow size={16} /></A>
+                  </motion.div>
+                ))}
+              </nav>
+              <div className="mm-cats">
+                {categories.slice(0, 4).map(c => <A key={c.id} to={`shop/${c.id}`}><img src={img(c.img)} alt="" /><span>{t(c.name.en, c.name.ar)}</span></A>)}
+              </div>
+              <div className="mm-foot">
+                <A to="account" className="btn ghost block">{user ? t('My account', 'حسابي') : t('Sign in or create account', 'سجّل الدخول أو أنشئ حساباً')}</A>
+                <div className="mm-row">
+                  <button type="button" className="btn ghost" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>{lang === 'en' ? 'العربية' : 'English'}</button>
+                  <a className="btn ghost" href="https://wa.me/96555500000"><MessageCircle size={16} /> WhatsApp</a>
+                </div>
+              </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
+
+/** App-style bottom tab bar on phones (and inside the iOS app shell). */
+export function TabBar({ route }: { route: string[] }) {
+  const { t } = useLang();
+  const { cart } = useStore();
+  const r = route[0] ?? '';
+  const tabs = [
+    { to: '', on: r === '', icon: <Home size={21} />, l: t('Home', 'الرئيسية') },
+    { to: 'shop', on: r === 'shop' || r === 'product', icon: <LayoutGrid size={21} />, l: t('Shop', 'المتجر') },
+    { to: 'account/orders', on: r === 'account' && route[1] === 'orders', icon: <Package size={21} />, l: t('Orders', 'طلباتي') },
+    { to: 'cart', on: r === 'cart' || r === 'checkout', icon: <ShoppingBag size={21} />, l: t('Cart', 'السلة'), n: cart.length },
+    { to: 'account', on: r === 'account' && route[1] !== 'orders', icon: <User size={21} />, l: t('Account', 'حسابي') },
+  ];
+  return (
+    <nav className="tabbar only-m" aria-label={t('App navigation', 'تنقّل التطبيق')}>
+      {tabs.map(x => (
+        <A key={x.l} to={x.to} className={x.on ? 'on' : ''} aria-current={x.on ? 'page' : undefined}>
+          <span className="tb-i">{x.icon}{x.n ? <span className="tb-n num">{x.n}</span> : null}</span>
+          <span>{x.l}</span>
+          {x.on && <motion.i layoutId="tab-dot" className="tb-dot" />}
+        </A>
+      ))}
+    </nav>
+  );
+}
+
+export function Footer() {
+  const { t } = useLang();
+  return (
+    <footer className="ftr">
+      <div className="wrap ftr-in">
+        <div className="ftr-brand">
+          <Logo white />
+          <p>{t('A creative printing studio in Kuwait. If it can be printed, we already print it.', 'استوديو طباعة إبداعي في الكويت. كل ما يُطبع… نطبعه.')}</p>
+          <div className="pay-logos"><span className="knet">KNET</span><span>VISA</span><span>Mastercard</span><span>Apple Pay</span><img src={img('deema.png')} alt="Deema" /></div>
+        </div>
+        <div><h4>{t('Shop', 'المتجر')}</h4>{categories.slice(0, 5).map(c => <A key={c.id} to={`shop/${c.id}`}>{t(c.name.en, c.name.ar)}</A>)}</div>
+        <div><h4>{t('Help', 'المساعدة')}</h4><A to="account/orders">{t('Track an order', 'تتبّع طلبك')}</A><A to="about">{t('Contact us', 'تواصل معنا')}</A><A to="about">{t('Artwork guidelines', 'إرشادات الملفات')}</A><A to="about">{t('Delivery in Kuwait', 'التوصيل داخل الكويت')}</A></div>
+        <div><h4>{t('Get the app', 'حمّل التطبيق')}</h4><p className="muted-w">{t('Order, approve proofs and track delivery from your phone.', 'اطلب ووافق على البروفات وتابع التوصيل من جوالك.')}</p><img src={img('app-store-badge.png')} alt="" className="appstore" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} /><a href="https://instagram.com" className="soc"><Instagram size={18} /> @primekw</a></div>
+      </div>
+      <div className="wrap ftr-b"><span>© 2026 Prime Printing Co.</span><span>{t('Prices in KWD · Delivery by Armada', 'الأسعار بالدينار الكويتي · التوصيل عبر Armada')}</span></div>
+    </footer>
+  );
+}
+
+export function Toast() {
+  const { toast } = useStore();
+  return (
+    <div className="toast-wrap" aria-live="polite">
+      <AnimatePresence>{toast && <motion.div className="toast" initial={{ opacity: 0, y: 20, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10 }}>{toast}</motion.div>}</AnimatePresence>
+    </div>
+  );
+}
+
+export function Empty({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
+  return <div className="empty"><div className="empty-art" aria-hidden><span /><span /><span /></div><h3>{title}</h3><p className="muted">{body}</p>{action}</div>;
+}
+
+export function useOnClickOutside(cb: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const on = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) cb(); };
+    document.addEventListener('mousedown', on);
+    return () => document.removeEventListener('mousedown', on);
+  }, [cb]);
+  return ref;
+}
