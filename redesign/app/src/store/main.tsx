@@ -17,6 +17,9 @@ import AboutPage, { DesignerPage } from './pages/About';
 function Router() {
   const r = useRoute();
   const key = r.slice(0, 2).join('/');
+  // Task pages (product, checkout) drop the tab bar: one bottom bar at a time. The product page keeps only its price + Add to cart bar.
+  const chrome = r[0] === 'product' ? 'buybar' : r[0] === 'checkout' ? 'none' : 'tabs';
+  useEffect(() => { document.body.dataset.chrome = chrome; return () => { delete document.body.dataset.chrome; }; }, [chrome]);
   useEffect(() => { document.title = 'Prime Printing Co.'; }, []);
   let page;
   switch (r[0]) {
@@ -40,7 +43,7 @@ function Router() {
         </motion.main>
       </AnimatePresence>
       {r[0] !== 'checkout' && <Footer />}
-      <TabBar route={r} />
+      {chrome === 'tabs' && <TabBar route={r} />}
       <Toast />
     </>
   );

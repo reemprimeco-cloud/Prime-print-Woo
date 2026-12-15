@@ -581,3 +581,16 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 .cfg-row.fixed .cfg-h { min-height: 48px; }
 .qty-more { margin-top: 2px; min-height: 44px; }
 .opt > small.muted { font-size: 12.5px; }
+
+/* ---------- one bottom bar at a time (phones) ----------
+   browse pages: tab bar. product: price + Add to cart only. checkout: none (its Pay button is in the summary). */
+@media (max-width: 900px) {
+  body[data-chrome=buybar] { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  body[data-chrome=none] { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  body[data-chrome=buybar] .buybar { bottom: 0; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  body[data-chrome=buybar] .toast-wrap { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  body[data-chrome=none] .toast-wrap { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+  body[data-chrome=buybar] .ftr, body[data-chrome=none] .ftr { margin-bottom: 0; }
+}
+/* four quantity presets read as a balanced 2 x 2 on phones, never 3 + 1 */
+@media (max-width: 520px) { .qty-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
