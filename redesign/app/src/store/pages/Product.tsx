@@ -130,6 +130,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                   </div>
                 );
               })}
+              {p.options.some(o => o.values.some(v => /gsm/i.test(v.label))) && <p className="hint cfg-note">{t('gsm is paper weight: a higher number means thicker, sturdier paper.', 'gsm هو وزن الورق: كلما زاد الرقم زاد سمك الورق وصلابته.')}</p>}
             </div>
 
             <div className="opt">
@@ -224,7 +225,7 @@ export default function ProductPage({ slug }: { slug: string }) {
             {quoteMode
               ? <a className="btn primary block lg" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote on WhatsApp', 'اطلب عرض سعر عبر واتساب')}</a>
               : <>
-                <button type="button" className="btn primary block lg" onClick={onAdd}>{t('Add to cart', 'أضف إلى السلة')}</button>
+                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
                 <button type="button" className="btn ghost block" onClick={() => { if (canAdd) { onAdd(); go('cart'); } else onAdd(); }}>{t('Buy now', 'اشترِ الآن')}</button>
               </>}
             <div className="help-row">
@@ -241,7 +242,7 @@ export default function ProductPage({ slug }: { slug: string }) {
         <WaLink text={waAsk} icon className="btn ghost" />
         {quoteMode
           ? <a className="btn primary" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote', 'اطلب عرض سعر')}</a>
-          : <button type="button" className="btn primary" onClick={onAdd}>{t('Add to cart', 'أضف إلى السلة')}</button>}
+          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>}
       </div>
 
       <section className="sec">

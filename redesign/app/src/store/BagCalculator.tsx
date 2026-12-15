@@ -69,13 +69,14 @@ export default function BagCalculator({ onChange }: { onChange: (r: BagResult) =
         {!valid && (errs.w || errs.h || errs.d) && <p className="field-err" role="alert"><AlertCircle size={14} />{t('Size must be within the limits shown under each box. For other sizes, request a quote.', 'المقاس يجب أن يكون ضمن الحدود تحت كل خانة. لأي مقاس آخر اطلب عرض سعر.')}</p>}
         <div className="bag-preview">
           <Dieline w={valid ? i.w : 25} h={valid ? i.h : 32} d={valid ? i.d : 10} />
-          <p className="muted xsmall">{t(`Flat sheet ${r.sheet.w} × ${r.sheet.h} cm, with 3 mm bleed. We check the dieline with your file.`, `الورقة المفرودة ${r.sheet.w} × ${r.sheet.h} سم مع هامش قص 3 مم. نراجع خط القص مع ملفك.`)}</p>
+          <p className="muted xsmall">{t(`Flat sheet ${r.sheet.w} × ${r.sheet.h} cm, with 3 mm bleed (extra image past the cut line). We check the flat-sheet layout with your file.`, `الورقة المفرودة ${r.sheet.w} × ${r.sheet.h} سم مع هامش قص 3 مم. نراجع خط القص مع ملفك.`)}</p>
         </div>
       </div>
 
       <div className="opt">
         <div className="opt-h"><span>{t('Paper', 'الورق')}</span></div>
         <Segmented label="bag-paper" value={i.paper} onChange={paper => set({ paper })} options={BAG_PAPERS.map(p => ({ id: p.id, label: tx(p.label), hint: p.mult > 1 ? `+${Math.round((p.mult - 1) * 100)}%` : undefined }))} />
+        <p className="hint">{t('gsm is paper weight: a higher number means thicker, sturdier paper.', 'gsm هو وزن الورق: كلما زاد الرقم زاد سمك الورق وصلابته.')}</p>
       </div>
       <div className="opt">
         <div className="opt-h"><span>{t('Handle', 'المقبض')}</span></div>

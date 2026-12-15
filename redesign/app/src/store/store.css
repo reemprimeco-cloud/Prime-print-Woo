@@ -666,3 +666,4 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 [dir=rtl] .ftr-brand .ftr-tag { letter-spacing: 0; font-size: 14px; }
 .ftr-brand .ftr-tag + p { margin-top: 6px; }
 .hero h1 { max-width: 12ch; }
+.cfg-note { margin: 8px 2px 0; }
