@@ -84,7 +84,7 @@ export default function ProductPage({ slug }: { slug: string }) {
           <p className="lead muted">{tx(p.short)}</p>
           <ul className="pdp-meta">
             <li><Clock size={16} />{t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`)}</li>
-            <li><Truck size={16} />{t('Armada delivery anywhere in Kuwait, or pick up', 'توصيل Armada لكل الكويت، أو استلام من المحل')}</li>
+            <li><Truck size={16} />{t('Delivery anywhere in Kuwait, or pick up', 'توصيل لكل مناطق الكويت، أو استلام من المحل')}</li>
           </ul>
 
           <div className="opts">

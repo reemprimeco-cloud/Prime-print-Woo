@@ -54,7 +54,7 @@ function Steps() {
     { icon: <Palette size={22} />, h: t('Pick and price', 'اختر واحسب السعر'), p: t('Choose size, paper and finish. The price updates as you go, in KWD.', 'اختر المقاس والورق والتشطيب، ويتحدّث السعر مباشرة بالدينار.') },
     { icon: <FileUp size={22} />, h: t('Upload or design', 'ارفع ملفك أو صمّمه'), p: t('Send a print-ready PDF, or design it online with Prime Designer.', 'أرسل ملف PDF جاهزاً للطباعة، أو صمّمه أونلاين عبر Prime Designer.') },
     { icon: <ShieldCheck size={22} />, h: t('Approve your proof', 'وافق على البروفة'), p: t('We check your artwork and send a proof. Nothing prints until you approve.', 'نراجع ملفك ونرسل لك بروفة، ولا نطبع شيئاً قبل موافقتك.') },
-    { icon: <Truck size={22} />, h: t('Delivered by Armada', 'يصلك عبر Armada'), p: t('Ships within 48 hours of approval, anywhere in Kuwait.', 'يُشحن خلال 48 ساعة من الموافقة، لأي منطقة في الكويت.') },
+    { icon: <Truck size={22} />, h: t('Delivered to your door', 'يصلك حتى الباب'), p: t('Ships within 48 hours of approval, anywhere in Kuwait.', 'يُشحن خلال 48 ساعة من الموافقة، لأي منطقة في الكويت.') },
   ];
   const [i, setI] = useState(0);
   useEffect(() => {
@@ -94,7 +94,7 @@ export default function HomePage() {
     { q: t('The proof came back the same day and the foil cards look stunning.', 'وصلت البروفة في نفس اليوم، وبطاقات التذهيب رائعة.'), n: t('Café owner, Salmiya', 'صاحبة مقهى، السالمية') },
     { q: t('Ordered bags for our opening in two minutes from my phone.', 'طلبت أكياس الافتتاح خلال دقيقتين من جوالي.'), n: t('Boutique, Shuwaikh', 'بوتيك، الشويخ') },
     { q: t('Paying with Deema in four parts made the packaging order easy.', 'الدفع بأربع دفعات عبر ديما سهّل طلب التغليف.'), n: t('Sweets shop, Mangaf', 'محل حلويات، المنقف') },
-    { q: t('Tracking the Armada driver on the map was a nice touch.', 'تتبّع مندوب Armada على الخريطة كان لمسة جميلة.'), n: t('Event planner, Dasma', 'منظّمة فعاليات، الدسمة') },
+    { q: t('Tracking the driver on the map was a nice touch.', 'تتبّع المندوب على الخريطة كان لمسة جميلة.'), n: t('Event planner, Dasma', 'منظّمة فعاليات، الدسمة') },
   ];
   return (
     <>

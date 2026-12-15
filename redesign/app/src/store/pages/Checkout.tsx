@@ -187,7 +187,7 @@ export function CheckoutPage() {
             <div className="fgrid">
               <Field id="f-name" label={t('Full name', 'الاسم الكامل')} error={errors.name}>{inp('name', { autoComplete: 'name' })}</Field>
               <Field id="f-email" label={t('Email', 'الإيميل')} error={errors.email} hint={t('Proofs and receipts are sent here.', 'نرسل البروفة والفاتورة على هذا الإيميل.')}>{inp('email', { type: 'email', autoComplete: 'email', dir: 'ltr' })}</Field>
-              <Field id="f-phone" label={t('Mobile', 'رقم الجوال')} error={errors.phone} hint={t('For the Armada driver and WhatsApp updates.', 'لمندوب Armada وتحديثات واتساب.')}>
+              <Field id="f-phone" label={t('Mobile', 'رقم الجوال')} error={errors.phone} hint={t('For the driver and WhatsApp updates.', 'للمندوب وتحديثات واتساب.')}>
                 <div className="phone" dir="ltr"><span>+965</span>{inp('phone', { inputMode: 'tel', autoComplete: 'tel-national', placeholder: '5XXX XXXX', maxLength: 9 })}</div>
               </Field>
             </div>
@@ -196,7 +196,7 @@ export function CheckoutPage() {
           <section className="co-sec">
             <h2><span className="co-n num">2</span>{t('Delivery', 'التوصيل')}</h2>
             <div className="ship-opts" role="radiogroup" aria-label={t('Delivery method', 'طريقة الاستلام')}>
-              <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Armada delivery', 'توصيل Armada')}</b><small className="muted">{t('Anywhere in Kuwait, live tracking', 'لكل مناطق الكويت، مع تتبّع مباشر')}</small></span><b className="num">{money(DELIVERY_FEE)}</b></button>
+              <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Delivery', 'التوصيل')}</b><small className="muted">{t('Anywhere in Kuwait, live tracking', 'لكل مناطق الكويت، مع تتبّع مباشر')}</small></span><b className="num">{money(DELIVERY_FEE)}</b></button>
               <button type="button" role="radio" aria-checked={pickup} className={pickup ? 'on' : ''} onClick={() => setPickup(true)}><Store size={20} /><span><b>{t('Pick up from Prime', 'الاستلام من برايم')}</b><small className="muted">{t('We message you when it is ready', 'نراسلك عندما يجهز الطلب')}</small></span><b>{t('Free', 'مجاناً')}</b></button>
             </div>
 
@@ -286,7 +286,7 @@ export function CheckoutPage() {
           <dl className="totals">
             <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(subtotal)}</dd></div>
             {discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(discount)}</dd></div>}
-            <div><dt>{pickup ? t('Pick up', 'الاستلام') : t('Armada delivery', 'توصيل Armada')}</dt><dd className="num">{delivery ? money(delivery) : t('Free', 'مجاناً')}</dd></div>
+            <div><dt>{pickup ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{delivery ? money(delivery) : t('Free', 'مجاناً')}</dd></div>
             <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(total)}</dd></div>
           </dl>
           <button type="submit" className="btn primary block lg" disabled={busy}>
@@ -310,7 +310,7 @@ export function ConfirmationPage() {
     { h: t('Artwork check', 'مراجعة الملف'), p: t('Our team checks size, bleed and colours.', 'نراجع المقاس والهوامش والألوان.') },
     { h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('Sent to your email and WhatsApp, usually the same day.', 'تصلك على الإيميل وواتساب، غالباً في نفس اليوم.') },
     { h: t('Printing', 'الطباعة'), p: t('Starts as soon as you approve.', 'تبدأ فور موافقتك.') },
-    { h: o.pickup ? t('Ready for pick up', 'جاهز للاستلام') : t('Out with Armada', 'خرج مع Armada'), p: o.pickup ? t('We will message you.', 'سنراسلك.') : t('Track the driver live from your account.', 'تابع المندوب مباشرة من حسابك.') },
+    { h: o.pickup ? t('Ready for pick up', 'جاهز للاستلام') : t('Out for delivery', 'خرج للتوصيل'), p: o.pickup ? t('We will message you.', 'سنراسلك.') : t('Track the driver live from your account.', 'تابع المندوب مباشرة من حسابك.') },
   ], [t, o.pickup]);
   return (
     <div className="wrap page narrow">

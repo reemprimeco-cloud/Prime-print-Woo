@@ -12,7 +12,6 @@ const INTEGS: Integ[] = [
   { id: 'upay', name: 'UPayments', mark: 'U', color: '#1A73E8', group: 'pay', status: 'on', desc: { en: 'KNET, Visa, Mastercard and Apple Pay. Refunds from the order page.', ar: 'كي نت وفيزا وماستركارد وApple Pay، والاسترداد من صفحة الطلب.' }, fields: [{ k: 'merchant', l: 'Merchant ID', v: 'PRIME-KW-0192' }, { k: 'key', l: 'API key', secret: true, v: 'up_live_••••••••3f9a' }] },
   { id: 'deema', name: 'Deema', mark: 'D', color: '#D9576A', group: 'pay', status: 'on', desc: { en: 'Pay in 4. Instalment widget on product, cart and checkout.', ar: 'الدفع على 4 دفعات، مع عرض الأقساط في المنتج والسلة والدفع.' }, fields: [{ k: 'key', l: 'API key', secret: true, v: 'dm_live_••••••••a21c' }, { k: 'min', l: 'Minimum order (KWD)', v: '10.000' }] },
   { id: 'myf', name: 'MyFatoorah', mark: 'M', color: '#2E7D32', group: 'pay', status: 'off', desc: { en: 'Previous gateway. Kept off; switch on as a backup.', ar: 'البوابة السابقة، متوقفة ويمكن تشغيلها كبديل احتياطي.' }, fields: [{ k: 'key', l: 'API key', secret: true, v: '' }] },
-  { id: 'armada', name: 'Armada', mark: 'A', color: '#111827', group: 'ship', status: 'on', desc: { en: 'Creates a delivery when an order is marked Ready. Live driver tracking for customers.', ar: 'تُنشأ رحلة التوصيل عند تحويل الطلب إلى «جاهز»، مع تتبّع المندوب مباشرة للعميل.' }, fields: [{ k: 'key', l: 'API key', secret: true, v: 'arm_••••••••77e0' }, { k: 'branch', l: 'Pickup branch', v: 'Prime Printing · main' }] },
   { id: 'qb', name: 'QuickBooks', mark: 'Q', color: '#2CA01C', group: 'acc', status: 'on', desc: { en: 'Each paid order becomes a sales receipt; refunds become credit notes.', ar: 'كل طلب مدفوع يتحول إلى إيصال بيع، والاسترداد إلى إشعار دائن.' }, fields: [{ k: 'company', l: 'Company', v: 'Prime Printing Co.' }, { k: 'acct', l: 'Deposit account', v: 'UPayments clearing' }], note: { en: 'Last sync 4 minutes ago · 0 errors', ar: 'آخر مزامنة قبل 4 دقائق · بدون أخطاء' } },
   { id: 'wa', name: 'WhatsApp (Twilio)', mark: 'W', color: '#25D366', group: 'msg', status: 'on', desc: { en: 'Proof links, approvals and delivery updates for customers who opted in.', ar: 'روابط البروفة والموافقات وتحديثات التوصيل للعملاء الموافقين.' }, fields: [{ k: 'sid', l: 'Account SID', secret: true, v: 'AC••••••••91' }, { k: 'from', l: 'Sender', v: '+965 5550 0000' }] },
   { id: 'mail', name: 'Email', mark: '@', color: '#10254A', group: 'msg', status: 'on', desc: { en: 'Order, proof and invoice emails in the customer’s language.', ar: 'رسائل الطلب والبروفة والفاتورة بلغة العميل.' }, fields: [{ k: 'from', l: 'From address', v: 'orders@example.com' }] },
@@ -24,7 +23,7 @@ const INTEGS: Integ[] = [
   { id: 'ga', name: 'Google Analytics', mark: 'G', color: '#F9AB00', group: 'mkt', status: 'off', desc: { en: 'Traffic and funnel reports.', ar: 'تقارير الزيارات ومسار الشراء.' }, fields: [{ k: 'id', l: 'Measurement ID', v: '' }] },
 ];
 const GROUPS: { id: string; en: string; ar: string }[] = [
-  { id: 'pay', en: 'Payment gateways', ar: 'بوابات الدفع' }, { id: 'ship', en: 'Delivery', ar: 'التوصيل' }, { id: 'acc', en: 'Accounting', ar: 'المحاسبة' },
+  { id: 'pay', en: 'Payment gateways', ar: 'بوابات الدفع' }, { id: 'acc', en: 'Accounting', ar: 'المحاسبة' },
   { id: 'msg', en: 'Messages and notifications', ar: 'الرسائل والإشعارات' }, { id: 'prod', en: 'Production', ar: 'الإنتاج' }, { id: 'mkt', en: 'Marketing and tracking', ar: 'التسويق والتتبّع' },
 ];
 
@@ -74,7 +73,7 @@ export function IntegrationsPage() {
                   {f.secret && <button type="button" className="ibtn" onClick={() => setShow(s => ({ ...s, [f.k]: !s[f.k] }))} aria-label={t('Show or hide', 'إظهار أو إخفاء')}>{show[f.k] ? <EyeOff size={15} /> : <Eye size={15} />}</button>}</div>
               </Field>
             ))}
-            {['upay', 'deema', 'armada', 'wa'].includes(open.id) && <Field label={t('Webhook URL (paste into the provider dashboard)', 'رابط الويب هوك (يُلصق في لوحة المزوّد)')}><div className="inp-wrap"><input className="inp" dir="ltr" readOnly value={`https://primekw.net/wp-json/prime/v1/webhooks/${open.id}`} /><button type="button" className="ibtn" aria-label={t('Copy', 'نسخ')} onClick={() => notify(t('Copied', 'تم النسخ'))}><Copy size={15} /></button></div></Field>}
+            {['upay', 'deema', 'wa'].includes(open.id) && <Field label={t('Webhook URL (paste into the provider dashboard)', 'رابط الويب هوك (يُلصق في لوحة المزوّد)')}><div className="inp-wrap"><input className="inp" dir="ltr" readOnly value={`https://primekw.net/wp-json/prime/v1/webhooks/${open.id}`} /><button type="button" className="ibtn" aria-label={t('Copy', 'نسخ')} onClick={() => notify(t('Copied', 'تم النسخ'))}><Copy size={15} /></button></div></Field>}
           </div>
         )}
       </Modal>
@@ -132,7 +131,7 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
             </div>
           </Card>}
 
-          {tab === 'shipping' && <Card title={t('Delivery zones (Armada)', 'مناطق التوصيل (Armada)')} pad={false}>
+          {tab === 'shipping' && <Card title={t('Delivery zones and fees', 'مناطق التوصيل والرسوم')} pad={false}>
             <div className="tscroll"><table className="tbl"><thead><tr><th>{t('Governorate', 'المحافظة')}</th><th>{t('Areas', 'المناطق')}</th><th className="end">{t('Fee', 'الرسوم')}</th></tr></thead>
               <tbody>{governorates.map(g => <tr key={g.id}><td><b>{tx(g.name)}</b></td><td className="small muted">{g.areas.length} {t('areas', 'مناطق')}</td><td className="end"><input className="inp num sm" type="number" step={0.5} value={fees[g.id]} onChange={e => setFees(f => ({ ...f, [g.id]: +e.target.value }))} aria-label={`${g.name.en} fee`} /> <span className="muted small">{t('KWD', 'د.ك')}</span></td></tr>)}</tbody></table></div>
             <div className="card-b">

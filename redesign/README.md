@@ -34,7 +34,7 @@ Machine translation is not 100% on its own. The guarantee comes from the glossar
 
 ## Mapping to implementation
 
-**Path 1: WooCommerce theme (Cloudways).** Port the tokens and CSS into the theme's `assets/css`. Each page component becomes a template (`front-page.php`, `woocommerce/single-product.php`, `cart`, `checkout`, `myaccount`). Keep React only for the interactive islands (calculator, upload, checkout validation, sliders) mounted into PHP templates. UPayments, Deema and Armada keep their current plugin and `inc/` integrations.
+**Path 1: WooCommerce theme (Cloudways).** Port the tokens and CSS into the theme's `assets/css`. Each page component becomes a template (`front-page.php`, `woocommerce/single-product.php`, `cart`, `checkout`, `myaccount`). Keep React only for the interactive islands (calculator, upload, checkout validation, sliders) mounted into PHP templates. UPayments and Deema keep their current plugin and `inc/` integrations. Delivery is Prime's own drivers (zones and fees per governorate in Settings), with no third-party courier.
 
 **Path 2: headless Next.js + WooCommerce.** The components move almost as-is into Next.js App Router pages, with real URLs (`/product/[slug]`, `/ar/...`) in place of hash routes. Data comes from the WooCommerce Store API (cart, checkout) and REST API v3 (catalogue). Auth uses JWT or Application Passwords plus Sign in with Apple. This is the better base for the iOS app (Capacitor or native) and for a future custom platform.
 

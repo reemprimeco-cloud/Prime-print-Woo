@@ -273,7 +273,7 @@ export type Order = {
   id: number; number: string; customerId: number; created: string; due: string; stage: Stage; items: OrderItem[];
   subtotal: number; delivery: number; discount: number; total: number;
   payment: { method: 'knet' | 'card' | 'deema'; status: 'paid' | 'pending' | 'failed' | 'refunded'; ref: string; instalmentsPaid?: number };
-  shipping: { method: 'armada' | 'pickup'; tracking?: string; driver?: string; eta?: string };
+  shipping: { method: 'delivery' | 'pickup'; tracking?: string; driver?: string; eta?: string };
   proof: 'none' | 'sent' | 'approved' | 'changes';
   companyInvoice?: { name: string; crn?: string };
   late?: boolean; notes: { by: string; at: string; text: string }[];
@@ -318,7 +318,7 @@ export const orders: Order[] = seeds.map(([num, cid, stage, h, items, method, st
     id: num, number: `PP-${num}`, customerId: cid, created: day(h), due: day(h + 24 * Math.max(...items.map(i => p(i.productId).turnaround)) + 24),
     stage, items, subtotal, delivery, discount, total: Math.round((subtotal + delivery - discount) * 1000) / 1000,
     payment: { method, status, ref: method === 'deema' ? `DM-${num * 7}` : `UP-${num}${method === 'knet' ? 'K' : 'C'}`, instalmentsPaid: method === 'deema' ? 1 : undefined },
-    shipping: { method: ship ?? 'armada', ...(stage === 'delivery' ? { tracking: `ARM-${num}-KW`, driver: 'Mohammed A.', eta: '35' } : {}) },
+    shipping: { method: ship ?? 'delivery', ...(stage === 'delivery' ? { tracking: `DL-${num}`, driver: 'Mohammed A.', eta: '35' } : {}) },
     proof, late, notes: num % 3 === 0 ? [{ by: 'Reem', at: day(h + 2), text: 'Customer asked for the logo 10% larger.' }] : [],
     companyInvoice: c.company && num % 2 === 0 ? { name: c.company, crn: '' } : undefined,
   };

@@ -180,7 +180,7 @@ function OrderDetail({ o, onBack, onCancel, onApprove }: { o: Order; onBack: () 
             <circle cx="350" cy="74" r="9" fill="var(--navy)" /><circle cx="350" cy="74" r="4" fill="#fff" />
             <circle r="8" fill="var(--sky-ink)"><animateMotion dur="9s" repeatCount="indefinite" path="M40 132 Q120 92 200 112 T350 74" /></circle>
           </svg>
-          <div className="track-info"><Truck size={20} /><div><b>{t(`Arriving in about ${o.shipping.eta ?? 30} minutes`, `يصل خلال ${o.shipping.eta ?? 30} دقيقة تقريباً`)}</b><p className="muted small">{t('Armada driver', 'مندوب Armada')} · {o.shipping.driver} · <span className="num">{o.shipping.tracking}</span></p></div></div>
+          <div className="track-info"><Truck size={20} /><div><b>{t(`Arriving in about ${o.shipping.eta ?? 30} minutes`, `يصل خلال ${o.shipping.eta ?? 30} دقيقة تقريباً`)}</b><p className="muted small">{t('Your driver', 'المندوب')} · {o.shipping.driver} · <span className="num">{o.shipping.tracking}</span></p></div></div>
         </section>
       )}
 

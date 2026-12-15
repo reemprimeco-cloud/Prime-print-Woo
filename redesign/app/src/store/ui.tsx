@@ -258,7 +258,7 @@ export function Footer() {
         <div><h4>{t('Help', 'المساعدة')}</h4><A to="account/orders">{t('Track an order', 'تتبّع طلبك')}</A><A to="about">{t('Contact us', 'تواصل معنا')}</A><A to="about">{t('Artwork guidelines', 'إرشادات الملفات')}</A><A to="about">{t('Delivery in Kuwait', 'التوصيل داخل الكويت')}</A></div>
         <div><h4>{t('Get the app', 'حمّل التطبيق')}</h4><p className="muted-w">{t('Order, approve proofs and track delivery from your phone.', 'اطلب ووافق على البروفات وتابع التوصيل من جوالك.')}</p><img src={img('app-store-badge.png')} alt="" className="appstore" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} /><a href="https://instagram.com" className="soc"><Instagram size={18} /> @primekw</a></div>
       </div>
-      <div className="wrap ftr-b"><span>© 2026 Prime Printing Co.</span><span>{t('Prices in KWD · Delivery by Armada', 'الأسعار بالدينار الكويتي · التوصيل عبر Armada')}</span></div>
+      <div className="wrap ftr-b"><span>© 2026 Prime Printing Co.</span><span>{t('Prices in KWD · Delivery across Kuwait', 'الأسعار بالدينار الكويتي · توصيل لجميع مناطق الكويت')}</span></div>
     </footer>
   );
 }

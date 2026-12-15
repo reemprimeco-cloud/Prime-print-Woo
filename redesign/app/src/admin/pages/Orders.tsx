@@ -177,7 +177,7 @@ export function OrderDetail({ id }: { id: number }) {
             <dl className="sum">
               <div><dt>{t('Subtotal', 'المجموع')}</dt><dd className="num">{money(o.subtotal)}</dd></div>
               {o.discount > 0 && <div><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(o.discount)}</dd></div>}
-              <div><dt>{o.shipping.method === 'pickup' ? t('Pick up', 'استلام') : 'Armada'}</dt><dd className="num">{money(o.delivery)}</dd></div>
+              <div><dt>{o.shipping.method === 'pickup' ? t('Pick up', 'استلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{money(o.delivery)}</dd></div>
               <div className="tot"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(o.total)}</dd></div>
             </dl>
           </Card>
@@ -228,7 +228,7 @@ export function OrderDetail({ id }: { id: number }) {
             )}
           </Card>
 
-          <Card title={o.shipping.method === 'pickup' ? t('Pick up', 'الاستلام') : t('Delivery · Armada', 'التوصيل · Armada')}>
+          <Card title={o.shipping.method === 'pickup' ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}>
             {o.shipping.method === 'pickup' ? <p className="muted small">{t('Customer collects from the shop. Mark Ready to send them a message.', 'يستلم العميل من المحل. حوّله إلى «جاهز» لإرسال رسالة له.')}</p>
               : o.shipping.tracking ? (
                 <>
@@ -237,8 +237,8 @@ export function OrderDetail({ id }: { id: number }) {
                 </>
               ) : (
                 <>
-                  <p className="muted small">{t('An Armada delivery is created automatically when the order is marked Ready.', 'تُنشأ رحلة Armada تلقائياً عند تحويل الطلب إلى «جاهز».')}</p>
-                  <button type="button" className="btn ghost block" onClick={() => { patchOrder(o.id, { stage: 'delivery', shipping: { ...o.shipping, tracking: `ARM-${o.id}-KW`, driver: 'Mohammed A.', eta: '40' } }); notify(t('Armada driver requested', 'تم طلب مندوب Armada')); }}><Truck size={16} />{t('Request driver now', 'اطلب مندوباً الآن')}</button>
+                  <p className="muted small">{t('Assign one of your drivers when the order is ready. The customer gets the driver name and live updates.', 'عيّن أحد مندوبيك عند جاهزية الطلب، ويصل للعميل اسم المندوب وتحديثات مباشرة.')}</p>
+                  <button type="button" className="btn ghost block" onClick={() => { patchOrder(o.id, { stage: 'delivery', shipping: { ...o.shipping, tracking: `DL-${o.id}`, driver: 'Mohammed A.', eta: '40' } }); notify(t('Driver assigned. Customer notified.', 'تم تعيين المندوب وإشعار العميل.')); }}><Truck size={16} />{t('Assign driver and send out', 'تعيين مندوب وإرسال الطلب')}</button>
                 </>
               )}
           </Card>
