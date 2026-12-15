@@ -5,6 +5,7 @@ import '../shared/tokens.css';
 import './store.css';
 import { LangProvider } from '../shared/i18n';
 import { useRoute } from '../shared/router';
+import { initRadioKeys } from '../shared/radioKeys';
 import { StoreProvider } from './state';
 import { Footer, Header, TabBar, Toast } from './ui';
 import HomePage from './pages/Home';
@@ -49,6 +50,7 @@ function Router() {
   );
 }
 
+initRadioKeys();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">

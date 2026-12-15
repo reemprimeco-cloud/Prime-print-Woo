@@ -646,3 +646,19 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 .btn.wa-icon svg { color: #128C4A; }
 .buybar { gap: 10px; }
 .buybar .btn.primary { flex: 1; }
+
+/* Audit: 44px touch targets (visual size kept; the hit area grows) */
+.hdr-logo { min-height: 44px; align-items: center; }
+.link, .sec-h .link { min-height: 44px; }
+.ftr a { padding: 12px 0; }
+.ftr .soc { min-height: 44px; }
+.crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
+.crumbs { margin-bottom: 4px; align-items: center; }
+.chip { min-height: 44px; }
+.linkbtn { min-height: 44px; }
+.cart-line a, .page a.inline-link { display: inline-flex; align-items: center; min-height: 44px; }
+.stp button, .qty button { min-width: 44px; min-height: 44px; }
+.crumbs a { padding-inline: 4px; margin-inline: -4px; }
+.bag-num button, .bag-num-in button, .bnum button { min-width: 44px; min-height: 44px; }
+.about-list a, .page li > span > a { display: inline-flex; align-items: center; min-height: 44px; }
+.cart-list a:not(.btn), .cline a:not(.btn) { display: inline-flex; align-items: center; min-height: 44px; }
