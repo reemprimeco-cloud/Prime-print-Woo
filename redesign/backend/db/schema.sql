@@ -27,6 +27,9 @@ CREATE TYPE artwork_kind     AS ENUM ('uploaded', 'designer', 'later');
 CREATE TYPE staff_role       AS ENUM ('owner', 'employee');
 CREATE TYPE discount_kind    AS ENUM ('percent', 'fixed');
 CREATE TYPE delivery_method  AS ENUM ('delivery', 'pickup');
+CREATE TYPE carrier_kind     AS ENUM ('own_drivers', 'carrier_api', 'manual_carrier', 'pickup');
+CREATE TYPE rate_mode        AS ENUM ('flat', 'weight_table', 'carrier_api');
+CREATE TYPE shipment_status  AS ENUM ('pending', 'label_created', 'in_transit', 'delivered', 'exception', 'returned');
 CREATE TYPE address_type     AS ENUM ('house', 'apartment', 'office');
 
 -- ───────────── catalogue ─────────────
@@ -76,6 +79,11 @@ CREATE TABLE products (
   requires_proof  boolean NOT NULL DEFAULT false,       -- optional proof, per product
   designer_enabled boolean NOT NULL DEFAULT false,      -- "Design online" available
   min_order_total numeric(10,3),
+  ship_weight_g   int CHECK (ship_weight_g IS NULL OR ship_weight_g > 0),   -- weight of one unit; international rates need it
+  ship_dims_mm    jsonb,                                                      -- packed size {l,w,h}
+  ships_abroad    boolean NOT NULL DEFAULT true,                              -- false = Kuwait only (bulky, fragile…)
+  hs_code         text,                                                       -- customs tariff code for international parcels
+  origin_country  char(2) NOT NULL DEFAULT 'KW',
   position        int NOT NULL DEFAULT 0,
   sold_count      int NOT NULL DEFAULT 0,
   woo_id          bigint UNIQUE,
@@ -132,13 +140,69 @@ CREATE TABLE glossary (
   term_ar     text NOT NULL
 );
 
+-- ───────────── where we sell and how we ship ─────────────
+-- Reem can sell to Kuwait only, the Gulf, or the world. `enabled` is the single source of truth;
+-- the admin presets ("Kuwait only", "Gulf", "Worldwide") just switch countries on or off in bulk.
+CREATE TABLE countries (
+  code        char(2) PRIMARY KEY,                 -- ISO 3166-1 alpha-2
+  name_en     text NOT NULL,
+  name_ar     text NOT NULL,
+  dial_code   text NOT NULL,                       -- '+965'
+  is_gcc      boolean NOT NULL DEFAULT false,
+  enabled     boolean NOT NULL DEFAULT false,      -- orders accepted from this country
+  needs_postcode boolean NOT NULL DEFAULT false
+);
+
+CREATE TABLE carriers (
+  id          bigserial PRIMARY KEY,
+  key         text UNIQUE NOT NULL,                -- 'own_drivers', 'dhl', 'fedex', 'aramex', 'pickup'
+  name        text NOT NULL,
+  kind        carrier_kind NOT NULL,
+  enabled     boolean NOT NULL DEFAULT false,
+  config      jsonb NOT NULL DEFAULT '{}'::jsonb,  -- non-secret settings only (account number, service codes). API keys live in the environment.
+  position    int NOT NULL DEFAULT 0
+);
+
+CREATE TABLE shipping_zones (
+  id          bigserial PRIMARY KEY,
+  name        text NOT NULL,                       -- 'Kuwait', 'GCC', 'Europe', 'Rest of world'
+  position    int NOT NULL DEFAULT 0
+);
+CREATE TABLE shipping_zone_countries (
+  zone_id     bigint NOT NULL REFERENCES shipping_zones(id) ON DELETE CASCADE,
+  country_code char(2) NOT NULL REFERENCES countries(code),
+  PRIMARY KEY (country_code)                       -- a country belongs to one zone
+);
+
+-- One row per method a customer can pick in a zone, e.g. Kuwait / own drivers / flat 2.000,
+-- GCC / DHL / weight table, Rest of world / FedEx / live carrier rate.
+CREATE TABLE shipping_rates (
+  id            bigserial PRIMARY KEY,
+  zone_id       bigint NOT NULL REFERENCES shipping_zones(id) ON DELETE CASCADE,
+  carrier_id    bigint NOT NULL REFERENCES carriers(id) ON DELETE CASCADE,
+  label_en      text NOT NULL,
+  label_ar      text NOT NULL,
+  mode          rate_mode NOT NULL DEFAULT 'flat',
+  flat_price    numeric(10,3),
+  weight_table  jsonb,                             -- [{up_to_g, price}] for mode 'weight_table'
+  free_over     numeric(10,3),                     -- order subtotal that makes it free
+  min_days      smallint,
+  max_days      smallint,
+  service_code  text,                              -- carrier service, e.g. DHL 'P' (Express Worldwide)
+  markup_pct    numeric(5,2) NOT NULL DEFAULT 0,   -- added to live carrier rates
+  enabled       boolean NOT NULL DEFAULT true,
+  CHECK (mode <> 'flat' OR flat_price IS NOT NULL),
+  CHECK (mode <> 'weight_table' OR weight_table IS NOT NULL)
+);
+
 -- ───────────── people ─────────────
 CREATE TABLE customers (
   id              bigserial PRIMARY KEY,
   email           citext UNIQUE NOT NULL,
   email_verified  boolean NOT NULL DEFAULT false,
   name            text,
-  phone           text CHECK (phone IS NULL OR phone ~ '^\+965[0-9]{8}$'),   -- Kuwait numbers, E.164
+  phone           text CHECK (phone IS NULL OR phone ~ '^\+[1-9][0-9]{6,14}$'),   -- any country, E.164
+  country_code    char(2),
   language        text NOT NULL DEFAULT 'ar' CHECK (language IN ('ar', 'en')),
   whatsapp_optin  boolean NOT NULL DEFAULT false,
   company_name    text,
@@ -194,7 +258,8 @@ CREATE TABLE drivers (
   active    boolean NOT NULL DEFAULT true
 );
 
--- Kuwait address: governorate → area → block / street / house / avenue / floor / apartment.
+-- Kuwait addresses use the structured fields (governorate → area → block / street / house / avenue / floor / apartment).
+-- Every other country uses the generic lines. The CHECK below enforces the right set per country.
 CREATE TABLE governorates (
   id        smallint PRIMARY KEY,
   name_en   text NOT NULL,
@@ -204,8 +269,7 @@ CREATE TABLE areas (
   id             serial PRIMARY KEY,
   governorate_id smallint NOT NULL REFERENCES governorates(id),
   name_en        text NOT NULL,
-  name_ar        text NOT NULL,
-  delivery_fee   numeric(10,3)                            -- NULL = use the store default
+  name_ar        text NOT NULL
 );
 
 CREATE TABLE addresses (
@@ -214,18 +278,28 @@ CREATE TABLE addresses (
   label         text,
   type          address_type NOT NULL DEFAULT 'house',
   recipient     text NOT NULL,
-  phone         text NOT NULL CHECK (phone ~ '^\+965[0-9]{8}$'),
-  governorate_id smallint NOT NULL REFERENCES governorates(id),
-  area_id       int NOT NULL REFERENCES areas(id),
-  block         text NOT NULL,
-  street        text NOT NULL,
+  phone         text NOT NULL CHECK (phone ~ '^\+[1-9][0-9]{6,14}$'),
+  country_code  char(2) NOT NULL REFERENCES countries(code),
+  -- Kuwait
+  governorate_id smallint REFERENCES governorates(id),
+  area_id       int REFERENCES areas(id),
+  block         text,
+  street        text,
   avenue        text,
-  house         text,                                      -- house number or building
+  house         text,
   building      text,
   floor         text,
   apartment     text,
-  notes         text,                                      -- for the driver
-  is_default    boolean NOT NULL DEFAULT false
+  -- everywhere else
+  line1         text,
+  line2         text,
+  city          text,
+  region        text,
+  postal_code   text,
+  notes         text,                                      -- for the driver or courier
+  is_default    boolean NOT NULL DEFAULT false,
+  CHECK (country_code <> 'KW' OR (governorate_id IS NOT NULL AND area_id IS NOT NULL AND block IS NOT NULL AND street IS NOT NULL)),
+  CHECK (country_code = 'KW' OR (line1 IS NOT NULL AND city IS NOT NULL))
 );
 CREATE UNIQUE INDEX addresses_one_default ON addresses(customer_id) WHERE is_default;
 
@@ -250,8 +324,17 @@ CREATE SEQUENCE order_number_seq START 10500;      -- continues after the last W
 CREATE TABLE orders (
   id               bigserial PRIMARY KEY,
   number           text UNIQUE NOT NULL DEFAULT ('PP-' || nextval('order_number_seq')),
-  customer_id      bigint REFERENCES customers(id) ON DELETE SET NULL,
-  guest_email      citext,                                   -- when ordering without an account
+  customer_id      bigint REFERENCES customers(id) ON DELETE SET NULL,   -- NULL for guest checkout: an account is optional
+  guest_email      citext,
+  contact_name     text NOT NULL DEFAULT '',                 -- who to reach about this order (guests have no customer row)
+  contact_phone    text CHECK (contact_phone IS NULL OR contact_phone ~ '^\+[1-9][0-9]{6,14}$'),
+  access_token     text UNIQUE NOT NULL DEFAULT encode(gen_random_bytes(16), 'hex'),  -- guest tracking link, no sign-in needed
+  ship_country     char(2) NOT NULL DEFAULT 'KW' REFERENCES countries(code),
+  shipping_rate_id bigint REFERENCES shipping_rates(id) ON DELETE SET NULL,
+  shipping_label   text,                                     -- method name as the customer saw it
+  display_currency char(3) NOT NULL DEFAULT 'KWD',           -- shown to the customer; we always charge KWD
+  fx_rate          numeric(12,6) NOT NULL DEFAULT 1,
+  incoterm         text NOT NULL DEFAULT 'DAP' CHECK (incoterm IN ('DAP', 'DDP')),  -- DAP: the receiver pays import duties and taxes
   stage            order_stage NOT NULL DEFAULT 'new',
   proof_status     proof_status NOT NULL DEFAULT 'none',     -- 'none' = no proof for this order: proof/approved stages are skipped
   delivery_method  delivery_method NOT NULL DEFAULT 'delivery',
@@ -267,7 +350,6 @@ CREATE TABLE orders (
   gift_name        text,                                     -- gift delivery
   gift_phone       text,
   gift_note        text,
-  driver_id        bigint REFERENCES drivers(id) ON DELETE SET NULL,
   eta              date,
   due_at           timestamptz,
   customer_note    text,
@@ -278,6 +360,7 @@ CREATE TABLE orders (
   CHECK (customer_id IS NOT NULL OR guest_email IS NOT NULL),
   CHECK (total = subtotal - discount + delivery_fee)
 );
+CREATE INDEX orders_country_idx  ON orders(ship_country);
 CREATE INDEX orders_stage_idx    ON orders(stage, placed_at DESC);
 CREATE INDEX orders_customer_idx ON orders(customer_id, placed_at DESC);
 
@@ -335,6 +418,28 @@ CREATE TABLE proofs (                                       -- optional, per ord
   decided_at  timestamptz,
   UNIQUE (order_id, version)
 );
+
+-- One order can ship in several parcels. Own drivers (Kuwait) and carriers (DHL, FedEx…) use the same table.
+CREATE TABLE shipments (
+  id            bigserial PRIMARY KEY,
+  order_id      bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  carrier_id    bigint NOT NULL REFERENCES carriers(id),
+  driver_id     bigint REFERENCES drivers(id) ON DELETE SET NULL,   -- own drivers only
+  service       text,
+  tracking_no   text,
+  tracking_url  text,
+  label_key     text,                                                -- shipping label PDF in private storage
+  weight_g      int,
+  charged       numeric(10,3) NOT NULL DEFAULT 0,                    -- what the customer paid for shipping
+  carrier_cost  numeric(10,3),                                       -- what the carrier billed us, for margin reports
+  customs       jsonb,                                               -- declared value, HS codes, description
+  status        shipment_status NOT NULL DEFAULT 'pending',
+  shipped_at    timestamptz,
+  delivered_at  timestamptz,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (carrier_id, tracking_no)
+);
+CREATE INDEX shipments_order_idx ON shipments(order_id);
 
 -- ───────────── payments ─────────────
 CREATE TABLE payments (
@@ -415,7 +520,8 @@ CREATE TABLE settings (                                    -- store phone, shipp
 );
 INSERT INTO settings(key, value) VALUES
   ('store',  '{"phone": "+965 6506 8000", "whatsapp": "96565068000", "currency": "KWD"}'),
-  ('orders', '{"proof_on_every_order": false, "max_online_bag_qty": 2000, "free_delivery_over": null}');
+  ('selling', '{"preset": "kuwait", "guest_checkout": true, "account_optional": true}'),
+  ('orders', '{"proof_on_every_order": false, "max_online_bag_qty": 2000}');
 
 CREATE TABLE redirects (                                   -- old WordPress URLs → new URLs (301)
   from_path   text PRIMARY KEY,

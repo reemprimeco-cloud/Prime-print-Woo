@@ -21,6 +21,7 @@ The backup contains customer data and keys. It stays out of Git and is deleted a
 | `wc-quote-request` orders | `quote_requests` | paper-bag quotes |
 | `_prime_gift_name/_phone/_note` | `orders.gift_*` | |
 | invoices (`_prime_invoice_generated`) | `invoices` | QuickBooks id kept if present |
+| shipping zones and methods | `shipping_zones`, `shipping_rates` | Armada is not carried over; own drivers become the Kuwait method |
 | old URLs | `redirects` | one 301 per product, category and page |
 
 ## Status mapping
