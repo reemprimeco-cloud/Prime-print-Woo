@@ -4,11 +4,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200;300;400;500&family=IBM+Plex+Sans+Arabic:wght@300;400;500&family=Readex+Pro:wght@200;300;400;500&family=Tajawal:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;--navy:#10254A;--deep:#08132A;--sky:#7CA5C4;--sky-ink:#3F6F96;--mist:#F4F7F9;--line:rgba(16,37,74,.12);--soft:rgba(8,19,42,.62);--ok:#1D7A4F;--ease:cubic-bezier(.22,1,.36,1)}
+:root{color-scheme:light;--lat:Montserrat;--ar:'IBM Plex Sans Arabic';--ar-b:'Readex Pro';--ar-c:Tajawal;--navy:#10254A;--deep:#08132A;--sky:#7CA5C4;--sky-ink:#3F6F96;--mist:#F4F7F9;--line:rgba(16,37,74,.12);--soft:rgba(8,19,42,.62);--ok:#1D7A4F;--ease:cubic-bezier(.22,1,.36,1)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:76px}
-body{margin:0;background:#fff;color:var(--deep);font:300 16px/1.6 Montserrat,system-ui,sans-serif;overflow-x:clip}
-[dir=rtl] body,[dir=rtl] .ar{font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;letter-spacing:0!important}
+body{margin:0;background:#fff;color:var(--deep);font:300 16px/1.6 var(--lat),system-ui,sans-serif;overflow-x:clip}
+[dir=rtl] body,[dir=rtl] .ar{font-family:var(--ar),system-ui,sans-serif;letter-spacing:0!important}
 img{display:block;max-width:100%}
 button{font:inherit;color:inherit;cursor:pointer}
 .wrap{max-width:1240px;margin-inline:auto;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
@@ -20,7 +20,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .top .nav{display:flex;gap:4px;margin-inline-start:auto;flex-wrap:wrap}
 .top .nav a,.lang{min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border:1px solid var(--line);color:var(--navy);text-decoration:none;font-size:14px;background:#fff}
 .top .nav a:hover,.lang:hover{border-color:var(--navy)}
-.lang{font-family:'IBM Plex Sans Arabic',Montserrat,sans-serif}
+.lang{font-family:var(--ar),var(--lat),sans-serif}
 .intro{padding-block:40px 8px}
 .intro h1{font-weight:200;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 10px;color:var(--navy)}
 .intro p{max-width:68ch;color:var(--soft);margin:0}
@@ -103,8 +103,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .B .copy{padding:clamp(28px,5vw,64px);max-width:640px;display:flex;flex-direction:column;gap:20px;min-height:520px;justify-content:center}
 .B .eyebrow{color:var(--sky);font-size:13px;display:flex;gap:10px;align-items:center}
 .B h3{margin:0;font-weight:200;font-size:clamp(38px,5.4vw,72px);line-height:1}
-[dir=rtl] .B h3,[dir=rtl] .B .card h4{font-family:'Readex Pro',sans-serif;font-weight:300;line-height:1.2}
-[dir=rtl] .B{font-family:'Readex Pro',sans-serif}
+[dir=rtl] .B h3,[dir=rtl] .B .card h4{font-family:var(--ar-b),sans-serif;font-weight:300;line-height:1.2}
+[dir=rtl] .B{font-family:var(--ar-b),sans-serif}
 .B h3 em{font-style:normal;color:var(--sky)}
 .B .copy p{margin:0;color:rgba(255,255,255,.74);max-width:42ch}
 .B .btn{background:#fff;color:var(--navy);border-color:#fff}
@@ -135,7 +135,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 
 /* ============ C — Paper stack ============ */
 .C{--r:14px}
-[dir=rtl] .C{font-family:Tajawal,sans-serif}
+[dir=rtl] .C{font-family:var(--ar-c),sans-serif}
 [dir=rtl] .C .body,[dir=rtl] .C .copy p{font-size:17px}
 .C .hero{border-radius:var(--r);background:linear-gradient(160deg,#EAF1F6,#F7FAFC);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:480px;overflow:hidden;position:relative}
 @media(max-width:700px){.C .hero{grid-template-columns:minmax(0,1fr)}}
@@ -144,7 +144,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 [dir=rtl] .C .pill{padding:6px 8px 6px 14px}
 .C .pill .mark{border-radius:2px}
 .C h3{margin:0;font-weight:300;font-size:clamp(34px,4.4vw,58px);line-height:1.05;color:var(--navy)}
-[dir=rtl] .C h3{font-family:Tajawal,sans-serif;font-weight:500;line-height:1.2}
+[dir=rtl] .C h3{font-family:var(--ar-c),sans-serif;font-weight:500;line-height:1.2}
 .C .copy p{margin:0;color:var(--soft);max-width:40ch}
 .C .btn{border-radius:12px}
 .C .deck{position:relative;min-height:380px;display:grid;place-items:center;perspective:1200px}
