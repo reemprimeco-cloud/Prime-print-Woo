@@ -81,18 +81,19 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
     w: uv ? 5 : die ? 6 : 10, h: uv ? 5 : die ? 6 : 10, qty: uv ? 10 : die ? 100 : 50,
     shape: (die ? 'circle' : 'rectangle') as ShapeId, extra: false, lamination: '' as '' | 'matt' | 'gloss', sides: 'single' as 'single' | 'double',
   });
-  /** A circle keeps its ratio: width and height are one value (the diameter). */
-  const locked = (sh: string) => sh === 'circle' || sh === 'round';
+  /** A circle or a square keeps its ratio: width and height are one value (the diameter, or the side). */
+  const locked = (sh: string) => sh === 'circle' || sh === 'round' || sh === 'square';
   const set = (patch: Partial<typeof i>) => setI(x => {
     const n = { ...x, ...patch };
     if (locked(n.shape)) {
       if ('h' in patch && !('w' in patch)) n.w = n.h;               // edited the height: width follows
-      else if ('shape' in patch && !locked(x.shape)) n.h = n.w;      // just chose circle: use the width as the diameter
+      else if ('shape' in patch && !locked(x.shape)) n.h = n.w;      // just chose a locked shape: use the width as its size
       else n.h = n.w;
     }
     return n;
   });
-  const isCircle = locked(i.shape);
+  const isCircle = locked(i.shape);                         // any ratio-locked shape
+  const isSquare = i.shape === 'square';
 
   const sizeOk = Number.isFinite(i.w) && i.w >= 0.1 && Number.isFinite(i.h) && i.h >= 0.1;
   const qtyOk = Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 1_000_000;
@@ -141,9 +142,9 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
   return (
     <div className="stickercalc">
       <div className="opt">
-        <div className="opt-h"><span><Ruler size={16} /> {die ? t('Size of one card', 'مقاس البطاقة الواحدة') : t('Size of one piece', 'مقاس القطعة الواحدة')}</span><small className="muted">{isCircle ? t('Diameter, in cm', 'القطر بالسنتيمتر') : t('Width × height, in cm', 'العرض × الارتفاع بالسنتيمتر')}</small></div>
+        <div className="opt-h"><span><Ruler size={16} /> {die ? t('Size of one card', 'مقاس البطاقة الواحدة') : t('Size of one piece', 'مقاس القطعة الواحدة')}</span><small className="muted">{isSquare ? t('Side, in cm', 'الضلع بالسنتيمتر') : isCircle ? t('Diameter, in cm', 'القطر بالسنتيمتر') : t('Width × height, in cm', 'العرض × الارتفاع بالسنتيمتر')}</small></div>
         <div className={`bag-dims ${isCircle ? 'one' : 'two'}`}>
-          <Num id="st-w" label={isCircle ? t('Diameter', 'القطر') : t('Width', 'العرض')} value={i.w} onChange={w => set({ w })} lim={[0.1, 100]} step={0.5} err={!(i.w >= 0.1)} hint={isCircle ? t('cm · a circle keeps its ratio', 'سم · الدائرة تحافظ على نسبتها') : t('cm', 'سم')} />
+          <Num id="st-w" label={isSquare ? t('Side', 'الضلع') : isCircle ? t('Diameter', 'القطر') : t('Width', 'العرض')} value={i.w} onChange={w => set({ w })} lim={[0.1, 100]} step={0.5} err={!(i.w >= 0.1)} hint={isSquare ? t('cm · a square keeps its ratio', 'سم · المربع يحافظ على نسبته') : isCircle ? t('cm · a circle keeps its ratio', 'سم · الدائرة تحافظ على نسبتها') : t('cm', 'سم')} />
           {!isCircle && <Num id="st-h" label={t('Height', 'الارتفاع')} value={i.h} onChange={h => set({ h })} lim={[0.1, 100]} step={0.5} err={!(i.h >= 0.1)} hint={t('cm', 'سم')} />}
         </div>
         {!uv && (
