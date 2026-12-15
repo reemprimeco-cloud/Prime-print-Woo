@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { products, type Address, type Product, type Selection, priceOf } from '../shared/data';
 
-export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string } };
+/** `custom` carries a price calculated outside the option matrix (paper bags). */
+export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string }; custom?: { total: number; qty: number; spec: string[] } };
 export type PlacedOrder = { number: string; total: number; method: 'upayments' | 'deema'; lines: CartLine[]; address?: Address; pickup: boolean; email: string };
 
 /** Sign-in is by email (password or a 6-digit email code), plus Sign in with
@@ -11,7 +12,7 @@ export type User = { name: string; phone: string; email: string; via: 'email' | 
 
 type Ctx = {
   cart: CartLine[];
-  add: (p: Product, sel: Selection, artwork: CartLine['artwork']) => void;
+  add: (p: Product, sel: Selection, artwork: CartLine['artwork'], custom?: CartLine['custom']) => void;
   remove: (key: string) => void;
   clear: () => void;
   subtotal: number;
@@ -32,6 +33,12 @@ type Ctx = {
 
 const C = createContext<Ctx | null>(null);
 export const productById = (id: number) => products.find(p => p.id === id)!;
+/** One shape for every cart line, whichever calculator priced it. */
+export function lineView(l: CartLine) {
+  if (l.custom) return { total: l.custom.total, qty: l.custom.qty, spec: l.custom.spec };
+  const pr = priceOf(productById(l.productId), l.sel);
+  return { total: pr.total, qty: pr.qty, spec: pr.lines.map(x => x.value) };
+}
 export const COUPONS: Record<string, number> = { PRIME10: 0.1, WELCOME5: 0.05 };
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -52,11 +59,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<Ctx>(() => {
-    const subtotal = cart.reduce((s, l) => s + priceOf(productById(l.productId), l.sel).total, 0);
+    const subtotal = cart.reduce((s, l) => s + lineView(l).total, 0);
     const discount = coupon ? Math.round(subtotal * (COUPONS[coupon] ?? 0) * 1000) / 1000 : 0;
     return {
       cart, subtotal, coupon, setCoupon, discount, user, addresses, lastOrder, setLastOrder, toast, showToast,
-      add: (p, sel, artwork) => setCart(c => [...c, { key: `${p.id}-${Date.now()}`, productId: p.id, sel: { ...sel }, artwork }]),
+      add: (p, sel, artwork, custom) => setCart(c => [...c, { key: `${p.id}-${Date.now()}`, productId: p.id, sel: { ...sel }, artwork, custom }]),
       remove: key => setCart(c => c.filter(l => l.key !== key)),
       clear: () => { setCart([]); setCoupon(null); },
       signIn: u => setUser(u),

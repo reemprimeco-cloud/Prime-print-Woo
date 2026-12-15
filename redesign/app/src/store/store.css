@@ -524,3 +524,42 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 .dm-side { border-radius: var(--r); background: #fff; }
 .dm-canvas { border-radius: var(--r); background: repeating-conic-gradient(#fff 0 25%, #F4F7F9 0 50%) 0 0 / 22px 22px; display: grid; place-items: center; }
 .dm-canvas span { width: 46%; aspect-ratio: 9/5; border-radius: 6px; background: var(--navy); box-shadow: var(--sh-sheet); }
+
+/* ---------- paper bag calculator ---------- */
+.bagcalc { display: grid; gap: 20px; }
+.opt-h span { display: inline-flex; align-items: center; gap: 6px; }
+.bag-dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
+.bag-num { display: grid; gap: 4px; font-size: 13.5px; color: var(--navy); font-weight: 500; }
+.bag-num small { font-weight: 400; font-size: 11.5px; }
+.bag-num-in { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; align-items: center; border: 1px solid var(--line-2); border-radius: var(--r); background: #fff; overflow: hidden; min-height: 48px; transition: border-color .2s, box-shadow .2s; }
+.bag-num-in:focus-within { border-color: var(--navy); box-shadow: 0 0 0 3px var(--sky-wash); }
+.bag-num-in input { border: 0; outline: 0; background: none; text-align: center; font-size: 17px; font-weight: 600; color: var(--navy); width: 100%; min-height: 46px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
+.bag-num-in input::-webkit-outer-spin-button, .bag-num-in input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.bag-num-in button { border: 0; background: var(--bg-soft); color: var(--navy); font-size: 20px; height: 100%; min-height: 46px; }
+.bag-num-in button:active { background: var(--sky-wash); }
+.bag-num.bad .bag-num-in { border-color: var(--danger); background: #FFFBFB; }
+.bag-num.big .bag-num-in { grid-template-columns: 48px minmax(0, 1fr) 48px; min-height: 54px; }
+.bag-num.big input { font-size: 22px; }
+.bag-preview { margin-top: 6px; padding: 14px; border-radius: var(--r-lg); background: var(--bg-soft); display: grid; gap: 8px; }
+.dieline { width: 100%; height: auto; max-height: 240px; }
+.dl-sheet { fill: #fff; stroke: var(--line-2); stroke-width: .15; }
+.dl-p { stroke: var(--navy); stroke-width: .12; }
+.dl-p.front, .dl-p.back { fill: var(--sky-wash); }
+.dl-p.side { fill: #F7FAFC; }
+.dl-p.glue { fill: #fff; stroke-dasharray: .4 .3; }
+.dl-fold { stroke: var(--sky-ink); stroke-width: .1; stroke-dasharray: .6 .4; }
+.dl-t { font-size: 2.4px; fill: var(--navy); text-anchor: middle; dominant-baseline: middle; font-weight: 500; }
+.dl-dim { font-size: 2.2px; fill: var(--ink-2); text-anchor: middle; font-variant-numeric: tabular-nums; }
+.bag-qty { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 12px; align-items: center; }
+.qchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.qchips .chip { min-height: 38px; padding: 0 14px; }
+@media (max-width: 520px) { .bag-qty { grid-template-columns: minmax(0, 1fr); } .bag-dims { gap: 6px; } .bag-num-in { grid-template-columns: 28px minmax(0, 1fr) 28px; } }
+.tiers-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
+.tiers-row span { display: grid; justify-items: center; padding: 8px 2px; border-radius: 10px; background: var(--bg-soft); color: var(--ink-2); font-size: 12.5px; transition: background .25s, color .25s; }
+.tiers-row span.on { background: var(--navy); color: #fff; }
+.tiers-row small { font-size: 11px; opacity: .85; }
+.info-note { padding: 12px 14px; border-radius: var(--r); background: var(--warn-wash); color: var(--warn); font-size: 14px; }
+.bag-break { margin: 0; display: grid; gap: 6px; padding: 14px; border-radius: var(--r); border: 1px dashed var(--line-2); }
+.bag-break div { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.bag-break dt { color: var(--ink-2); } .bag-break dd { margin: 0; }
+.bag-break .disc dd { color: var(--ok); }

@@ -6,6 +6,7 @@ import { useLang, useMoney } from '../../shared/i18n';
 import { defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
 import { go } from '../../shared/router';
 import { A, Carousel, Deema, Price, ProductCard, Segmented } from '../ui';
+import BagCalculator, { type BagResult } from '../BagCalculator';
 import { useStore, type CartLine } from '../state';
 
 const ACCEPT = ['pdf', 'ai', 'eps', 'png', 'jpg', 'jpeg', 'tif', 'tiff'];
@@ -45,7 +46,17 @@ export default function ProductPage({ slug }: { slug: string }) {
   const p = products.find(x => x.slug === slug) ?? products[0];
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
   useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setErr(''); }, [p.id]);
-  const price = useMemo(() => priceOf(p, sel), [p, sel]);
+  const isBag = p.slug === 'paper-bags';
+  const [bag, setBag] = useState<BagResult | null>(null);
+  const price = useMemo(() => {
+    if (!isBag || !bag) return priceOf(p, sel);
+    const { w, h, d } = bag.input;
+    return { base: bag.setup, total: bag.total, unit: bag.unit, qty: bag.qty, lines: [
+      { label: 'Size', value: `${w} × ${h} × ${d} cm`, delta: 0 },
+      { label: 'Paper', value: bag.paper.label.en, delta: 0 },
+      { label: 'Handle', value: bag.handle.label.en, delta: 0 },
+    ] };
+  }, [p, sel, isBag, bag]);
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
   const [file, setFile] = useState<{ name: string; size: number; progress: number } | null>(null);
@@ -65,8 +76,10 @@ export default function ProductPage({ slug }: { slug: string }) {
 
   const canAdd = art !== 'upload' || (file && file.progress >= 100);
   const onAdd = () => {
+    if (isBag && bag && !bag.valid) { setErr(t('Check the bag size: it is outside the limits.', 'راجع مقاس الكيس، فهو خارج الحدود المسموحة.')); return; }
+    if (isBag && bag?.quote) { showToast(t('Quote request sent. We reply within the day.', 'أُرسل طلب عرض السعر، ونرد في نفس اليوم.')); return; }
     if (!canAdd) { setErr(t('Upload your print file, or choose “Design online” or “Send it later”.', 'ارفع ملف الطباعة، أو اختر «صمّم أونلاين» أو «أرسله لاحقاً».')); return; }
-    add(p, sel, { kind: art, file: file?.name });
+    add(p, sel, { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value) } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -88,6 +101,7 @@ export default function ProductPage({ slug }: { slug: string }) {
           </ul>
 
           <div className="opts">
+            {isBag ? <BagCalculator onChange={setBag} /> : <>
             {p.options.map(o => (
               <div className="opt" key={o.id}>
                 <div className="opt-h"><span>{tx(o.label)}</span><small className="muted">{tx(o.values.find(v => v.id === sel[o.id])?.label ?? '')}</small></div>
@@ -114,6 +128,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                 })}
               </div>
             </div>
+            </>}
 
             <div className="opt">
               <div className="opt-h"><span>{t('Artwork', 'ملف التصميم')}</span></div>
@@ -172,8 +187,11 @@ export default function ProductPage({ slug }: { slug: string }) {
             <div className="buy-total"><span className="muted">{t('Total', 'الإجمالي')}</span><Price value={price.total} className="big" /></div>
             <div className="buy-unit muted"><span className="num">{money(price.unit)}</span> {t('per piece', 'للقطعة')} · <span className="num">{price.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</div>
             <ul className="buy-lines">
-              <li><span>{t('Base price', 'السعر الأساسي')}</span><span className="num">{money(price.base)}</span></li>
-              {price.lines.filter(l => Math.abs(l.delta) > .0005).map(l => <li key={l.label}><span>{tx(l.value)}</span><span className="num">+{money(l.delta)}</span></li>)}
+              {isBag && bag ? <>
+                <li><span>{t('Per bag', 'سعر الكيس')}</span><span className="num">{money(bag.each)} × {bag.qty}</span></li>
+                <li><span>{t('Setup', 'التجهيز')}</span><span className="num">{money(bag.setup)}</span></li>
+              </> : <li><span>{t('Base price', 'السعر الأساسي')}</span><span className="num">{money(price.base)}</span></li>}
+              {!isBag && price.lines.filter(l => Math.abs(l.delta) > .0005).map(l => <li key={l.label}><span>{tx(l.value)}</span><span className="num">+{money(l.delta)}</span></li>)}
             </ul>
             <Deema total={price.total} />
             <button type="button" className="btn primary block lg" onClick={onAdd}>{t('Add to cart', 'أضف إلى السلة')}</button>

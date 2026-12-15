@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, Building2, Check, CheckCircle2, FileText, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { governorates, img, priceOf, type Address } from '../../shared/data';
+import { governorates, img, type Address } from '../../shared/data';
 import { go } from '../../shared/router';
 import { A, Arrow, Deema, Empty } from '../ui';
-import { COUPONS, productById, useStore } from '../state';
+import { COUPONS, lineView, productById, useStore } from '../state';
 
 const DELIVERY_FEE = 2;
 
@@ -31,13 +31,13 @@ export function CartPage() {
           <AnimatePresence initial={false}>
             {cart.map(l => {
               const p = productById(l.productId);
-              const pr = priceOf(p, l.sel);
+              const pr = lineView(l);
               return (
                 <motion.article key={l.key} className="line" layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -40, height: 0, marginBottom: 0, padding: 0 }}>
                   <img src={img(p.images[0])} alt="" />
                   <div className="line-b">
                     <div className="line-top"><h3><A to={`product/${p.slug}`}>{tx(p.name)}</A></h3><b className="num">{money(pr.total)}</b></div>
-                    <p className="muted small">{pr.lines.map(x => tx(x.value)).join(' · ')} · <span className="num">{pr.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
+                    <p className="muted small">{pr.spec.map(x => tx(x)).join(' · ')} · <span className="num">{pr.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
                     <div className="line-f">
                       <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File to follow', 'الملف لاحقاً')}</>}</span>
                       <button type="button" className="linkbtn danger" onClick={() => remove(l.key)}><Trash2 size={15} />{t('Remove', 'حذف')}</button>
@@ -282,7 +282,7 @@ export function CheckoutPage() {
 
         <aside className="summary sticky">
           <h3>{t('Order summary', 'ملخص الطلب')}</h3>
-          <ul className="mini-lines">{cart.map(l => { const p = productById(l.productId); const pr = priceOf(p, l.sel); return <li key={l.key}><img src={img(p.images[0])} alt="" /><span><b>{tx(p.name)}</b><small className="muted num">{pr.qty.toLocaleString('en-US')} {t('pcs', 'قطعة')}</small></span><b className="num">{money(pr.total)}</b></li>; })}</ul>
+          <ul className="mini-lines">{cart.map(l => { const p = productById(l.productId); const pr = lineView(l); return <li key={l.key}><img src={img(p.images[0])} alt="" /><span><b>{tx(p.name)}</b><small className="muted num">{pr.qty.toLocaleString('en-US')} {t('pcs', 'قطعة')}</small></span><b className="num">{money(pr.total)}</b></li>; })}</ul>
           <dl className="totals">
             <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(subtotal)}</dd></div>
             {discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(discount)}</dd></div>}
