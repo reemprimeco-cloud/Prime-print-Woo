@@ -6,7 +6,7 @@ import { GLOSSARY, glossaryAr } from '../../shared/glossary';
 import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type Product, type ProductKind, type Selection } from '../../shared/data';
 import { Download, FileDown, Layers, Tag } from 'lucide-react';
 import { go } from '../../shared/router';
-import { A, Card, Field, PageHead, Pill, Tabs, Toggle, useAdmin, type BulkSet } from '../ui';
+import { A, Card, ConfirmModal, Field, PageHead, Pill, Tabs, Toggle, useAdmin, type BulkSet } from '../ui';
 
 /* ---------- glossary-only fallback (used when Claude is not reachable) ----------
    Production: on save, the server sends the English text plus GLOSSARY to a
@@ -28,6 +28,22 @@ function translate(en: string): { ar: string; unknown: string[] } {
 }
 
 /** Private · Draft · Publish: one control on every product. Private and draft both keep the product out of the store; private is for finished products you hide for a while, such as seasonal ones. */
+/** Trash button with an in-page confirmation. Connected store, owner only. */
+export function DeleteProduct({ product, after, label = false }: { product: Product; after?: () => void; label?: boolean }) {
+  const { t, tx } = useLang();
+  const { live, can, removeProducts, notify } = useAdmin();
+  const [ask, setAsk] = useState(false), [busy, setBusy] = useState(false);
+  if (!live || !can('products.edit')) return null;
+  return (
+    <>
+      <button type="button" className={label ? 'btn danger-ghost' : 'ibtn'} onClick={() => setAsk(true)} aria-label={t('Delete product', 'حذف المنتج')}><Trash2 size={label ? 16 : 15} />{label && t('Delete', 'حذف')}</button>
+      <ConfirmModal open={ask} onClose={() => setAsk(false)} busy={busy} title={t('Delete this product?', 'حذف هذا المنتج؟')} confirmLabel={t('Delete product', 'حذف المنتج')}
+        body={<p>{tx(product.name)}. {t('Its photos and prices are removed. Orders already placed keep their own copy. This cannot be undone. To only hide it, use Private or Draft instead.', 'تُحذف صوره وأسعاره. الطلبات السابقة تحتفظ بنسختها. لا يمكن التراجع. لإخفائه فقط استخدم «خاص» أو «مسودة».')}</p>}
+        onConfirm={async () => { setBusy(true); const ok = await removeProducts([product.id]); setBusy(false); if (ok) { setAsk(false); notify(t('Product deleted.', 'تم حذف المنتج.')); after?.(); } }} />
+    </>
+  );
+}
+
 export function StatusSwitch({ product, compact = false }: { product: Product; compact?: boolean }) {
   const { t } = useLang();
   const { setProductStatus, notify } = useAdmin();
@@ -49,7 +65,8 @@ export function StatusSwitch({ product, compact = false }: { product: Product; c
 /** Change many products at once: the ones ticked in the list. Pick a category filter and "Select all shown" to change a whole category, or clear the filters to change everything. */
 function BulkBar({ ids, shown, onSelectShown, onClear, allTags }: { ids: number[]; shown: number; onSelectShown: () => void; onClear: () => void; allTags: string[] }) {
   const { t, tx } = useLang();
-  const { bulkProducts, notify } = useAdmin();
+  const { bulkProducts, removeProducts, live, can, notify } = useAdmin();
+  const [askDel, setAskDel] = useState(false), [delBusy, setDelBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [cat, setCat] = useState('');
   const [stock, setStock] = useState('');
@@ -71,7 +88,11 @@ function BulkBar({ ids, shown, onSelectShown, onClear, allTags }: { ids: number[
   };
   return (
     <div className="bulk-bar" role="region" aria-label={t('Bulk edit', 'تعديل جماعي')}>
+      <ConfirmModal open={askDel} onClose={() => setAskDel(false)} busy={delBusy} title={t(`Delete ${ids.length} products?`, `حذف ${ids.length} منتج؟`)} confirmLabel={t(`Delete ${ids.length}`, `حذف ${ids.length}`)}
+        body={<p>{t('Their photos and prices are removed. Orders already placed keep their own copy. This cannot be undone. To only hide them, set Private or Draft instead.', 'تُحذف صورها وأسعارها. الطلبات السابقة تحتفظ بنسختها. لا يمكن التراجع. لإخفائها فقط اجعلها «خاص» أو «مسودة».')}</p>}
+        onConfirm={async () => { setDelBusy(true); const ok = await removeProducts(ids); setDelBusy(false); if (ok) { setAskDel(false); notify(t(`${ids.length} products deleted.`, `تم حذف ${ids.length} منتج.`)); onClear(); } }} />
       <div className="bulk-top"><b className="num">{ids.length}</b> {t('selected', 'محدد')}
+        {live && can('products.edit') && <button type="button" className="btn danger-ghost sm" onClick={() => setAskDel(true)}><Trash2 size={14} />{t('Delete selected', 'حذف المحدد')}</button>}
         {ids.length < shown && <button type="button" className="linkbtn" onClick={onSelectShown}>{t(`Select all ${shown} shown`, `تحديد كل المعروض (${shown})`)}</button>}
         <button type="button" className="linkbtn" onClick={onClear}>{t('Clear', 'إلغاء التحديد')}</button></div>
       <div className="bulk-f">
@@ -142,6 +163,7 @@ export function ProductsPage() {
                 <td className="end num">{money(p.tiers[0][1])}</td>
                 <td className="end num">{p.sold.toLocaleString('en-US')}</td>
                 <td><StatusSwitch product={p} compact /></td>
+                <td><DeleteProduct product={p} /></td>
                 <td><span className={`ar-badge ${p.arStatus}`}><Languages size={13} />{p.arStatus === 'auto' ? t('auto', 'تلقائي') : p.arStatus === 'edited' ? t('edited', 'معدّل') : t('reviewed', 'مراجع')}</span></td>
               </tr>
             ))}</tbody>
@@ -159,7 +181,7 @@ export function ProductsPage() {
             <span className={`ar-badge ${p.arStatus}`}><Languages size={13} />{p.arStatus === 'auto' ? t('Arabic: auto', 'العربي: تلقائي') : p.arStatus === 'edited' ? t('Arabic: edited', 'العربي: معدّل') : t('Arabic: reviewed', 'العربي: تمت مراجعته')}</span>
           </div>
         </div>
-      </A><StatusSwitch product={p} compact /></div>
+      </A><StatusSwitch product={p} compact /><DeleteProduct product={p} /></div>
             ))}
           </div>
           )}
@@ -325,7 +347,7 @@ export function ProductEditor({ id }: { id: string }) {
         actions={<>
           {dirty && <span className="muted small">{t('Unsaved changes', 'تغييرات غير محفوظة')}</span>}
           {!live && <button type="button" className="btn ghost" onClick={() => save()}>{t('Save', 'حفظ')}</button>}
-          {existing ? <StatusSwitch product={existing} /> : <button type="button" className="btn primary" disabled={!p.name.en} onClick={() => save(true)}>{t('Publish', 'نشر')}</button>}
+          {existing ? <><StatusSwitch product={existing} /><DeleteProduct product={existing} label after={() => go('products')} /></> : <button type="button" className="btn primary" disabled={!p.name.en} onClick={() => save(true)}>{t('Publish', 'نشر')}</button>}
         </>} />
       {live && <div className="banner info"><Info size={18} />{t('Editing product details is not connected to the server yet. The status buttons above work now.', 'تعديل تفاصيل المنتج غير مربوط بالخادم بعد. أزرار الحالة أعلاه تعمل الآن.')}</div>}
       <Tabs value={tab} onChange={setTab} items={[{ id: 'details', label: t('Details', 'التفاصيل') }, ...(single ? [] : [{ id: 'options' as const, label: t('Print options', 'خيارات الطباعة'), n: p.options.length }]), { id: 'pricing', label: t('Pricing', 'التسعير') }]} />

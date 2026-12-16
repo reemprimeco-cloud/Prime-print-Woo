@@ -53,6 +53,10 @@ type Ctx = {
   setProductStatus: (id: number, status: Product['status']) => Promise<boolean>;
   /** One change on many products. Resolves to how many changed, or null when it failed. */
   bulkProducts: (ids: number[], set: BulkSet) => Promise<number | null>;
+  /** Owner only, connected store only. Each resolves true when the server deleted it. */
+  removeProducts: (ids: number[]) => Promise<boolean>;
+  removeOrder: (id: number) => Promise<boolean>;
+  eraseCustomer: (email: string) => Promise<boolean>;
   toast: string | null;
   notify: (m: string) => void;
 };
@@ -147,6 +151,9 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         return act(`/staff/orders/${id}/cancel`, { reason });
       },
       markPaid: async (id, note) => act(`/staff/orders/${id}/payment`, { note }),
+      removeProducts: async ids => act('/staff/products/delete', { ids }),
+      removeOrder: async id => { try { await api.del(`/staff/orders/${id}`); await refresh(); return true; } catch (e) { notify(e instanceof Error ? e.message : 'Could not delete'); return false; } },
+      eraseCustomer: async email => act('/staff/customers/erase', { email }),
       bulkProducts: async (ids, set) => {
         const apply = (x: Product): Product => ({
           ...x, ...(set.status ? { status: set.status } : {}), ...(set.category !== undefined ? { cat: set.category ?? '' } : {}), ...(set.inStock !== undefined ? { stock: set.inStock ? 'in' as const : 'out' as const } : {}),
@@ -230,6 +237,16 @@ export function Toggle({ checked, onChange, label, sub }: { checked: boolean; on
       <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />
       <span className="sw" aria-hidden />
     </label>
+  );
+}
+
+/** A confirmation inside the page (browser confirm() boxes are blocked in some phone browsers). */
+export function ConfirmModal({ open, title, body, confirmLabel, busy = false, onConfirm, onClose }: { open: boolean; title: string; body: ReactNode; confirmLabel: string; busy?: boolean; onConfirm: () => void; onClose: () => void }) {
+  const { t } = useLang();
+  return (
+    <Modal open={open} onClose={onClose} title={title} footer={<><button type="button" className="btn ghost" onClick={onClose}>{t('Keep', 'إبقاء')}</button><button type="button" className="btn danger" disabled={busy} onClick={onConfirm}>{busy ? t('Deleting…', 'جارٍ الحذف…') : confirmLabel}</button></>}>
+      <div>{body}</div>
+    </Modal>
   );
 }
 

@@ -3,7 +3,7 @@ import { ArrowLeft, Copy, MessageCircle, Plus, Tag } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { governorates } from '../../shared/data';
 import { go } from '../../shared/router';
-import { A, Card, Field, Modal, PageHead, Pill, StagePill, Toggle, useAdmin, waLink } from '../ui';
+import { A, Card, ConfirmModal, Field, Modal, PageHead, Pill, StagePill, Toggle, useAdmin, waLink } from '../ui';
 
 export function CustomersPage() {
   const { t, tx, lang } = useLang();
@@ -43,7 +43,8 @@ export function CustomerProfile({ id }: { id: number }) {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { orders, customers } = useAdmin();
+  const { orders, customers, live, can, eraseCustomer, notify } = useAdmin();
+  const [askErase, setAskErase] = useState(false), [eraseBusy, setEraseBusy] = useState(false);
   const c = customers.find(x => x.id === id) ?? customers[0];
   if (!c) return <><button type="button" className="back" onClick={() => go('customers')}><ArrowLeft size={16} className="flip" />{t('Customers', 'العملاء')}</button><p className="muted">{t('Customer not found.', 'لم يُعثر على العميل.')}</p></>;
   const mine = orders.filter(o => o.customerId === c.id);
@@ -54,7 +55,11 @@ export function CustomerProfile({ id }: { id: number }) {
         <span className="av lg">{c.name[0]}</span>
         <div><h1>{lang === 'ar' ? c.nameAr : c.name}</h1><p className="muted">{c.company ? `${c.company} · ` : ''}{t('Customer since', 'عميل منذ')} {date(c.since)}</p></div>
         <a className="btn wa" href={waLink(c.phone)} target="_blank" rel="noreferrer"><MessageCircle size={16} />WhatsApp</a>
+        {live && can('customers') && c.email && <button type="button" className="btn danger-ghost" onClick={() => setAskErase(true)}>{t('Delete customer data', 'حذف بيانات العميل')}</button>}
       </div>
+      <ConfirmModal open={askErase} onClose={() => setAskErase(false)} busy={eraseBusy} title={t('Delete this customer’s data?', 'حذف بيانات هذا العميل؟')} confirmLabel={t('Delete data', 'حذف البيانات')}
+        body={<p>{c.name} <span dir="ltr">({c.email})</span>. {t('Their name, phone, email, address and uploaded files are erased and their account is closed. Their orders stay for accounting, without any personal details. This cannot be undone. Not possible while they have an open order.', 'يُمسح اسمه وهاتفه وبريده وعنوانه وملفاته ويُغلق حسابه. تبقى طلباته لأغراض المحاسبة دون أي بيانات شخصية. لا يمكن التراجع. غير ممكن أثناء وجود طلب مفتوح.')}</p>}
+        onConfirm={async () => { setEraseBusy(true); const ok = await eraseCustomer(c.email); setEraseBusy(false); if (ok) { setAskErase(false); notify(t('Customer data deleted.', 'تم حذف بيانات العميل.')); go('customers'); } }} />
       <div className="kpis three">
         <div className="kpi static"><span className="kpi-l">{t('Lifetime spend', 'إجمالي الإنفاق')}</span><b className="kpi-v num">{money(c.spent)}</b></div>
         <div className="kpi static"><span className="kpi-l">{t('Orders', 'الطلبات')}</span><b className="kpi-v num">{c.orders}</b></div>

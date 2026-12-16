@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, 
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { flowFor, governorates, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
-import { A, Card, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
+import { A, Card, ConfirmModal, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
 
 const PAY: Record<Order['payment']['method'], { en: string; ar: string }> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema', ar: 'ديما' } };
 const nextStage = (o: Order): Stage | null => { if (o.shipping.method === 'digital') return null; const f = flowFor(o).filter(s => o.shipping.method !== 'pickup' || s !== 'delivery'); const i = f.indexOf(o.stage); return i >= 0 && i < f.length - 1 ? f[i + 1] : null; };
@@ -132,7 +132,7 @@ function OrderView({ o }: { o: Order }) {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { moveOrder, addNote, assignDriver, sendProof, cancelOrder, markPaid, drivers, notify, can, customerOf, live } = useAdmin();
+  const { moveOrder, addNote, assignDriver, sendProof, cancelOrder, removeOrder, markPaid, drivers, notify, can, customerOf, live } = useAdmin();
   const [driverId, setDriverId] = useState<number | ''>('');
   const [cancelReason, setCancelReason] = useState('');
   const [payNote, setPayNote] = useState('');
@@ -140,6 +140,7 @@ function OrderView({ o }: { o: Order }) {
   const [ticket, setTicket] = useState(false);
   const [invoice, setInvoice] = useState(false);
   const [cancel, setCancel] = useState(false);
+  const [askDel, setAskDel] = useState(false), [delBusy, setDelBusy] = useState(false);
   const [note, setNote] = useState('');
   const [proofFile, setProofFile] = useState<string | null>(o.proof !== 'none' ? `${o.number}-proof-v1.pdf` : null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -166,6 +167,7 @@ function OrderView({ o }: { o: Order }) {
         actions={<>
           <button type="button" className="btn ghost" onClick={() => setTicket(true)}><Printer size={16} />{t('Job ticket', 'بطاقة العمل')}</button>
           <button type="button" className="btn ghost" onClick={() => setInvoice(true)}><Receipt size={16} />{t('Invoice', 'الفاتورة')}</button>
+          {live && can('orders.cancel') && <button type="button" className="btn danger-ghost" onClick={() => setAskDel(true)}><XCircle size={16} />{t('Delete', 'حذف')}</button>}
           {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, next).then(ok => { if (ok) notify(next === 'delivered' ? live ? t('Order finalized.', 'تم إنهاء الطلب.') : t('Order finalized. Customer notified.', 'تم إنهاء الطلب وإشعار العميل.') : live ? t('Stage updated.', 'تم تحديث المرحلة.') : t('Stage updated. Customer notified.', 'تم تحديث المرحلة وإشعار العميل.')); }); }}>{next === 'delivered' ? <><Check size={16} />{t('Finalize order', 'إنهاء الطلب')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
           {o.stage === 'ready' && o.shipping.method === 'pickup' && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, 'delivered').then(ok => { if (ok) notify(t('Picked up. Order finalized.', 'تم الاستلام وإنهاء الطلب.')); }); }}><Check size={16} />{t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب')}</button>}
         </>} />
@@ -296,6 +298,9 @@ function OrderView({ o }: { o: Order }) {
         <InvoiceDoc o={o} c={c} />
       </Modal>
 
+      <ConfirmModal open={askDel} onClose={() => setAskDel(false)} busy={delBusy} title={t(`Delete order ${o.number}?`, `حذف الطلب ${o.number}؟`)} confirmLabel={t('Delete order', 'حذف الطلب')}
+        body={<p>{t('The order, its files, payments and history are removed. Orders with a payment are kept as accounting records: the server refuses unless this is the test site. To stop a real order, cancel it instead.', 'يُحذف الطلب وملفاته ومدفوعاته وسجله. الطلبات المدفوعة تُحفظ كسجلات محاسبية: يرفض الخادم الحذف إلا في الموقع التجريبي. لإيقاف طلب حقيقي ألغِه بدل حذفه.')}</p>}
+        onConfirm={async () => { setDelBusy(true); const ok = await removeOrder(o.id); setDelBusy(false); if (ok) { setAskDel(false); notify(t('Order deleted.', 'تم حذف الطلب.')); go('orders'); } }} />
       <Modal open={cancel} onClose={() => setCancel(false)} title={t(`Cancel ${o.number}?`, `إلغاء ${o.number}؟`)} footer={<><button type="button" className="btn ghost" onClick={() => setCancel(false)}>{t('Keep order', 'إبقاء الطلب')}</button><button type="button" className="btn danger" disabled={live && !cancelReason.trim()} onClick={() => { void cancelOrder(o.id, cancelReason.trim() || 'Cancelled from the back office').then(ok => { if (ok) { setCancel(false); setCancelReason(''); notify(live ? t('Order cancelled.', 'تم إلغاء الطلب.') : t('Cancelled. Refund sent through the gateway.', 'تم الإلغاء وإرسال الاسترداد عبر بوابة الدفع.')); } }); }}>{live ? t('Cancel order', 'إلغاء الطلب') : <>{t('Cancel and refund', 'إلغاء واسترداد')} {money(o.total)}</>}</button></>}>
         {live ? <>
           <p>{t('Say why. The reason is saved on the order. Refunds are made by hand in the payment gateway for now.', 'اكتب السبب وسيُحفظ في الطلب. الاسترداد يتم يدوياً من بوابة الدفع حالياً.')}</p>
