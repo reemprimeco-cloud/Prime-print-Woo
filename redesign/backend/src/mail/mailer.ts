@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import type { Settings } from '../settings.ts';
+import { LOGO_CID, LOGO_PNG_BASE64 } from './logo.ts';
 import { loginCodeMail, orderMail, type Lang, type Mail } from './templates.ts';
 
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -12,7 +13,7 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
     if (!v.api_key) throw new Error('Email is not set up yet');
     const r = await f('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${v.api_key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: v.from || 'Prime Printing <sales@primekw.net>', to: [to], reply_to: 'sales@primekw.net', subject: mail.subject, html: mail.html, text: mail.text }),
+      body: JSON.stringify({ from: v.from || 'Prime Printing <sales@primekw.net>', to: [to], reply_to: 'sales@primekw.net', subject: mail.subject, html: mail.html, text: mail.text, attachments: [{ filename: 'prime-logo.png', content: LOGO_PNG_BASE64, content_id: LOGO_CID }] }),
     });
     const j = await r.json().catch(() => null);
     if (!r.ok) throw new Error(`Email provider refused the message (HTTP ${r.status}${j?.message ? `: ${String(j.message).slice(0, 120)}` : ''})`);

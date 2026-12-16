@@ -9,7 +9,7 @@ function shell(lang: Lang, siteUrl: string, title: string, body: string, button?
   const rtl = lang === 'ar';
   const btn = button ? `<p style="margin:24px 0"><a href="${esc(button.url)}" style="display:inline-block;border:1.5px solid #0C1830;border-radius:8px;padding:11px 22px;color:#0C1830;text-decoration:none;font-weight:600">${esc(button.label)}</a></p>` : '';
   return `<!doctype html><html lang="${lang}" dir="${rtl ? 'rtl' : 'ltr'}"><body style="margin:0;background:#ffffff"><div style="max-width:560px;margin:0 auto;padding:28px 20px;font-family:-apple-system,Segoe UI,Tahoma,Arial,sans-serif;color:#0C1830;line-height:1.6;font-size:15px">
-<img src="${esc(siteUrl)}/img/logo-navy.png" alt="Prime Printing Co." height="34" style="height:34px;margin-bottom:18px">
+<img src="cid:prime-logo" alt="Prime Printing Co." width="78" height="34" style="height:34px;width:auto;margin-bottom:18px">
 <h1 style="font-size:20px;margin:0 0 12px;border-bottom:1.5px solid #0C1830;padding-bottom:12px">${esc(title)}</h1>${body}${btn}
 <p style="margin-top:28px;border-top:1px solid #d9e0e8;padding-top:12px;color:#5d6b80;font-size:12.5px">Prime Printing Co. · ${SHOP.phone} · ${SHOP.email}</p></div></body></html>`;
 }

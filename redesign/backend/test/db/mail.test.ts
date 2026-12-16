@@ -33,6 +33,7 @@ test('without a key: sign-in codes fail on production, print on the test site; w
   assert.deepEqual(sent[0].body.to, ['a@example.com']);
   assert.equal(sent[0].body.from, 'Prime Printing <sales@primekw.net>');
   assert.ok(sent[0].body.html.includes('654321') && sent[0].body.html.includes('dir="rtl"'));
+  assert.ok(sent[0].body.html.includes('cid:prime-logo') && sent[0].body.attachments[0].content_id === 'prime-logo');   // the logo travels inside the email
 });
 
 test('a paid order queues a confirmation that is emailed once, with the tracking link; a refusal is recorded, not thrown', { skip }, async () => {
