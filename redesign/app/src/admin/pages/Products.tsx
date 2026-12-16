@@ -4,9 +4,8 @@ import { ArrowLeft, Check, LayoutGrid, List as ListIcon, Copy, ImagePlus, Langua
 import { useLang, useMoney } from '../../shared/i18n';
 import { GLOSSARY, glossaryAr } from '../../shared/glossary';
 import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type Product, type ProductKind, type Selection } from '../../shared/data';
-import { Download, FileDown, Layers, Tag, Upload } from 'lucide-react';
+import { Download, FileDown, Layers, Tag } from 'lucide-react';
 import { go } from '../../shared/router';
-import { ApiError, api } from '../../shared/api';
 import { A, Card, Field, PageHead, Pill, Tabs, Toggle, useAdmin } from '../ui';
 
 /* ---------- glossary-only fallback (used when Claude is not reachable) ----------
@@ -28,68 +27,11 @@ function translate(en: string): { ar: string; unknown: string[] } {
   return { ar: out, unknown };
 }
 
-/* ============================== DIGITAL FILES (connected admin) ============================== */
-type DigitalRow = { id: number; name: { en: string; ar: string }; status: string; fileName: string | null; size: number | null; hasFile: boolean; downloadLimit: number; expiryDays: number };
-const sizeOf = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${n / 1048576 >= 10 ? Math.round(n / 1048576) : Math.round((n / 1048576) * 10) / 10} MB`);
-
-/** Upload the file a digital product delivers. The browser asks the server for a one-time upload address, sends the file there, then tells the server it arrived. */
-function DigitalFiles() {
-  const { t, tx } = useLang();
-  const { notify } = useAdmin();
-  const [rows, setRows] = useState<DigitalRow[] | null>(null);
-  const [storage, setStorage] = useState<'ready' | 'missing'>('ready');
-  const [maxMb, setMaxMb] = useState(200);
-  const [busy, setBusy] = useState<number | null>(null);
-  const [err, setErr] = useState('');
-  const load = () => api.get<{ storage: 'ready' | 'missing'; maxMb: number; products: DigitalRow[] }>('/staff/digital-products').then(r => { setRows(r.products); setStorage(r.storage); setMaxMb(r.maxMb); }).catch(e => setErr(e instanceof ApiError ? e.message : 'Could not load'));
-  useEffect(() => { void load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-
-  const upload = async (row: DigitalRow, file: File) => {
-    setErr(''); setBusy(row.id);
-    try {
-      if (file.size > maxMb * 1048576) throw new Error(t(`The file is larger than ${maxMb} MB.`, `حجم الملف أكبر من ${maxMb} ميغابايت.`));
-      const { key, upload: plan } = await api.post<{ key: string; upload: { url: string; headers: Record<string, string>; direct: boolean } }>(`/staff/products/${row.id}/digital-file/prepare`, { fileName: file.name, size: file.size, contentType: file.type || 'application/octet-stream' });
-      const put = await fetch(plan.url, { method: 'PUT', headers: plan.headers, body: file, credentials: plan.direct ? 'omit' : 'same-origin' });
-      if (!put.ok) throw new Error(t('The upload failed. Try again.', 'فشل الرفع، حاول مجدداً.'));
-      await api.post(`/staff/products/${row.id}/digital-file/commit`, { key, fileName: file.name });
-      notify(t('File saved. New buyers get this file.', 'تم حفظ الملف. المشترون الجدد سيحصلون عليه.'));
-      await load();
-    } catch (e) { setErr(e instanceof Error ? e.message : t('Something went wrong', 'حدث خطأ')); }
-    finally { setBusy(null); }
-  };
-  const saveSettings = async (row: DigitalRow, downloadLimit: number, expiryDays: number) => {
-    try { await api.post(`/staff/products/${row.id}/digital-settings`, { downloadLimit, expiryDays }); notify(t('Saved', 'تم الحفظ')); await load(); } catch (e) { setErr(e instanceof Error ? e.message : 'Error'); }
-  };
-  if (!rows) return err ? <p className="field-err" role="alert">{err}</p> : null;
-  return (
-    <Card title={<span className="ar-title"><FileDown size={18} />{t('Digital product files', 'ملفات المنتجات الرقمية')}</span>}>
-      {storage === 'missing' && <p className="field-err" role="alert">{t('File storage is not set up on this server yet, so uploads are off.', 'تخزين الملفات غير مفعّل على هذا الخادم بعد، فالرفع متوقف.')}</p>}
-      {!rows.length && <p className="muted small">{t('No digital products yet. Add one with the product type “Digital”.', 'لا توجد منتجات رقمية بعد. أضف منتجاً بنوع «رقمي».')}</p>}
-      <ul className="dfiles">
-        {rows.map(r => (
-          <li key={r.id}>
-            <div className="dfiles-n"><b>{tx(r.name)}</b>
-              <small className={r.hasFile ? 'muted' : 'warn-t'}>{r.hasFile ? `${r.fileName}${r.size ? ' · ' + sizeOf(r.size) : ''}` : t('No file yet: buyers cannot download', 'لا يوجد ملف: لا يستطيع المشترون التحميل')}</small></div>
-            <label className="btn ghost sm"><Upload size={15} />{busy === r.id ? t('Uploading…', 'جارٍ الرفع…') : r.hasFile ? t('Replace file', 'استبدال الملف') : t('Upload file', 'رفع الملف')}
-              <input type="file" hidden disabled={busy !== null || storage === 'missing'} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(r, f); }} /></label>
-            <div className="dfiles-s">
-              <label>{t('Downloads', 'مرات التحميل')}<input className="inp num sm" type="number" min={1} max={50} defaultValue={r.downloadLimit} onBlur={e => { const v = Math.max(1, Math.min(50, +e.target.value || 1)); if (v !== r.downloadLimit) void saveSettings(r, v, r.expiryDays); }} /></label>
-              <label>{t('Valid days', 'أيام الصلاحية')}<input className="inp num sm" type="number" min={1} max={365} defaultValue={r.expiryDays} onBlur={e => { const v = Math.max(1, Math.min(365, +e.target.value || 1)); if (v !== r.expiryDays) void saveSettings(r, r.downloadLimit, v); }} /></label>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {err && <p className="field-err" role="alert">{err}</p>}
-      <p className="muted xs">{t('Files are private. Customers reach them only through their own download link, which counts every download. Replacing a file also changes what existing links deliver.', 'الملفات خاصة. لا يصل إليها العملاء إلا عبر رابطهم الخاص الذي يحتسب كل تحميل. استبدال الملف يغيّر ما تُسلّمه الروابط الحالية أيضاً.')}</p>
-    </Card>
-  );
-}
-
 /* ============================== LIST ============================== */
 export function ProductsPage() {
   const { t, tx } = useLang();
   const money = useMoney();
-  const { products, live } = useAdmin();
+  const { products } = useAdmin();
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<'all' | 'published' | 'draft'>('all');
   const [view, setView] = useState<'cards' | 'list'>(() => { try { return localStorage.getItem('prime-products-view') === 'list' ? 'list' : 'cards'; } catch { return 'cards'; } });
@@ -105,7 +47,6 @@ export function ProductsPage() {
     <>
       <PageHead title={t('Products', 'المنتجات')} sub={t('Write each product once, in English. Arabic is generated automatically.', 'اكتب المنتج مرة واحدة بالإنجليزي، والعربي يُولَّد تلقائياً.')}
         actions={<button type="button" className="btn primary" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button>} />
-      {live && <DigitalFiles />}
       <div className="filters">
         <Tabs value={tab} onChange={setTab} items={[{ id: 'all', label: t('All', 'الكل'), n: products.length }, { id: 'published', label: t('Live', 'منشور'), n: products.filter(p => p.status === 'published').length }, { id: 'draft', label: t('Drafts', 'مسودات'), n: products.filter(p => p.status === 'draft').length }]} />
         <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Search products', 'ابحث عن منتج')} aria-label={t('Search products', 'ابحث عن منتج')} />
