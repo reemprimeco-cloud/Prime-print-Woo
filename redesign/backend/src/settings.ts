@@ -1,0 +1,99 @@
+import type { Pool } from 'pg';
+import type { Sealer } from './secrets.ts';
+
+export type FieldDef = { key: string; label: { en: string; ar: string }; secret?: boolean; options?: string[]; placeholder?: string; optional?: boolean };
+export type ProviderDef = { id: string; name: string; purpose: { en: string; ar: string }; fields: FieldDef[]; usedBy: 'payments' | 'email' | 'marketing' };
+
+/** What the admin "Integrations" page offers. Secret fields are write-only: the server never sends them back. */
+export const PROVIDERS: ProviderDef[] = [
+  { id: 'upayments', name: 'UPayments', usedBy: 'payments',
+    purpose: { en: 'KNET and cards, on the UPayments payment page.', ar: 'كي نت والبطاقات عبر صفحة دفع UPayments.' },
+    fields: [
+      { key: 'mode', label: { en: 'Mode', ar: 'الوضع' }, options: ['test', 'live'] },
+      { key: 'api_key', label: { en: 'API key (Bearer token)', ar: 'مفتاح API' }, secret: true },
+      { key: 'api_secret', label: { en: 'API secret (HMAC)', ar: 'المفتاح السري (HMAC)' }, secret: true, optional: true },
+      { key: 'page', label: { en: 'Payment page', ar: 'صفحة الدفع' }, options: ['hosted', 'whitelabel'], optional: true },
+    ] },
+  { id: 'deema', name: 'Deema', usedBy: 'payments',
+    purpose: { en: 'Buy now, pay later in 4 instalments (Kuwait only).', ar: 'اشترِ الآن وادفع على 4 دفعات (داخل الكويت فقط).' },
+    fields: [
+      { key: 'mode', label: { en: 'Mode', ar: 'الوضع' }, options: ['sandbox', 'production'] },
+      { key: 'api_key', label: { en: 'API key', ar: 'مفتاح API' }, secret: true },
+    ] },
+  { id: 'resend', name: 'Resend', usedBy: 'email',
+    purpose: { en: 'Sends order updates and sign-in codes from your shop email.', ar: 'يرسل تحديثات الطلبات ورموز الدخول من بريد المتجر.' },
+    fields: [
+      { key: 'api_key', label: { en: 'API key', ar: 'مفتاح API' }, secret: true },
+      { key: 'from', label: { en: 'Send from', ar: 'يُرسل من' }, placeholder: 'Prime Printing <sales@primekw.net>' },
+    ] },
+  { id: 'meta', name: 'Meta', usedBy: 'marketing',
+    purpose: { en: 'Pixel and server-side purchase events.', ar: 'البكسل وأحداث الشراء من الخادم.' },
+    fields: [
+      { key: 'pixel_id', label: { en: 'Pixel (dataset) ID', ar: 'معرّف البكسل' } },
+      { key: 'capi_token', label: { en: 'Conversions API token', ar: 'رمز Conversions API' }, secret: true, optional: true },
+      { key: 'test_event_code', label: { en: 'Test event code', ar: 'رمز اختبار الأحداث' }, optional: true },
+    ] },
+];
+export const providerDef = (id: string) => PROVIDERS.find(p => p.id === id);
+
+const TTL_MS = 30_000;
+
+export type Settings = ReturnType<typeof createSettings>;
+export function createSettings(pool: Pool, sealer: Sealer) {
+  const cache = new Map<string, { at: number; values: Record<string, string> }>();
+  async function load(provider: string): Promise<Record<string, string>> {
+    const hit = cache.get(provider);
+    if (hit && Date.now() - hit.at < TTL_MS) return hit.values;
+    const rows = (await pool.query<{ key: string; value_enc: string }>('SELECT key, value_enc FROM integration_settings WHERE provider = $1', [provider])).rows;
+    const values: Record<string, string> = {};
+    for (const r of rows) { try { values[r.key] = sealer.open(r.value_enc); } catch { /* a value sealed with another secret is treated as not set */ } }
+    cache.set(provider, { at: Date.now(), values });
+    return values;
+  }
+  return {
+    /** Server-side only. Never pass the result to a response. */
+    values: load,
+    async get(provider: string, key: string) { return (await load(provider))[key]; },
+    /** What the admin page may see: secrets only as "set" plus the last 4 characters. */
+    async view() {
+      const out = [];
+      for (const p of PROVIDERS) {
+        const v = await load(p.id);
+        out.push({
+          id: p.id, name: p.name, purpose: p.purpose, usedBy: p.usedBy,
+          ready: p.fields.filter(f => !f.optional && f.options == null).every(f => !!v[f.key]),
+          fields: p.fields.map(f => ({
+            key: f.key, label: f.label, secret: !!f.secret, options: f.options, placeholder: f.placeholder, optional: !!f.optional,
+            set: !!v[f.key], value: f.secret ? undefined : v[f.key] ?? (f.options ? f.options[0] : ''), last4: f.secret && v[f.key] ? v[f.key].slice(-4) : undefined,
+          })),
+        });
+      }
+      return out;
+    },
+    /** `set` saves a value, `clear` removes one. Returns the names changed (never values) for the audit log. */
+    async save(provider: string, staffId: number, set: Record<string, string>, clear: string[]) {
+      const def = providerDef(provider); if (!def) throw new Error('Unknown integration');
+      const known = new Set(def.fields.map(f => f.key));
+      const changed: string[] = [];
+      for (const [k, raw] of Object.entries(set)) {
+        const f = def.fields.find(x => x.key === k); if (!f) throw new Error(`Unknown field ${k}`);
+        const val = raw.trim();
+        if (!val) continue;
+        if (val.length > 600 || /[\r\n\0]/.test(val)) throw new Error(`${f.label.en} is not valid`);
+        if (f.options && !f.options.includes(val)) throw new Error(`${f.label.en} must be one of ${f.options.join(', ')}`);
+        await pool.query(
+          `INSERT INTO integration_settings (provider, key, value_enc, updated_by) VALUES ($1,$2,$3,$4)
+           ON CONFLICT (provider, key) DO UPDATE SET value_enc = EXCLUDED.value_enc, updated_at = now(), updated_by = EXCLUDED.updated_by`, [provider, k, sealer.seal(val), staffId]);
+        changed.push(k);
+      }
+      for (const k of clear) {
+        if (!known.has(k)) throw new Error(`Unknown field ${k}`);
+        await pool.query('DELETE FROM integration_settings WHERE provider = $1 AND key = $2', [provider, k]); changed.push(`-${k}`);
+      }
+      cache.delete(provider);
+      if (changed.length) await pool.query(`INSERT INTO audit_log (staff_id, action, entity, entity_id, after) VALUES ($1,'integration.update','integration',$2,$3)`, [staffId, provider, JSON.stringify({ fields: changed })]);
+      return changed;
+    },
+    forget() { cache.clear(); },
+  };
+}

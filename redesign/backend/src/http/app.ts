@@ -18,6 +18,9 @@ import { reorderLines } from '../reorder.ts';
 import { metaFeedXml, notifyPurchase, type MarketingConfig } from '../marketing/meta.ts';
 import { customerOrderView, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
 import { ALL_STAGES } from '../flow.ts';
+import { providerDef, type Settings } from '../settings.ts';
+import { confirmPayment, startPayment, type PaymentsConfig } from '../payments/service.ts';
+import { GatewayError } from '../payments/gateways.ts';
 
 export type Mailer = { sendLoginCode(email: string, code: string, lang: 'ar' | 'en'): Promise<void> };
 export type AppleVerifier = { verify(identityToken: string): Promise<{ sub: string; email?: string }> };
@@ -31,6 +34,8 @@ export type AppConfig = {
   fileStore?: FileStore;          // where digital product files live (private Supabase bucket in production)
   digitalDir?: string;            // development: a folder on disk, used when no fileStore is given
   marketing?: MarketingConfig;    // Meta pixel / server events / catalogue feed; all optional
+  settings?: Settings;            // keys entered in the admin page (encrypted in the database)
+  payments?: PaymentsConfig;      // real payment gateways; absent = only the test button / staff-recorded payments
   testMode?: boolean;             // TEST SITE: enables the fake payment button. Must be off in production.
 };
 export type AppDeps = { pool: Pool; mailer: Mailer; apple: AppleVerifier; config: AppConfig };
@@ -127,13 +132,20 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
 
   app.get('/health', c => c.json({ ok: true }));
   /** Public, non-secret settings the storefront needs. The pixel id is public by design; the access token never leaves the server. */
-  app.get('/config/public', c => c.json({ metaPixelId: config.marketing?.metaPixelId ?? null }));
+  /** Marketing settings: keys saved in the admin page win over environment variables. */
+  const marketingNow = async () => {
+    if (!config.marketing && !config.settings) return undefined;
+    const v = config.settings ? await config.settings.values('meta') : {};
+    return { ...(config.marketing ?? { siteUrl: '' }), metaPixelId: v.pixel_id || config.marketing?.metaPixelId, metaCapiToken: v.capi_token || config.marketing?.metaCapiToken, metaTestEventCode: v.test_event_code || config.marketing?.metaTestEventCode };
+  };
+  app.get('/config/public', async c => c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null }));
   app.get('/marketing/meta-feed.xml', async c => {
-    if (!config.marketing) return c.text('Not configured', 404);
+    const m = await marketingNow();
+    if (!m) return c.text('Not configured', 404);
     c.header('content-type', 'application/xml; charset=utf-8'); c.header('cache-control', 'public, max-age=900');
-    return c.body(await metaFeedXml(pool, config.marketing, c.req.query('lang') === 'ar' ? 'ar' : 'en'));
+    return c.body(await metaFeedXml(pool, m, c.req.query('lang') === 'ar' ? 'ar' : 'en'));
   });
-  const purchased = (orderId: number) => (config.marketing ? notifyPurchase(pool, config.marketing, orderId) : Promise.resolve());
+  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); };
 
   // ───────────── customer sign-in: email code, password, Apple ─────────────
   app.post('/auth/code/request', async c => {
@@ -476,6 +488,76 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const id = Number(c.req.param('id')); const p = await digitalProduct(id);
     const b = z.object({ downloadLimit: z.number().int().min(1).max(50), expiryDays: z.number().int().min(1).max(365) }).parse(await c.req.json());
     await pool.query('UPDATE products SET digital = $2 WHERE id = $1', [id, JSON.stringify({ ...(p.digital ?? {}), ...b })]);
+    return c.json({ ok: true });
+  });
+
+  // ───────────── integrations: keys entered by the owner (never returned to the browser) ─────────────
+  const needSettings = async (c: Context) => {
+    const { actor } = await requireStaff(c);
+    if (!can(actor.role, 'settings')) throw new FlowError('FORBIDDEN', 'Only the owner manages integrations');
+    if (!config.settings) throw new FlowError('NOT_FOUND', 'Integrations are not available on this server');
+    return { actor, settings: config.settings };
+  };
+  app.get('/staff/integrations', async c => {
+    const { settings } = await needSettings(c);
+    const gw = config.payments;
+    return c.json({
+      integrations: await settings.view(),
+      urls: gw ? { upaymentsWebhook: `${gw.apiUrl}/payments/upayments/webhook`, deemaWebhook: `${gw.apiUrl}/payments/deema/webhook` } : null,
+      testMode: !!config.testMode,
+    });
+  });
+  app.post('/staff/integrations/:provider', async c => {
+    const { actor, settings } = await needSettings(c);
+    if (limited(c, 'integrations', 30)) return tooMany(c);
+    const id = c.req.param('provider');
+    if (!providerDef(id)) throw new FlowError('NOT_FOUND', 'Unknown integration');
+    const b = z.object({ values: z.record(z.string(), z.string().max(700)).default({}), clear: z.array(z.string().max(40)).max(10).default([]) }).strict().parse(await c.req.json());
+    try { await settings.save(id, actor.id, b.values, b.clear); } catch (e) { return c.json({ error: 'BAD_VALUE', message: e instanceof Error ? e.message : 'Invalid value' }, 422); }
+    return c.json({ ok: true, integrations: await settings.view() });
+  });
+
+  // ───────────── real payments (UPayments, Deema) ─────────────
+  /** The customer pressed "Pay": we create the gateway's checkout and send back its address. */
+  app.post('/orders/:number/pay', async c => {
+    if (!config.payments || !config.settings) return c.json({ error: 'PAYMENTS_OFF', message: 'Online payment is not switched on yet' }, 503);
+    if (limited(c, 'pay', 15)) return tooMany(c);
+    const { o } = await orderFor(c, c.req.param('number'), true);
+    try { return c.json(await startPayment(pool, config.settings, config.payments, o.id)); }
+    catch (e) {
+      if (e instanceof GatewayError) { console.error('payment start failed', e.gateway, e.status, e.message); return c.json({ error: 'GATEWAY', message: e.status ? 'The payment provider did not accept the request. Try again or choose another method.' : e.message }, 502); }
+      throw e;
+    }
+  });
+  /** The customer comes back from the gateway. We never believe the address bar: we ask the gateway, then send them to the storefront. */
+  app.get('/payments/:gateway/return', async c => {
+    const gateway = c.req.param('gateway');
+    if (!config.payments || !config.settings || (gateway !== 'upayments' && gateway !== 'deema')) return c.text('Not found', 404);
+    const number = c.req.query('order') ?? '', token = c.req.query('token') ?? '';
+    const o = (await pool.query<{ id: number; access_token: string }>('SELECT id, access_token FROM orders WHERE number = $1', [number])).rows[0];
+    const home = config.payments.publicUrl;
+    if (!o || o.access_token !== token) return c.redirect(`${home}/#/`, 302);
+    let result: 'paid' | 'failed' | 'pending' = 'pending';
+    try {
+      const ref = (await pool.query<{ gateway_ref: string | null }>("SELECT gateway_ref FROM payments WHERE order_id = $1 AND gateway = $2 ORDER BY id DESC LIMIT 1", [o.id, gateway])).rows[0]?.gateway_ref ?? undefined;
+      result = (await confirmPayment(pool, config.settings, config.payments, gateway, { reference: ref, trackId: c.req.query('track_id') ?? undefined, orderNumber: number })).result;
+      if (result === 'paid') await purchased(o.id);
+    } catch (e) { console.error('payment return check failed', gateway, e instanceof Error ? e.message : e); }
+    return c.redirect(`${home}/#/payment/${encodeURIComponent(number)}/${encodeURIComponent(token)}/${result}`, 302);
+  });
+  /** Server-to-server notice. It only tells us where to look; the gateway is asked before anything is marked paid. */
+  app.post('/payments/:gateway/webhook', async c => {
+    const gateway = c.req.param('gateway');
+    if (!config.payments || !config.settings || (gateway !== 'upayments' && gateway !== 'deema')) return c.text('Not found', 404);
+    if (limited(c, 'webhook', 120)) return tooMany(c);
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') return c.json({ ok: true });
+    const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : undefined);
+    try {
+      const claim = gateway === 'upayments' ? { trackId: str(body.track_id) } : { reference: str(body.merchant_order_ref) ?? str(body.merchant_order_id) };
+      const r = await confirmPayment(pool, config.settings, config.payments, gateway, claim);
+      if (r.result === 'paid' && r.orderId) await purchased(r.orderId);
+    } catch (e) { console.error('payment webhook check failed', gateway, e instanceof Error ? e.message : e); return c.json({ ok: false }, 500); }   // the gateway retries
     return c.json({ ok: true });
   });
 

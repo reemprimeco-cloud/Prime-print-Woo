@@ -613,3 +613,14 @@ CREATE TABLE downloads (
   created_at     timestamptz NOT NULL DEFAULT now(),
   UNIQUE (order_item_id)
 );
+
+-- Keys for payment, email and marketing services, entered by the owner in the admin page.
+-- Values are encrypted by the server (AES-256-GCM) before they are stored; the browser never gets them back.
+CREATE TABLE integration_settings (
+  provider    text NOT NULL,
+  key         text NOT NULL,
+  value_enc   text NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  updated_by  bigint REFERENCES staff(id) ON DELETE SET NULL,
+  PRIMARY KEY (provider, key)
+);

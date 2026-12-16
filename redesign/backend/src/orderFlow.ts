@@ -168,3 +168,21 @@ export async function simulatePaid(db: Db, orderId: number) {
   if (o.stage === 'cancelled') throw new FlowError('ALREADY_FINAL', 'This order is cancelled');
   await settle(db, o, { kind: 'customer' }, 'payment_test', 'Test payment (no money moved)');
 }
+
+/**
+ * The gateway has confirmed (by asking the gateway itself) that the money arrived. Safe to call twice: the second call finds nothing pending.
+ * Returns false when there was nothing to settle (already paid).
+ */
+export async function settleFromGateway(db: Db, orderId: number, gateway: string, info: unknown): Promise<boolean> {
+  const o = await lock(db, orderId);
+  await db.query("UPDATE payments SET raw_webhook = $2 WHERE order_id = $1 AND status = 'pending' AND gateway = $3", [o.id, JSON.stringify(info), gateway]);
+  if (o.stage === 'cancelled') {   // money arrived for an order that was cancelled: keep the record, tell staff to refund
+    const r = await db.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1 AND status = 'pending' AND gateway = $2", [o.id, gateway]);
+    if (r.rowCount) await event(db, o, { kind: 'customer' }, 'payment_on_cancelled', { note: `Paid through ${gateway} after the order was cancelled. Refund due.`, data: { refundDue: true } });
+    return false;
+  }
+  const r = await db.query("SELECT 1 FROM payments WHERE order_id = $1 AND status = 'pending' AND gateway = $2", [o.id, gateway]);
+  if (!r.rowCount) return false;
+  await settle(db, o, { kind: 'customer' }, 'payment_received', `Paid through ${gateway}`);
+  return true;
+}

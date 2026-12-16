@@ -1,0 +1,91 @@
+import { createHmac } from 'node:crypto';
+
+/** Thin clients for the two gateways. Each takes `fetch` so tests never touch the network. */
+export type Fetcher = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
+
+export class GatewayError extends Error {
+  gateway: string; status?: number;
+  constructor(message: string, gateway: string, status?: number) { super(message); this.gateway = gateway; this.status = status; }
+}
+
+export type CheckoutInput = {
+  reference: string;                 // our id for this attempt, echoed back by the gateway
+  orderNumber: string; amount: number; description: string;
+  customer: { name: string; email: string; phone: string };
+  lang: 'ar' | 'en'; method: 'knet' | 'card' | 'deema';
+  returnUrl: string; cancelUrl: string; notifyUrl: string;
+};
+export type Checkout = { url: string; remoteRef?: string };
+export type Verdict = { paid: boolean; failed: boolean; amount?: number; reference?: string; raw: unknown };
+
+const kwd = (n: number) => Number(n.toFixed(3));
+
+// ───────────── UPayments ─────────────
+export type UPaymentsKeys = { mode?: string; api_key?: string; api_secret?: string; page?: string };
+const upBase = (k: UPaymentsKeys) => (k.mode === 'live' ? 'https://apiv2api.upayments.com' : 'https://sandboxapi.upayments.com');
+function upHeaders(k: UPaymentsKeys, method: string, path: string, body: string): Record<string, string> {
+  const h: Record<string, string> = { Authorization: `Bearer ${k.api_key}`, Accept: 'application/json', 'Content-Type': 'application/json' };
+  if (k.api_secret) {   // HMAC: timestamp + METHOD + path after /api/v1/ + raw body
+    const ts = String(Math.floor(Date.now() / 1000));
+    h['X-Timestamp'] = ts;
+    h['X-Signature'] = createHmac('sha256', k.api_secret).update(ts + method + path + body).digest('base64');
+  }
+  return h;
+}
+export async function upaymentsCreate(f: Fetcher, k: UPaymentsKeys, i: CheckoutInput): Promise<Checkout> {
+  if (!k.api_key) throw new GatewayError('UPayments is not set up yet', 'upayments');
+  const body = JSON.stringify({
+    products: [{ name: `Order ${i.orderNumber}`.slice(0, 250), description: i.description.slice(0, 250), price: kwd(i.amount), quantity: 1 }],
+    order: { id: i.reference.slice(0, 40), reference: i.reference.slice(0, 250), description: i.description.slice(0, 480), currency: 'KWD', amount: kwd(i.amount) },
+    ...(k.page === 'whitelabel' ? { paymentGateway: { src: i.method === 'card' ? 'cc' : 'knet' } } : {}),
+    language: i.lang, reference: { id: i.reference.slice(0, 35) },
+    customer: { uniqueId: i.customer.email.slice(0, 50), name: i.customer.name.slice(0, 50), email: i.customer.email.slice(0, 50), mobile: i.customer.phone.replace(/[^+\d]/g, '').slice(0, 15) },
+    returnUrl: i.returnUrl, cancelUrl: i.cancelUrl, notificationUrl: i.notifyUrl, paymentLinkExpiryInMinutes: 60,
+  });
+  const r = await f(`${upBase(k)}/api/v1/charge`, { method: 'POST', headers: upHeaders(k, 'POST', 'charge', body), body });
+  const j = await r.json().catch(() => null);
+  const link = j?.data?.link ?? j?.data?.payment_url;
+  if (!r.ok || !j?.status || typeof link !== 'string') throw new GatewayError(`UPayments refused the payment request${j?.message ? `: ${String(j.message).slice(0, 120)}` : ''}`, 'upayments', r.status);
+  return { url: link, remoteRef: j.data?.session_id ? String(j.data.session_id) : undefined };
+}
+/** Always asks UPayments itself; the webhook and the return URL only say where to look. */
+export async function upaymentsVerify(f: Fetcher, k: UPaymentsKeys, trackId: string): Promise<Verdict> {
+  if (!k.api_key) throw new GatewayError('UPayments is not set up yet', 'upayments');
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(trackId)) throw new GatewayError('Bad payment reference', 'upayments');
+  const path = `get-payment-status/${trackId}`;
+  const r = await f(`${upBase(k)}/api/v1/${path}`, { method: 'GET', headers: upHeaders(k, 'GET', path, '') });
+  const j = await r.json().catch(() => null);
+  const t = j?.data?.transaction;
+  if (!r.ok || !j?.status || !t) throw new GatewayError('Could not read the payment status', 'upayments', r.status);
+  const result = String(t.result ?? '').toUpperCase();
+  return {
+    paid: result === 'CAPTURED', failed: ['NOT CAPTURED', 'CANCELED', 'CANCELLED', 'FAILED', 'DENIED', 'DECLINED', 'HOST TIMEOUT'].includes(result),
+    amount: t.total_price != null ? Number(t.total_price) : undefined, reference: t.merchant_requested_order_id ?? t.reference, raw: { result, track_id: t.track_id, payment_type: t.payment_type, tran_id: t.tran_id },
+  };
+}
+
+// ───────────── Deema ─────────────
+export type DeemaKeys = { mode?: string; api_key?: string };
+const dBase = (k: DeemaKeys) => (k.mode === 'production' ? 'https://api.deema.me' : 'https://sandbox-api.deema.me') + '/api/merchant/v1';
+const dHeaders = (k: DeemaKeys) => ({ Authorization: /^basic /i.test(k.api_key ?? '') ? k.api_key! : `Basic ${k.api_key}`, Accept: 'application/json', 'Content-Type': 'application/json' });
+export async function deemaCreate(f: Fetcher, k: DeemaKeys, i: CheckoutInput): Promise<Checkout> {
+  if (!k.api_key) throw new GatewayError('Deema is not set up yet', 'deema');
+  const r = await f(`${dBase(k)}/purchase`, { method: 'POST', headers: dHeaders(k), body: JSON.stringify({ amount: kwd(i.amount), currency_code: 'KWD', merchant_order_id: i.reference, merchant_urls: { success: i.returnUrl, failure: i.cancelUrl } }) });
+  const j = await r.json().catch(() => null);
+  const link = j?.data?.redirect_link;
+  if (!r.ok || typeof link !== 'string') throw new GatewayError(`Deema refused the payment request${j?.message ? `: ${String(j.message).slice(0, 120)}` : ''}`, 'deema', r.status);
+  return { url: link, remoteRef: j.data?.order_reference ? String(j.data.order_reference) : undefined };
+}
+export async function deemaVerify(f: Fetcher, k: DeemaKeys, merchantOrderId: string): Promise<Verdict> {
+  if (!k.api_key) throw new GatewayError('Deema is not set up yet', 'deema');
+  const r = await f(`${dBase(k)}/purchase/${encodeURIComponent(merchantOrderId)}/retrieve_by_merchant_id`, { method: 'GET', headers: dHeaders(k) });
+  const j = await r.json().catch(() => null);
+  const d = j?.data;
+  if (!r.ok || !d) throw new GatewayError('Could not read the Deema order', 'deema', r.status);
+  const status = String(d.status ?? '');
+  return {
+    paid: ['captured', 'fully_captured', 'authorized'].includes(status),
+    failed: ['declined', 'declined_by_regulator', 'declined_by_deema', 'payment_cancelled', 'expired'].includes(status),
+    amount: d.amount != null ? Number(d.amount) : undefined, reference: d.merchant_order_id, raw: { status, order_reference: d.order_reference },
+  };
+}

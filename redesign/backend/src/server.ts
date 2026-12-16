@@ -12,6 +12,8 @@ import { createPool } from './db/pool.ts';
 import { supabaseStore } from './storage.ts';
 import { buildApp, type AppleVerifier, type Mailer } from './http/app.ts';
 
+import { createSealer } from './secrets.ts';
+import { createSettings } from './settings.ts';
 const need = (k: string) => { const v = process.env[k]; if (!v) { console.error(`Missing ${k}`); process.exit(1); } return v; };
 const prod = process.env.NODE_ENV === 'production';
 const testMode = process.env.TEST_MODE === '1';
@@ -28,9 +30,13 @@ const mailer: Mailer = { sendLoginCode: async (email, code) => { if (prod) throw
 // Fails closed until the real Apple identity-token check (Apple's public keys + our app id) is added.
 const apple: AppleVerifier = { verify: async () => { throw new Error('Sign in with Apple is not configured yet'); } };
 
+const pool = createPool(need('DATABASE_URL'));
+const settings = createSettings(pool, createSealer(process.env.SETTINGS_KEY || pepper));
+const siteUrl = (process.env.SITE_URL ?? '').replace(/\/+$/, '');
+const payments = siteUrl ? { publicUrl: siteUrl, apiUrl: siteUrl, fetch: (u: string, i?: object) => fetch(u, { ...i, signal: AbortSignal.timeout(15000) }) as never } : undefined;
 const app = buildApp({
-  pool: createPool(need('DATABASE_URL')), mailer, apple,
-  config: { cookieSecure: prod, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: pepper, sessionDays: 30, rateLimit: true, trustProxy: prod, testMode, marketing, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
+  pool, mailer, apple,
+  config: { cookieSecure: prod, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: pepper, sessionDays: 30, rateLimit: true, trustProxy: prod, testMode, marketing, settings, payments, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
 });
 
 // One server for the API and both sites, so the browser talks to its own origin.
