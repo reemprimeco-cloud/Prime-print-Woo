@@ -9,6 +9,10 @@
 | API + both sites | Vercel project `prime-store-test` (team `reemora`), function region `bom1` | Build: `redesign/backend/scripts/build-vercel.mjs` creates a Vercel Build Output folder (static storefront, static admin at `/admin/`, API as one function). |
 | Source | GitHub `reemprimeco-cloud/prime-print-woo`, branch `claude/redesign-prototypes`, root directory `redesign` | The Vercel project needs the GitHub integration installed once (a person must do that). |
 
+## Status (2026-12-16)
+Live on Vercel (project `prime-store-test`, id `prj_0JqVi8bFutGW2MHvJgHfS5H5CWJv`), production alias `https://prime-store-test.vercel.app`, protected by Vercel Authentication. Checked: `/health/db` returns the database user `app_user` and 15 products; `/products` returns the catalogue in both languages; the function runs in `bom1`. Redeploy by pushing to `claude/redesign-prototypes` and creating a deployment from that ref, or from the Vercel dashboard.
+The admin at `/admin/` is still the preview with sample data (not yet wired to the API), so staff cannot see real orders in it yet.
+
 ## Vercel project settings
 - Root directory `redesign`; framework: none.
 - Install: `cd app && npm ci && cd ../backend && npm ci`
