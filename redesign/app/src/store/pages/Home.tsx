@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Check, Clock, FileUp, Palette, ShieldCheck, Truck } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
@@ -17,18 +17,13 @@ function Steps() {
     { icon: <Truck size={22} />, h: t('Delivered to your door', 'يصلك حتى الباب'), p: t('Ships within 48 hours of approval, anywhere in Kuwait.', 'يُشحن خلال 48 ساعة من الموافقة، لأي منطقة في الكويت.') },
   ];
   const [i, setI] = useState(0);
-  useEffect(() => {
-    if (reduce) return;
-    const id = window.setTimeout(() => setI(x => (x + 1) % steps.length), 4500);
-    return () => window.clearTimeout(id);
-  }, [i, reduce, steps.length]);
   return (
     <div className="steps">
       <div className="steps-tabs" role="tablist">
         {steps.map((s, k) => (
           <button key={k} type="button" role="tab" aria-selected={i === k} className={i === k ? 'on' : ''} onClick={() => setI(k)}>
             <span className="st-n num">{k + 1}</span><span className="st-h">{s.h}</span>
-            <span className="st-bar"><motion.i key={`${k}-${i}`} initial={{ scaleX: 0 }} animate={{ scaleX: i === k ? 1 : i > k ? 1 : 0 }} transition={{ duration: i === k && !reduce ? 4.5 : 0, ease: 'linear' }} /></span>
+            <span className="st-bar"><motion.i key={`${k}-${i}`} initial={{ scaleX: 0 }} animate={{ scaleX: i >= k ? 1 : 0 }} transition={{ duration: reduce ? 0 : .25 }} /></span>
           </button>
         ))}
       </div>
@@ -47,15 +42,8 @@ function Steps() {
 }
 
 export default function HomePage() {
-  const { t, tx } = useLang();
+  const { t } = useLang();
   const best = products.filter(p => p.status === 'published').sort((a, b) => b.sold - a.sold);
-  // Sample reviews: placeholders until real customer reviews are supplied.
-  const reviews = [
-    { q: t('They checked my file the same day and the foil cards look stunning.', 'راجعوا ملفي في نفس اليوم، وبطاقات التذهيب رائعة.'), n: t('Café owner, Salmiya', 'صاحبة مقهى، السالمية') },
-    { q: t('Ordered bags for our opening in two minutes from my phone.', 'طلبت أكياس الافتتاح خلال دقيقتين من جوالي.'), n: t('Boutique, Shuwaikh', 'بوتيك، الشويخ') },
-    { q: t('Paying with Deema in four parts made the packaging order easy.', 'الدفع بأربع دفعات عبر ديما سهّل طلب التغليف.'), n: t('Sweets shop, Mangaf', 'محل حلويات، المنقف') },
-    { q: t('Tracking the driver on the map was a nice touch.', 'تتبّع المندوب على الخريطة كان لمسة جميلة.'), n: t('Event planner, Dasma', 'منظّمة فعاليات، الدسمة') },
-  ];
   return (
     <>
       <section className="hero wrap">
@@ -109,19 +97,12 @@ export default function HomePage() {
         </Reveal>
       </section>
 
-      <section className="sec wrap">
-        <Reveal className="sec-h"><h2>{t('What customers say', 'آراء العملاء')}</h2><span className="sample">{t('Sample reviews, to be replaced with real ones', 'آراء تجريبية، تُستبدل بآراء حقيقية')}</span></Reveal>
-        <Carousel label={t('Reviews', 'الآراء')} className="revs" autoplay={6000}>
-          {reviews.map((r, i) => <figure key={i} className="rev"><blockquote>“{r.q}”</blockquote><figcaption>{r.n}</figcaption></figure>)}
-        </Carousel>
-      </section>
 
       <section className="sec wrap">
         <Reveal className="cta">
           <div><h2>{t('Printing for a big event or a launch?', 'تطبع لفعالية كبيرة أو افتتاح؟')}</h2><p className="muted">{t('Send us the brief and we will quote within the day.', 'أرسل لنا التفاصيل ونرد عليك بعرض سعر في نفس اليوم.')}</p></div>
           <div className="btns"><a className="btn primary" href={waUrl()} target="_blank" rel="noreferrer">{t('Chat on WhatsApp', 'تواصل عبر واتساب')}</a><A to="about" className="btn ghost">{t('Contact', 'تواصل معنا')}</A></div>
         </Reveal>
-        <p className="sr">{tx('Business cards')}</p>
       </section>
     </>
   );

@@ -7,11 +7,12 @@ import { A, Empty, ProductCard } from '../ui';
 
 type Sort = 'popular' | 'low' | 'high' | 'fast';
 
+const MAXP = 60;   // top of the price filter, KWD
 export default function ShopPage({ cat }: { cat?: string }) {
   const { t, tx } = useLang();
   const [q, setQ] = useState('');
   const [cats, setCats] = useState<string[]>(cat ? [cat] : []);
-  const [max, setMax] = useState(60);
+  const [max, setMax] = useState(MAXP);
   const [fast, setFast] = useState(false);
   const [designer, setDesigner] = useState(false);
   const [sort, setSort] = useState<Sort>('popular');
@@ -30,8 +31,8 @@ export default function ShopPage({ cat }: { cat?: string }) {
   }, [q, cats, max, fast, designer, sort]);
 
   const toggle = (id: string) => setCats(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
-  const reset = () => { setCats([]); setMax(60); setFast(false); setDesigner(false); setQ(''); };
-  const active = cats.length + (max < 60 ? 1 : 0) + (fast ? 1 : 0) + (designer ? 1 : 0);
+  const reset = () => { setCats([]); setMax(MAXP); setFast(false); setDesigner(false); setQ(''); };
+  const active = cats.length + (max < MAXP ? 1 : 0) + (fast ? 1 : 0) + (designer ? 1 : 0);
 
   const filters = (
     <div className="filters">
@@ -41,8 +42,8 @@ export default function ShopPage({ cat }: { cat?: string }) {
         ))}
       </fieldset>
       <fieldset><legend>{t('Starting price', 'السعر الابتدائي')}</legend>
-        <input type="range" min={5} max={60} step={1} value={max} onChange={e => setMax(+e.target.value)} aria-label={t('Maximum starting price', 'أعلى سعر ابتدائي')} />
-        <div className="range-l muted"><span>{t('Up to', 'حتى')} <b className="num">{max === 60 ? t('any', 'الكل') : `${max}.000`}</b> {max < 60 && t('KWD', 'د.ك')}</span></div>
+        <input type="range" min={5} max={MAXP} step={1} value={max} onChange={e => setMax(+e.target.value)} aria-label={t('Maximum starting price', 'أعلى سعر ابتدائي')} />
+        <div className="range-l muted"><span>{t('Up to', 'حتى')} <b className="num">{max === MAXP ? t('any', 'الكل') : `${max}.000`}</b> {max < MAXP && t('KWD', 'د.ك')}</span></div>
       </fieldset>
       <fieldset><legend>{t('Options', 'خيارات')}</legend>
         <label className="switch"><input type="checkbox" checked={fast} onChange={e => setFast(e.target.checked)} /><span className="sw" /><span>{t('Ready in 2 days', 'جاهز خلال يومين')}</span></label>

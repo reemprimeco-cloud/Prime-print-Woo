@@ -5,7 +5,6 @@ import useEmblaCarousel from 'embla-carousel-react';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, ShieldCheck, Truck, Upload } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
-import { go } from '../../shared/router';
 import { A, Carousel, Deema, Price, ProductCard, Segmented, WaLink } from '../ui';
 import { waUrl } from '../../shared/contact';
 import BagCalculator, { type BagResult } from '../BagCalculator';
@@ -244,7 +243,6 @@ export default function ProductPage({ slug }: { slug: string }) {
               ? <a className="btn primary block lg" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote on WhatsApp', 'اطلب عرض سعر عبر واتساب')}</a>
               : <>
                 <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
-                <button type="button" className="btn ghost block" onClick={() => { if (canAdd) { onAdd(); go('cart'); } else onAdd(); }}>{t('Buy now', 'اشترِ الآن')}</button>
               </>}
             <div className="help-row">
               <WaLink text={waAsk} className="btn quiet block" />
