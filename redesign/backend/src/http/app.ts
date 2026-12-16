@@ -23,6 +23,7 @@ import { confirmPayment, startPayment, type PaymentsConfig } from '../payments/s
 import { GatewayError, testDeema, testUpayments } from '../payments/gateways.ts';
 import { ARTWORK_EXT, MAX_FILES_PER_ITEM, purgeExpiredFiles, UPLOAD_STAGES } from '../orderFiles.ts';
 import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../deletion.ts';
+import { legacyTarget } from '../legacyUrls.ts';
 import { copyPhotos, photoStatus, type PhotoStore } from '../mediaCopy.ts';
 
 export type Mailer = { sendLoginCode(email: string, code: string, lang: 'ar' | 'en'): Promise<void> };
@@ -140,6 +141,18 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const attachGuestOrders = (db: { query: Pool['query'] }, id: number, mail: string) => db.query('UPDATE orders SET customer_id = $1, guest_email = NULL WHERE guest_email = $2 AND customer_id IS NULL', [id, mail]);
 
   app.get('/health', c => c.json({ ok: true }));
+
+  // ───────────── old WordPress addresses: permanent redirects so search results and saved links keep working ─────────────
+  const legacyDb = {
+    productSlugByWooId: async (id: number) => (await pool.query<{ slug_en: string }>("SELECT slug_en FROM products WHERE woo_id = $1 AND status = 'published'", [id])).rows[0]?.slug_en ?? null,
+    categoryExists: async (slug: string) => (await pool.query('SELECT 1 FROM categories WHERE slug = $1', [slug])).rowCount! > 0,
+  };
+  const legacy = async (c: Context) => {
+    const to = await legacyTarget(new URL(c.req.url).pathname, legacyDb);
+    return to ? c.redirect(to, 301) : c.notFound();
+  };
+  for (const route of ['/product/*', '/product-category/*', '/ar', '/ar/*', '/shop', '/shop/', '/cart', '/cart/', '/checkout', '/checkout/', '/my-account', '/my-account/', '/my-account-2/', '/privacy-policy/', '/terms-conditions/', '/terms-conditions-2/', '/contact-us/', '/about-us-2/', '/our-profile/', '/logo-design/', '/design-editor/', '/image-lab/', '/home/', '/home-2/', '/enquiry-cart/'])
+    app.get(route, legacy);
   /** Public, non-secret settings the storefront needs. The pixel id is public by design; the access token never leaves the server. */
   /** Marketing settings: keys saved in the admin page win over environment variables. */
   const marketingNow = async () => {
