@@ -14,6 +14,7 @@ import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '..
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
+import { reorderLines } from '../reorder.ts';
 import { metaFeedXml, notifyPurchase, type MarketingConfig } from '../marketing/meta.ts';
 import { customerOrderView, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
 import { ALL_STAGES } from '../flow.ts';
@@ -205,7 +206,13 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.get('/me/orders', async c => {
     const id = await requireCustomer(c);
     const rows = (await pool.query<OrderRow>(`SELECT ${ORDER_COLUMNS} FROM orders WHERE customer_id = $1 ORDER BY placed_at DESC LIMIT 100`, [id])).rows;
-    return c.json({ orders: rows.map(o => ({ number: o.number, stage: o.stage, total: o.total, placedAt: o.placed_at })) });
+    const items = rows.length ? (await pool.query<{ order_id: number; name_en: string; name_ar: string | null; qty: number; image: string | null; source_url: string | null }>(
+      `SELECT i.order_id, i.product_name_en AS name_en, i.product_name_ar AS name_ar, i.qty,
+              (SELECT m.storage_key FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = i.product_id ORDER BY pi.position LIMIT 1) AS image,
+              (SELECT m.source_url FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = i.product_id ORDER BY pi.position LIMIT 1) AS source_url
+         FROM order_items i WHERE i.order_id = ANY($1) ORDER BY i.order_id, i.position`, [rows.map(r => r.id)])).rows : [];
+    return c.json({ orders: rows.map(o => ({ number: o.number, stage: o.stage, total: o.total, placedAt: o.placed_at, deliveryMethod: o.delivery_method,
+      items: items.filter(i => i.order_id === o.id).map(i => ({ name: { en: i.name_en, ar: i.name_ar ?? i.name_en }, qty: i.qty, image: i.image ? (i.image.startsWith('woo/') && i.source_url ? i.source_url : i.image) : null })) })) });
   });
 
   // ───────────── catalogue and live price (public) ─────────────
@@ -284,6 +291,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return { o, actor: { kind: 'customer', id: uid, accessToken: token } as Actor };
   };
   app.get('/orders/:number', async c => c.json({ order: await customerOrderView(pool, (await orderFor(c, c.req.param('number'))).o) }));
+  /** Order again: the old order's lines, priced today. Works from the buyer's tracking link or from their signed-in account. */
+  app.post('/orders/:number/reorder', async c => {
+    const { o } = await orderFor(c, c.req.param('number'));
+    return c.json(await reorderLines(pool, o.id));
+  });
   app.post('/orders/:number/cancel', async c => {
     const { o, actor } = await orderFor(c, c.req.param('number'), true);
     const { reason } = z.object({ reason: z.string().max(300).optional() }).parse(await c.req.json().catch(() => ({})));

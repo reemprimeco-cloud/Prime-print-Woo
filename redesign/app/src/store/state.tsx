@@ -1,10 +1,12 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { connected } from '../shared/api';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { api, connected } from '../shared/api';
 import { track } from '../shared/track';
+import type { L10n } from '../shared/i18n';
 import { products, type Address, type Product, type Selection, priceOf } from '../shared/data';
 
 /** `custom` carries a price calculated outside the option matrix (paper bags). */
-export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string }; custom?: { total: number; qty: number; spec: string[]; api?: Record<string, unknown> } };
+export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string }; custom?: { total: number; qty: number; spec: (string | L10n)[]; api?: Record<string, unknown> } };
+export type ReorderResponse = { lines: { line: { productId: number; qty: number; [k: string]: unknown }; total: number; qty: number; spec: { value: L10n }[] | null }[]; skipped: { name: L10n; reason: string }[] };
 export type PlacedOrder = { number: string; total: number; method: 'upayments' | 'deema'; lines: CartLine[]; address?: Address; pickup: boolean; email: string; accessToken?: string };
 
 /** Sign-in is by email (password or a 6-digit email code), plus Sign in with
@@ -24,6 +26,8 @@ type Ctx = {
   user: User | null;
   signIn: (u: User) => void;
   signOut: () => void;
+  /** Put the lines of an old order back in the cart at today's prices. Resolves to what was added and what could not be. */
+  reorder: (number: string, token?: string) => Promise<{ added: number; skipped: ReorderResponse['skipped'] }>;
   addresses: Address[];
   saveAddress: (a: Address) => void;
   removeAddress: (id: string) => void;
@@ -53,6 +57,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     { id: 'home', label: 'Home', governorate: 'hawalli', area: 'Salmiya', block: '10', street: 'Baghdad St', avenue: '3', house: '27', floor: '2', apartment: '5', isDefault: true },
   ]);
   const [lastOrder, setLastOrder] = useState<PlacedOrder | null>(null);
+  // A returning customer is still signed in: ask the server who the session belongs to.
+  useEffect(() => {
+    if (!connected) return;
+    api.get<{ customer: { name: string | null; email: string; phone: string | null } }>('/me')
+      .then(r => setUser({ name: r.customer.name || r.customer.email.split('@')[0], email: r.customer.email, phone: (r.customer.phone ?? '').replace(/^\+965/, ''), via: 'email-code' }))
+      .catch(() => undefined);
+  }, []);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((m: string) => {
@@ -69,7 +80,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       remove: key => setCart(c => c.filter(l => l.key !== key)),
       clear: () => { setCart([]); setCoupon(null); },
       signIn: u => setUser(u),
-      signOut: () => setUser(null),
+      signOut: () => { setUser(null); if (connected) void api.post('/auth/logout', {}).catch(() => undefined); },
+      reorder: async (number, token) => {
+        const r = await api.post<ReorderResponse>(`/orders/${encodeURIComponent(number)}/reorder${token ? `?token=${encodeURIComponent(token)}` : ''}`, {});
+        const stamp = Date.now();
+        setCart(c => [...c, ...r.lines.map((l, i) => {
+          const { productId, qty: _q, ...rest } = l.line;
+          return { key: `re-${number}-${i}-${stamp}`, productId, sel: { qty: String(l.qty) }, artwork: { kind: 'later' as const }, custom: { total: l.total, qty: l.qty, spec: (l.spec ?? []).map(s => s.value), api: rest } };
+        })]);
+        return { added: r.lines.length, skipped: r.skipped };
+      },
       saveAddress: a => setAddresses(list => {
         const others = list.filter(x => x.id !== a.id).map(x => (a.isDefault ? { ...x, isDefault: false } : x));
         return [...others, a];

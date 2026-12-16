@@ -712,3 +712,6 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .dl-row:first-of-type { border-top: 0; }
 .dl-row span { display: grid; gap: 2px; }
 .stepper-q { display: inline-flex; align-items: center; gap: 14px; }
+
+.ocard-w { display: grid; gap: 8px; }
+.ocard-w > .btn { justify-self: start; }

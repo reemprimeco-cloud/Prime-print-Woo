@@ -155,3 +155,20 @@ test('bulk change: selected products, or a whole category, in one go; employees 
   assert.deepEqual([(await row(71)).tags, (await row(71)).cat], [['ramadan'], 'bulk-b']);
   assert.ok((await bulk(owner, { ids: [71], set: { category: 'nope' } })).status >= 400);
 });
+
+test('order again: lines come back priced today; hidden products are reported; strangers cannot', { skip }, async () => {
+  const o = await tx(db => createOrder(db, { contact, paymentMethod: 'knet', lines: [{ productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }, { productId: 6, qty: 2 }], delivery: { method: 'pickup' } }));
+  const url = `/orders/${o.number}/reorder`;
+  const call = (q: string) => app.request(url + q, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal((await call('')).status, 404);
+  assert.equal((await call('?token=nope')).status, 404);
+  const ok = await (await call(`?token=${o.accessToken}`)).json();
+  assert.deepEqual(ok.lines.map((l: { qty: number; total: number }) => [l.qty, l.total]), [[100, 7], [2, 4.5]]);
+  assert.deepEqual(ok.lines[0].line, { productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } });
+  await pool!.query("UPDATE products SET status = 'private' WHERE id = 6");
+  const part = await (await call(`?token=${o.accessToken}`)).json();
+  assert.equal(part.lines.length, 1);
+  assert.equal(part.skipped.length, 1);
+  assert.match(part.skipped[0].reason, /not available/);
+  await pool!.query("UPDATE products SET status = 'published' WHERE id = 6");
+});

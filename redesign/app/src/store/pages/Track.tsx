@@ -3,6 +3,7 @@ import { AlertCircle, Check } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { ApiError, api } from '../../shared/api';
 import { go } from '../../shared/router';
+import { useStore } from '../state';
 import { A, DownloadList, type DownloadItem } from '../ui';
 
 type View = {
@@ -24,6 +25,7 @@ export default function TrackPage({ number, token }: { number: string; token: st
   const [v, setV] = useState<View | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const { reorder } = useStore();
   const load = () => api.get<{ order: View }>(`/orders/${encodeURIComponent(number)}?token=${encodeURIComponent(token)}`).then(r => setV(r.order)).catch(e => setErr(e instanceof ApiError && e.status === 404 ? t('We could not find this order. Check the link in your confirmation.', 'لم نجد هذا الطلب. تأكد من الرابط في رسالة التأكيد.') : t('Something went wrong. Try again.', 'حدث خطأ. حاول مرة أخرى.')));
   useEffect(() => { void load(); }, [number, token]); // eslint-disable-line
   const act = async (path: string, body: unknown) => { setBusy(true); setErr(''); try { await api.post(`/orders/${encodeURIComponent(number)}/${path}?token=${encodeURIComponent(token)}`, body); await load(); } catch (e) { setErr(e instanceof ApiError ? e.message : 'Error'); } setBusy(false); };
@@ -61,6 +63,7 @@ export default function TrackPage({ number, token }: { number: string; token: st
       {err && <p className="field-err" role="alert"><AlertCircle size={14} />{err}</p>}
       <div className="btns">
         {v.stage === 'new' && <button type="button" className="btn danger-ghost" disabled={busy} onClick={() => { if (confirm(t('Cancel this order?', 'إلغاء هذا الطلب؟'))) void act('cancel', {}); }}>{t('Cancel order', 'إلغاء الطلب')}</button>}
+        <button type="button" className="btn primary" disabled={busy} onClick={async () => { setBusy(true); try { const r = await reorder(number, token === '-' ? undefined : token); if (r.added) go('cart'); else setErr(t('None of these items can be ordered again right now.', 'لا يمكن إعادة طلب أي من هذه المنتجات حالياً.')); } catch (e) { setErr(e instanceof ApiError ? e.message : t('Something went wrong.', 'حدث خطأ.')); } finally { setBusy(false); } }}>{t('Order again', 'أعد الطلب')}</button>
         <button type="button" className="btn ghost" onClick={() => go('shop')}>{t('Keep shopping', 'متابعة التسوّق')}</button>
       </div>
     </div>

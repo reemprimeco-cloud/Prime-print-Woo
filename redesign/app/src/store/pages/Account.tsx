@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertCircle, Apple, ArrowLeft, Bell, Check, ChevronRight, Eye, EyeOff, LogOut, Mail, MapPin, Package, Pencil, Plus, Star, Trash2, Truck, User as UserIcon, X } from 'lucide-react';
+import { AlertCircle, Apple, RefreshCw, ArrowLeft, Bell, Check, ChevronRight, Eye, EyeOff, LogOut, Mail, MapPin, Package, Pencil, Plus, Star, Trash2, Truck, User as UserIcon, X } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { governorates, img, orders as allOrders, products, type Address, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
 import { A, WaLink } from '../ui';
 import { useStore } from '../state';
+import { ApiError, api, connected } from '../../shared/api';
 
 /* ============================== AUTH ============================== */
 type Step = 'email' | 'password' | 'code' | 'create';
@@ -31,7 +32,29 @@ function Auth() {
       showToast(t('Welcome back', 'أهلاً بعودتك'));
     }, 700);
   };
+  /** Connected site: a 6-digit code by email is the only sign-in. A first code creates the account. */
+  const nextLive = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('');
+    try {
+      if (step === 'email') {
+        if (!/^\S+@\S+\.\S+$/.test(email)) { setErr(t('Enter a valid email address.', 'اكتب إيميلاً صحيحاً.')); return; }
+        setBusy(true);
+        await api.post('/auth/code/request', { email: email.trim().toLowerCase(), language: document.documentElement.lang === 'en' ? 'en' : 'ar' });
+        setStep('code');
+      } else {
+        const digits = code.join('');
+        if (digits.length < 6) { setErr(t('Enter all 6 digits.', 'اكتب الأرقام الستة.')); return; }
+        setBusy(true);
+        await api.post('/auth/code/verify', { email: email.trim().toLowerCase(), code: digits });
+        const { customer } = await api.get<{ customer: { name: string | null; email: string; phone: string | null } }>('/me');
+        signIn({ name: customer.name || customer.email.split('@')[0], email: customer.email, phone: (customer.phone ?? '').replace(/^\+965/, ''), via: 'email-code' });
+        showToast(t('Welcome', 'أهلاً بك'));
+      }
+    } catch (x) { setErr(x instanceof ApiError ? x.message : t('Something went wrong. Try again.', 'حدث خطأ، حاول مجدداً.')); }
+    finally { setBusy(false); }
+  };
   const next = (e: React.FormEvent) => {
+    if (connected) { void nextLive(e); return; }
     e.preventDefault(); setErr('');
     if (step === 'email') {
       if (!/^\S+@\S+\.\S+$/.test(email)) { setErr(t('Enter a valid email address.', 'اكتب إيميلاً صحيحاً.')); return; }
@@ -219,6 +242,51 @@ function OrderDetail({ o, onBack, onCancel, onApprove }: { o: Order; onBack: () 
   );
 }
 
+type LiveOrder = { number: string; stage: string; total: number; placedAt: string; items: { name: { en: string; ar: string }; qty: number; image: string | null }[] };
+
+/** The signed-in customer's real orders, each with "Order again". */
+function LiveOrders() {
+  const { t, lang } = useLang();
+  const money = useMoney();
+  const date = useDate();
+  const { reorder, showToast } = useStore();
+  const [list, setList] = useState<LiveOrder[] | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => { api.get<{ orders: LiveOrder[] }>('/me/orders').then(r => setList(r.orders)).catch(e => setErr(e instanceof ApiError ? e.message : t('Could not load your orders.', 'تعذّر تحميل طلباتك.'))); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const again = async (n: string) => {
+    setBusy(n);
+    try {
+      const r = await reorder(n);
+      if (r.added) showToast(r.skipped.length ? t(`${r.added} added. ${r.skipped.length} could not be ordered again.`, `أُضيف ${r.added}، وتعذّر إعادة طلب ${r.skipped.length}.`) : t('Added to your cart at today’s prices.', 'أُضيف إلى السلة بأسعار اليوم.'));
+      else showToast(t('None of these items can be ordered again right now.', 'لا يمكن إعادة طلب أي من هذه المنتجات حالياً.'));
+      if (r.added) go('cart');
+    } catch (e) { showToast(e instanceof ApiError ? e.message : t('Something went wrong.', 'حدث خطأ.')); }
+    finally { setBusy(null); }
+  };
+  if (err) return <p className="field-err" role="alert"><AlertCircle size={14} />{err}</p>;
+  if (!list) return <p className="muted">{t('Loading…', 'جارٍ التحميل…')}</p>;
+  if (!list.length) return <p className="muted">{t('No orders yet. When you order, it shows here and you can order again in one tap.', 'لا توجد طلبات بعد. عند أول طلب يظهر هنا ويمكنك إعادته بضغطة.')}</p>;
+  return (
+    <div className="ocards">
+      {list.map(o => (
+        <div key={o.number} className="ocard-w">
+          <A to={`track/${o.number}/-`} className="ocard">
+            <div className="ocard-imgs">{o.items.slice(0, 2).map((it, i) => <img key={i} src={img(it.image ?? 'logo-navy.png')} alt="" />)}</div>
+            <div className="ocard-b">
+              <div className="ocard-top"><b className="num">{o.number}</b><Pill s={o.stage as Stage} /></div>
+              <p className="muted small clamp1">{o.items.map(i => (lang === 'ar' ? i.name.ar : i.name.en)).join(' · ')}</p>
+              <p className="small"><span className="muted">{date(o.placedAt)}</span> · <b className="num">{money(o.total)}</b></p>
+            </div>
+            <ChevronRight size={18} className="flip muted" />
+          </A>
+          <button type="button" className="btn ghost sm" disabled={busy === o.number} onClick={() => { void again(o.number); }}><RefreshCw size={15} />{busy === o.number ? t('Adding…', 'جارٍ الإضافة…') : t('Order again', 'أعد الطلب')}</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Orders({ openId }: { openId?: string }) {
   const { t, tx } = useLang();
   const money = useMoney();
@@ -349,7 +417,7 @@ export default function AccountPage({ tab, id }: { tab?: string; id?: string }) 
       </div>
       <AnimatePresence mode="wait">
         <motion.div key={cur + (id ?? '')} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .25 }}>
-          {cur === 'orders' && <Orders openId={id} />}
+          {cur === 'orders' && (connected ? <LiveOrders /> : <Orders openId={id} />)}
           {cur === 'addresses' && <Addresses />}
           {cur === 'profile' && <Profile />}
         </motion.div>
