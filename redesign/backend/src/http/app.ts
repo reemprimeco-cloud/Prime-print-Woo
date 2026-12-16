@@ -21,6 +21,7 @@ import { ALL_STAGES } from '../flow.ts';
 import { providerDef, type Settings } from '../settings.ts';
 import { confirmPayment, startPayment, type PaymentsConfig } from '../payments/service.ts';
 import { GatewayError } from '../payments/gateways.ts';
+import { copyPhotos, photoStatus, type PhotoStore } from '../mediaCopy.ts';
 
 export type Mailer = { sendLoginCode(email: string, code: string, lang: 'ar' | 'en'): Promise<void> };
 export type AppleVerifier = { verify(identityToken: string): Promise<{ sub: string; email?: string }> };
@@ -34,6 +35,7 @@ export type AppConfig = {
   fileStore?: FileStore;          // where digital product files live (private Supabase bucket in production)
   digitalDir?: string;            // development: a folder on disk, used when no fileStore is given
   marketing?: MarketingConfig;    // Meta pixel / server events / catalogue feed; all optional
+  photoStore?: PhotoStore;        // public bucket for product photos (copied from the old site)
   settings?: Settings;            // keys entered in the admin page (encrypted in the database)
   payments?: PaymentsConfig;      // real payment gateways; absent = only the test button / staff-recorded payments
   testMode?: boolean;             // TEST SITE: enables the fake payment button. Must be off in production.
@@ -519,6 +521,21 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const b = z.object({ values: z.record(z.string(), z.string().max(700)).default({}), clear: z.array(z.string().max(40)).max(10).default([]) }).strict().parse(await c.req.json());
     try { await settings.save(id, actor.id, b.values, b.clear); } catch (e) { return c.json({ error: 'BAD_VALUE', message: e instanceof Error ? e.message : 'Invalid value' }, 422); }
     return c.json({ ok: true, integrations: await settings.view() });
+  });
+
+  // ───────────── product photos: copy from the old site into our own storage (owner only) ─────────────
+  const needPhotos = async (c: Context) => {
+    const { actor } = await requireStaff(c);
+    if (!can(actor.role, 'products.edit')) throw new FlowError('FORBIDDEN', 'Only the owner manages products');
+    if (!config.photoStore) throw new FlowError('NOT_FOUND', 'Photo storage is not set up on this server');
+    return config.photoStore;
+  };
+  app.get('/staff/photos', async c => c.json(await photoStatus(pool, await needPhotos(c))));
+  app.post('/staff/photos/copy', async c => {
+    const store = await needPhotos(c);
+    if (limited(c, 'photos', 60)) return tooMany(c);
+    const b = z.object({ limit: z.number().int().min(1).max(10).default(6) }).parse(await c.req.json().catch(() => ({})));
+    return c.json(await copyPhotos(pool, store, b.limit));
   });
 
   // ───────────── real payments (UPayments, Deema) ─────────────

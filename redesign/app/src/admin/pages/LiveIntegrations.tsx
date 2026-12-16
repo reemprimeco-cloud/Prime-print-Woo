@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Eye, EyeOff, Info, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, Image as ImageIcon, Info, ShieldCheck } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
 import { api, ApiError } from '../../shared/api';
 import { Field, Modal, PageHead, Pill, useAdmin } from '../ui';
@@ -17,6 +17,43 @@ const OPTION_LABEL: Record<string, { en: string; ar: string }> = {
   test: { en: 'Test mode', ar: 'وضع الاختبار' }, live: { en: 'Live', ar: 'مباشر' }, sandbox: { en: 'Sandbox (test)', ar: 'تجريبي' }, production: { en: 'Production (live)', ar: 'مباشر' },
   hosted: { en: 'UPayments page', ar: 'صفحة UPayments' }, whitelabel: { en: 'Our own buttons (white-label)', ar: 'أزرارنا (white-label)' },
 };
+
+type PhotoState = { total: number; copied: number; remaining: number; failed?: { id: number; reason: string }[] };
+/** Product photos still point at the old WordPress site. This copies them into our own storage, a few at a time, and can be run again safely. */
+function PhotosCard() {
+  const { t } = useLang();
+  const { notify } = useAdmin();
+  const [st, setSt] = useState<PhotoState | null>(null);
+  const [run, setRun] = useState(false);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => { api.get<PhotoState>('/staff/photos').then(setSt).catch(e => { if (e instanceof ApiError && e.status === 404) setMissing(true); }); }, []);
+  const go = async () => {
+    setRun(true);
+    try {
+      let guard = 0, last = -1;
+      for (;;) {
+        const r = await api.post<PhotoState>('/staff/photos/copy', { limit: 6 }); setSt(r);
+        if (r.remaining === 0 || r.remaining === last || ++guard > 200) { if (r.remaining > 0) notify(t(`${r.remaining} photos could not be copied.`, `تعذّر نسخ ${r.remaining} صورة.`)); else notify(t('All photos are now in your own storage.', 'كل الصور صارت في مخزنك الخاص.')); break; }
+        last = r.remaining;
+      }
+    } catch (e) { notify(e instanceof ApiError ? e.message : t('Copy stopped. Run it again to continue.', 'توقف النسخ. شغّليه مجدداً للمتابعة.')); }
+    setRun(false);
+  };
+  if (missing || !st) return null;
+  const pct = st.total ? Math.round((st.copied / st.total) * 100) : 100;
+  return (
+    <section className="ig-group">
+      <h2 className="ig-h">{t('Product photos', 'صور المنتجات')}</h2>
+      <article className="ig" style={{ maxWidth: 520 }}>
+        <div className="ig-top"><span className="ig-mark" style={{ background: '#10254A' }}><ImageIcon size={16} /></span><b>{t('Copy photos from the old site', 'نسخ الصور من الموقع القديم')}</b>
+          {st.remaining === 0 ? <Pill tone="ok">{t('Done', 'تم')}</Pill> : <Pill tone="warn">{t(`${st.remaining} left`, `متبقي ${st.remaining}`)}</Pill>}</div>
+        <p className="muted small">{t(`${st.copied} of ${st.total} photos are in your own storage. The rest still load from the old WordPress site, which stops when its plan ends.`, `${st.copied} من ${st.total} صورة في مخزنك الخاص. الباقي ما زال يُحمَّل من موقع ووردبريس القديم، وسيتوقف مع انتهاء الاشتراك.`)}</p>
+        <div style={{ height: 6, background: '#e6ebf1', borderRadius: 4 }} aria-hidden><div style={{ width: `${pct}%`, height: 6, background: '#10254A', borderRadius: 4 }} /></div>
+        {st.remaining > 0 && <div className="btns"><button type="button" className="btn primary sm" disabled={run} onClick={go}>{run ? t('Copying…', 'جارٍ النسخ…') : t('Copy photos', 'نسخ الصور')}</button></div>}
+      </article>
+    </section>
+  );
+}
 
 export function LiveIntegrationsPage() {
   const { t, tx } = useLang();
@@ -51,6 +88,7 @@ export function LiveIntegrationsPage() {
       <PageHead title={t('Integrations', 'الربط')} sub={t('Enter your keys here. They are encrypted on the server and never shown again, only the last 4 characters.', 'أدخلي مفاتيحك هنا. تُشفَّر على الخادم ولا تظهر مجدداً، فقط آخر 4 أحرف.')} />
       {err && <div className="banner info"><Info size={18} />{err}</div>}
       {data?.testMode && <div className="banner info"><Info size={18} />{t('This is the test site. Behind Vercel sign-in, the payment providers cannot send their confirmation calls, so a payment is confirmed when the customer returns to the site.', 'هذا الموقع التجريبي. لأنه محمي بتسجيل دخول Vercel لا تستطيع بوابات الدفع إرسال إشعاراتها، فيتأكد الدفع عند عودة العميل إلى الموقع.')}</div>}
+      <PhotosCard />
       {data && GROUPS.map(g => (
         <section key={g.id} className="ig-group">
           <h2 className="ig-h">{t(g.en, g.ar)}</h2>

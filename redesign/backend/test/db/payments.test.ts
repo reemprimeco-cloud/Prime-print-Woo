@@ -155,3 +155,30 @@ test('a gateway without saved keys fails politely, and a cancelled order paid la
   assert.equal(ev.length, 1);
   assert.equal((await stageOf(o2.orderId)).stage, 'cancelled');
 });
+
+test('product photos: copied from the shop\'s own host into our storage, a few at a time; other hosts are never fetched', { skip }, async () => {
+  const { copyPhotos, photoStatus, originalUrl } = await import('../../src/mediaCopy.ts');
+  assert.equal(originalUrl('https://i0.wp.com/primekw.net/wp-content/uploads/2026/12/a.jpg'), 'https://primekw.net/wp-content/uploads/2026/12/a.jpg');
+  assert.equal(originalUrl('https://evil.example/wp-content/uploads/a.jpg'), null);
+  assert.equal(originalUrl('http://primekw.net/wp-content/uploads/a.jpg'), null);
+  assert.equal(originalUrl('https://primekw.net/private/a.jpg'), null);
+  await pool!.query("INSERT INTO media (storage_key, mime, source_url) VALUES ('woo/1/a.jpg','image/jpeg','https://i0.wp.com/primekw.net/wp-content/uploads/2026/12/a.jpg'), ('woo/2/b.txt','image/jpeg','https://i0.wp.com/primekw.net/wp-content/uploads/2026/12/b.txt'), ('woo/3/c.jpg','image/jpeg','https://evil.example/x.jpg')");
+  const seen: string[] = [];
+  const fetchImpl = (async (u: string, i?: { method?: string; headers?: Record<string, string> }) => {
+    seen.push(u);
+    if (u.startsWith('https://primekw.net/')) return { ok: true, status: 200, headers: new Headers({ 'content-type': u.endsWith('.txt') ? 'text/plain' : 'image/jpeg' }), arrayBuffer: async () => new TextEncoder().encode('JPEGDATA').buffer };
+    if (u.includes('/storage/v1/object/product-images/')) { assert.equal(i?.headers?.apikey, 'sb_secret_x'); return { ok: true, status: 200 }; }
+    throw new Error('unexpected fetch ' + u);
+  }) as never;
+  const store = { url: 'https://proj.supabase.test', serviceKey: 'sb_secret_x', bucket: 'product-images', fetchImpl };
+  const before = await photoStatus(pool!, store);
+  const r = await copyPhotos(pool!, store, 10);
+  assert.equal(r.batchCopied, 1);
+  assert.equal(r.failed.length, 2);                                           // the text file and the foreign host
+  assert.ok(!seen.some(u => u.includes('evil.example')));
+  const row = (await pool!.query("SELECT source_url, mime, bytes FROM media WHERE storage_key = 'woo/1/a.jpg'")).rows[0];
+  assert.match(row.source_url, /^https:\/\/proj\.supabase\.test\/storage\/v1\/object\/public\/product-images\/p\/\d+-a\.jpg$/);
+  assert.deepEqual([row.mime, Number(row.bytes)], ['image/jpeg', 8]);
+  assert.equal((await photoStatus(pool!, store)).copied, before.copied + 1);
+  assert.equal((await copyPhotos(pool!, store, 10)).batchCopied, 0);               // nothing is copied twice
+});
