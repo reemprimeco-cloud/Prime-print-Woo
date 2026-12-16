@@ -19,7 +19,7 @@ CREATE TYPE ar_status        AS ENUM ('auto', 'reviewed', 'edited');
 CREATE TYPE product_kind    AS ENUM ('simple', 'variable', 'digital');   -- simple: one price. variable: options and tiers. digital: a download after payment, nothing printed or shipped
 CREATE TYPE pricing_model    AS ENUM ('tiered', 'area_formula', 'paper_bag', 'diecut_cards', 'paper_sticker', 'pp_sticker', 'uv_dtf');
 CREATE TYPE option_kind      AS ENUM ('choice', 'addon_text', 'addon_file');
-CREATE TYPE product_status   AS ENUM ('draft', 'published', 'archived');
+CREATE TYPE product_status   AS ENUM ('draft', 'published', 'archived', 'private');   -- published: shown in the store. draft: being prepared. private: finished but hidden (seasonal); both stay out of the public catalogue and cannot be bought
 CREATE TYPE order_stage      AS ENUM ('quote', 'new', 'artwork', 'proof', 'approved', 'production', 'ready', 'delivery', 'delivered', 'cancelled');
 CREATE TYPE payment_method   AS ENUM ('knet', 'card', 'deema', 'cash', 'bank_transfer', 'other');
 CREATE TYPE payment_status   AS ENUM ('pending', 'paid', 'failed', 'refunded', 'partially_refunded');

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Check, LayoutGrid, List as ListIcon, Copy, ImagePlus, Languages, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, Info, LayoutGrid, List as ListIcon, Copy, ImagePlus, Languages, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { GLOSSARY, glossaryAr } from '../../shared/glossary';
 import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type Product, type ProductKind, type Selection } from '../../shared/data';
@@ -27,13 +27,32 @@ function translate(en: string): { ar: string; unknown: string[] } {
   return { ar: out, unknown };
 }
 
+/** Private · Draft · Publish: one control on every product. Private and draft both keep the product out of the store; private is for finished products you hide for a while, such as seasonal ones. */
+export function StatusSwitch({ product, compact = false }: { product: Product; compact?: boolean }) {
+  const { t } = useLang();
+  const { setProductStatus, notify } = useAdmin();
+  const opts: { id: Product['status']; l: string }[] = [{ id: 'private', l: t('Private', 'خاص') }, { id: 'draft', l: t('Draft', 'مسودة') }, { id: 'published', l: t('Publish', 'نشر') }];
+  const hint = { private: t('Hidden from the store. Kept for later, for example a seasonal product.', 'مخفي عن المتجر ومحفوظ لوقت لاحق، مثل المنتجات الموسمية.'), draft: t('Hidden while you prepare it.', 'مخفي أثناء تجهيزه.'), published: t('Visible and available to order.', 'ظاهر ومتاح للطلب.') } as const;
+  return (
+    <div className={`status-sw ${compact ? 'compact' : ''}`}>
+      <div className="seg-sm" role="radiogroup" aria-label={t('Product status', 'حالة المنتج')}>
+        {opts.map(o => (
+          <button key={o.id} type="button" role="radio" aria-checked={product.status === o.id} className={`${product.status === o.id ? 'on' : ''} s-${o.id}`}
+            onClick={() => { if (product.status !== o.id) void setProductStatus(product.id, o.id).then(ok => { if (ok) notify(o.id === 'published' ? t('Now visible in the store', 'صار ظاهراً في المتجر') : o.id === 'private' ? t('Hidden (private)', 'تم إخفاؤه (خاص)') : t('Moved to drafts', 'انتقل إلى المسودات')); }); }}>{o.l}</button>
+        ))}
+      </div>
+      {!compact && <small className="muted">{hint[product.status]}</small>}
+    </div>
+  );
+}
+
 /* ============================== LIST ============================== */
 export function ProductsPage() {
   const { t, tx } = useLang();
   const money = useMoney();
   const { products } = useAdmin();
   const [q, setQ] = useState('');
-  const [tab, setTab] = useState<'all' | 'published' | 'draft'>('all');
+  const [tab, setTab] = useState<'all' | 'published' | 'draft' | 'private'>('all');
   const [view, setView] = useState<'cards' | 'list'>(() => { try { return localStorage.getItem('prime-products-view') === 'list' ? 'list' : 'cards'; } catch { return 'cards'; } });
   const [by, setBy] = useState<'category' | 'all'>(() => { try { return localStorage.getItem('prime-products-by') === 'all' ? 'all' : 'category'; } catch { return 'category'; } });
   const remember = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* optional */ } };
@@ -48,7 +67,7 @@ export function ProductsPage() {
       <PageHead title={t('Products', 'المنتجات')} sub={t('Write each product once, in English. Arabic is generated automatically.', 'اكتب المنتج مرة واحدة بالإنجليزي، والعربي يُولَّد تلقائياً.')}
         actions={<button type="button" className="btn primary" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button>} />
       <div className="filters">
-        <Tabs value={tab} onChange={setTab} items={[{ id: 'all', label: t('All', 'الكل'), n: products.length }, { id: 'published', label: t('Live', 'منشور'), n: products.filter(p => p.status === 'published').length }, { id: 'draft', label: t('Drafts', 'مسودات'), n: products.filter(p => p.status === 'draft').length }]} />
+        <Tabs value={tab} onChange={setTab} items={[{ id: 'all', label: t('All', 'الكل'), n: products.length }, { id: 'published', label: t('Live', 'منشور'), n: products.filter(p => p.status === 'published').length }, { id: 'private', label: t('Private', 'خاص'), n: products.filter(p => p.status === 'private').length }, { id: 'draft', label: t('Drafts', 'مسودات'), n: products.filter(p => p.status === 'draft').length }]} />
         <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Search products', 'ابحث عن منتج')} aria-label={t('Search products', 'ابحث عن منتج')} />
         <div className="seg-sm" role="radiogroup" aria-label={t('Group', 'التجميع')}>
           <button type="button" role="radio" aria-checked={by === 'category'} className={by === 'category' ? 'on' : ''} onClick={() => { setBy('category'); remember('prime-products-by', 'category'); }}>{t('By category', 'حسب الفئة')}</button>
@@ -72,7 +91,7 @@ export function ProductsPage() {
                 <td>{p.kind === 'digital' ? t('Digital', 'رقمي') : p.kind === 'simple' ? t('Simple', 'بسيط') : t('Variable', 'متعدد الخيارات')}</td>
                 <td className="end num">{money(p.tiers[0][1])}</td>
                 <td className="end num">{p.sold.toLocaleString('en-US')}</td>
-                <td>{p.status === 'draft' ? <Pill tone="muted">{t('Draft', 'مسودة')}</Pill> : <Pill tone="ok">{t('Live', 'منشور')}</Pill>}</td>
+                <td><StatusSwitch product={p} compact /></td>
                 <td><span className={`ar-badge ${p.arStatus}`}><Languages size={13} />{p.arStatus === 'auto' ? t('auto', 'تلقائي') : p.arStatus === 'edited' ? t('edited', 'معدّل') : t('reviewed', 'مراجع')}</span></td>
               </tr>
             ))}</tbody>
@@ -80,17 +99,17 @@ export function ProductsPage() {
           ) : (
           <div className="pgrid">
             {g.items.map(p => (
-      <A key={p.id} to={`products/${p.slug}`} className="pitem">
+      <div key={p.id} className={`pcard-w st-${p.status}`}><A to={`products/${p.slug}`} className="pitem">
         <img src={img(p.images[0])} alt="" />
         <div className="pitem-b">
-          <div className="pitem-t"><b>{tx(p.name)}</b>{p.kind === 'digital' && <Pill tone="info">{t('Digital', 'رقمي')}</Pill>}{p.kind === 'simple' && <Pill tone="muted">{t('Simple', 'بسيط')}</Pill>}{p.status === 'draft' ? <Pill tone="muted">{t('Draft', 'مسودة')}</Pill> : <Pill tone="ok">{t('Live', 'منشور')}</Pill>}</div>
+          <div className="pitem-t"><b>{tx(p.name)}</b>{p.kind === 'digital' && <Pill tone="info">{t('Digital', 'رقمي')}</Pill>}{p.kind === 'simple' && <Pill tone="muted">{t('Simple', 'بسيط')}</Pill>}</div>
           <small className="muted">{by === 'all' && <>{tx(categories.find(c => c.id === p.cat)?.name ?? '')} · </>}{t('from', 'من')} <span className="num">{money(p.tiers[0][1])}</span></small>
           <div className="pitem-f">
             <span className="muted small num">{p.sold.toLocaleString('en-US')} {t('sold', 'مبيع')}</span>
             <span className={`ar-badge ${p.arStatus}`}><Languages size={13} />{p.arStatus === 'auto' ? t('Arabic: auto', 'العربي: تلقائي') : p.arStatus === 'edited' ? t('Arabic: edited', 'العربي: معدّل') : t('Arabic: reviewed', 'العربي: تمت مراجعته')}</span>
           </div>
         </div>
-      </A>
+      </A><StatusSwitch product={p} compact /></div>
             ))}
           </div>
           )}
@@ -221,7 +240,7 @@ function ArabicPanel({ en, ar, status, onChange }: { en: { name: string; short: 
 export function ProductEditor({ id }: { id: string }) {
   const { t, tx } = useLang();
   const money = useMoney();
-  const { products, saveProduct, notify } = useAdmin();
+  const { products, saveProduct, notify, live } = useAdmin();
   const existing = products.find(p => p.slug === id);
   const [p, setP] = useState<Product>(() => existing ? structuredClone(existing) : blankProduct());
   const [tab, setTab] = useState<'details' | 'options' | 'pricing'>('details');
@@ -252,12 +271,13 @@ export function ProductEditor({ id }: { id: string }) {
   return (
     <>
       <button type="button" className="back" onClick={() => go('products')}><ArrowLeft size={16} className="flip" />{t('Products', 'المنتجات')}</button>
-      <PageHead title={p.name.en || t('New product', 'منتج جديد')} sub={p.status === 'draft' ? t('Draft · not visible in the store', 'مسودة · غير ظاهرة في المتجر') : t('Live in the store', 'منشور في المتجر')}
+      <PageHead title={p.name.en || t('New product', 'منتج جديد')} sub={(existing?.status ?? p.status) === 'draft' ? t('Draft · not visible in the store', 'مسودة · غير ظاهرة في المتجر') : (existing?.status ?? p.status) === 'private' ? t('Private · hidden from the store, kept for later', 'خاص · مخفي عن المتجر ومحفوظ لوقت لاحق') : t('Live in the store', 'منشور في المتجر')}
         actions={<>
           {dirty && <span className="muted small">{t('Unsaved changes', 'تغييرات غير محفوظة')}</span>}
-          <button type="button" className="btn ghost" onClick={() => save()}>{t('Save', 'حفظ')}</button>
-          {p.status === 'draft' && <button type="button" className="btn primary" disabled={!p.name.en} onClick={() => save(true)}>{t('Publish', 'نشر')}</button>}
+          {!live && <button type="button" className="btn ghost" onClick={() => save()}>{t('Save', 'حفظ')}</button>}
+          {existing ? <StatusSwitch product={existing} /> : <button type="button" className="btn primary" disabled={!p.name.en} onClick={() => save(true)}>{t('Publish', 'نشر')}</button>}
         </>} />
+      {live && <div className="banner info"><Info size={18} />{t('Editing product details is not connected to the server yet. The status buttons above work now.', 'تعديل تفاصيل المنتج غير مربوط بالخادم بعد. أزرار الحالة أعلاه تعمل الآن.')}</div>}
       <Tabs value={tab} onChange={setTab} items={[{ id: 'details', label: t('Details', 'التفاصيل') }, ...(single ? [] : [{ id: 'options' as const, label: t('Print options', 'خيارات الطباعة'), n: p.options.length }]), { id: 'pricing', label: t('Pricing', 'التسعير') }]} />
 
       <AnimatePresence mode="wait">

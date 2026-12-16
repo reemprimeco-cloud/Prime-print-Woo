@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '../storage.ts';
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
-import { staffBoard } from '../staffViews.ts';
+import { staffBoard, staffProducts } from '../staffViews.ts';
 import { metaFeedXml, notifyPurchase, type MarketingConfig } from '../marketing/meta.ts';
 import { customerOrderView, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
 import { ALL_STAGES } from '../flow.ts';
@@ -379,6 +379,16 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (p.kind !== 'digital') throw new FlowError('BAD_TRANSITION', 'This product is not a digital product');
     return p;
   };
+  app.get('/staff/products', async c => { await needProducts(c); return c.json({ products: await staffProducts(pool) }); });
+  /** Show or hide a product without deleting it: published (in the store), draft (being prepared), private (finished, hidden, e.g. seasonal). */
+  app.post('/staff/products/:id/status', async c => {
+    await needProducts(c);
+    const { status } = z.object({ status: z.enum(['published', 'draft', 'private']) }).parse(await c.req.json());
+    const id = Number(c.req.param('id'));
+    const r = await pool.query<{ status: string }>("UPDATE products SET status = $2::product_status WHERE id = $1 AND status <> 'archived' RETURNING status", [id, status]);
+    if (!r.rows[0]) throw new FlowError('NOT_FOUND', 'Product not found');
+    return c.json({ ok: true, status: r.rows[0].status });
+  });
   app.get('/staff/digital-products', async c => {
     await needProducts(c);
     const rows = (await pool.query<{ id: number; name_en: string; name_ar: string | null; status: string; digital: { storageKey?: string; fileName?: string; size?: number; downloadLimit?: number; expiryDays?: number } | null }>("SELECT id, name_en, name_ar, status, digital FROM products WHERE kind = 'digital' ORDER BY id")).rows;

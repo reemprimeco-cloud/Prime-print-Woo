@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useLang } from '../shared/i18n';
 import { go } from '../shared/router';
-import { customers as seedCustomers, orders as seedOrders, products as seedProducts, stageLabel, stageTone, type Customer, type Order, type Product, type Stage } from '../shared/data';
+import { categories as sharedCategories, customers as seedCustomers, orders as seedOrders, products as seedProducts, stageLabel, stageTone, type Customer, type Order, type Product, type Stage } from '../shared/data';
 import { api, ApiError, connected } from '../shared/api';
 import { fromBoard, type Board } from './live';
 
@@ -16,6 +16,11 @@ const ROLE_PERMS: Record<Role, Perm[]> = {
   owner: ['orders.update', 'orders.cancel', 'products.edit', 'customers', 'offers', 'reports', 'revenue', 'settings'],
   employee: ['orders.update'],
 };
+type StaffProduct = { id: number; slug: string; status: Product['status']; kind: 'simple' | 'variable' | 'digital'; inStock: boolean; name: { en: string; ar: string }; short: { en: string; ar: string }; category: string | null; turnaround: number; designer: boolean; proof: boolean; arStatus: Product['arStatus']; sold: number; tiers: [number, number][]; images: string[] };
+const fromStaffProduct = (p: StaffProduct): Product => ({
+  id: p.id, slug: p.slug, cat: p.category ?? '', name: p.name, short: p.short, images: p.images, tiers: p.tiers.length ? p.tiers : [[1, 0]], options: [], turnaround: p.turnaround, proof: p.proof, designer: p.designer,
+  status: p.status, stock: p.inStock ? 'in' : 'out', sold: p.sold, arStatus: p.arStatus, kind: p.kind,
+});
 type Driver = { id: number; name: string; phone: string };
 type Ctx = {
   /** connected: talks to the server (login, real orders). Otherwise everything is sample data. */
@@ -43,6 +48,8 @@ type Ctx = {
   markPaid: (id: number, note: string) => Promise<boolean>;
   products: Product[];
   saveProduct: (p: Product) => void;
+  /** Show or hide a product without deleting it. Resolves true when it worked. */
+  setProductStatus: (id: number, status: Product['status']) => Promise<boolean>;
   toast: string | null;
   notify: (m: string) => void;
 };
@@ -66,6 +73,12 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       const b = await api.get<Board>('/staff/board');
       const m = fromBoard(b);
       setOrders(m.orders); setCustomers(m.customers); setDrivers(b.drivers); setLoadError(null);
+      const [cats, prods] = await Promise.all([
+        api.get<{ categories: { id: string; name: { en: string; ar: string }; img: string | null; count: number }[] }>('/categories'),
+        api.get<{ products: StaffProduct[] }>('/staff/products').catch(() => null),
+      ]);
+      sharedCategories.splice(0, sharedCategories.length, ...cats.categories.map(c => ({ id: c.id, name: c.name, img: c.img ?? '', count: c.count })));
+      if (prods) setProducts(prods.products.map(fromStaffProduct));
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setSession('out');
       else setLoadError(e instanceof Error ? e.message : 'Could not load orders');
@@ -131,6 +144,11 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         return act(`/staff/orders/${id}/cancel`, { reason });
       },
       markPaid: async (id, note) => act(`/staff/orders/${id}/payment`, { note }),
+      setProductStatus: async (id, status) => {
+        if (!connected) { setProducts(list => list.map(x => (x.id === id ? { ...x, status } : x))); return true; }
+        try { await api.post(`/staff/products/${id}/status`, { status }); setProducts(list => list.map(x => (x.id === id ? { ...x, status } : x))); return true; }
+        catch (e) { notify(e instanceof Error ? e.message : 'Something went wrong'); return false; }
+      },
       saveProduct: p => setProducts(list => (list.some(x => x.id === p.id) ? list.map(x => (x.id === p.id ? p : x)) : [p, ...list])),
     };
   }, [role, orders, customers, drivers, products, toast, notify, session, staffName, loadError, refresh, act]);

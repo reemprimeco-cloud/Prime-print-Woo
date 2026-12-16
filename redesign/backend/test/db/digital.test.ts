@@ -116,3 +116,23 @@ test('the owner uploads a digital file, customers then download that file; emplo
   assert.equal(await file.text(), 'NEWBYTES');
   assert.match(file.headers.get('content-disposition') ?? '', /New_Guide\.pdf/);
 });
+
+test('the owner shows or hides a product with its status; hidden products leave the catalogue and cannot be bought', { skip }, async () => {
+  const owner = await login('owner@example.com'), worker = await login('staff@example.com');
+  assert.equal((await app.request('/staff/products')).status, 401);
+  assert.equal((await app.request('/staff/products', { headers: { cookie: worker } })).status, 403);
+  const all = await (await app.request('/staff/products', { headers: { cookie: owner } })).json();
+  assert.ok(all.products.some((p: { id: number; status: string }) => p.id === 6 && p.status === 'published'));
+  const slugOf = (list: { products: { id: number; slug: string }[] }) => list.products.map(p => p.id);
+  for (const s of ['private', 'draft']) {
+    assert.equal((await app.request('/staff/products/6/status', json(owner, { status: s }))).status, 200);
+    assert.ok(!slugOf(await (await app.request('/products')).json()).includes(6));                       // gone from the public catalogue
+    assert.equal((await app.request('/products/pen')).status, 404);
+    assert.equal(await code(() => tx(db => createOrder(db, { contact, paymentMethod: 'knet', lines: [{ productId: 6, qty: 1 }], delivery: { method: 'pickup' } }))), 'PRODUCT_UNAVAILABLE');
+    assert.ok((await (await app.request('/staff/products', { headers: { cookie: owner } })).json()).products.some((p: { id: number; status: string }) => p.id === 6 && p.status === s));   // still there for staff
+  }
+  assert.equal((await app.request('/staff/products/6/status', json(owner, { status: 'archived' }))).status, 400);
+  assert.equal((await app.request('/staff/products/6/status', json(worker, { status: 'published' }))).status, 403);
+  assert.equal((await app.request('/staff/products/6/status', json(owner, { status: 'published' }))).status, 200);
+  assert.ok(slugOf(await (await app.request('/products')).json()).includes(6));
+});

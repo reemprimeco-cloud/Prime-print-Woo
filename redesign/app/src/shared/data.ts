@@ -35,7 +35,8 @@ export type Product = {
   designer: boolean; // "Design online" available
   /** Size-and-quantity calculators priced on the server from the live site's own formulas. */
   calc?: 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards';
-  status: 'published' | 'draft';
+  /** published: in the store. draft: being prepared. private: finished but hidden (for example a seasonal product). Hidden products cannot be bought. */
+  status: 'published' | 'draft' | 'private';
   stock: 'in' | 'out';
   sold: number;
   /** Arabic text status, produced on save from the English source. */

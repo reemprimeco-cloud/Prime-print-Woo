@@ -423,3 +423,12 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .dfiles-n { display: grid; gap: 2px; }
 .dfiles-s { grid-column: 1 / -1; display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
 .dfiles-s label { display: flex; align-items: center; gap: 8px; }
+
+.pcard-w { display: grid; gap: 8px; align-content: start; }
+.pcard-w.st-draft .pitem, .pcard-w.st-private .pitem { opacity: .72; }
+.status-sw { display: grid; gap: 4px; }
+.status-sw .seg-sm { display: inline-grid; grid-template-columns: repeat(3, auto); width: max-content; max-width: 100%; }
+.status-sw.compact .seg-sm { width: 100%; grid-template-columns: repeat(3, 1fr); }
+.status-sw .seg-sm button.on.s-published { background: var(--ok-wash, #dff3e8); color: var(--ok, #15693d); }
+.status-sw .seg-sm button.on.s-private { background: var(--soft); color: var(--ink); }
+.status-sw .seg-sm button.on.s-draft { background: var(--warn-wash, #fdf0d5); color: var(--warn, #8a5a00); }
