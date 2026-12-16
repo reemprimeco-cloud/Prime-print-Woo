@@ -14,6 +14,9 @@ import ProductPage from './pages/Product';
 import { CartPage, CheckoutPage, ConfirmationPage } from './pages/Checkout';
 import AccountPage from './pages/Account';
 import AboutPage, { DesignerPage } from './pages/About';
+import TrackPage from './pages/Track';
+import { connected } from '../shared/api';
+import { hydrateCatalog } from './catalog';
 
 function Router() {
   const r = useRoute();
@@ -29,6 +32,7 @@ function Router() {
     case 'cart': page = <CartPage />; break;
     case 'checkout': page = <CheckoutPage />; break;
     case 'order-received': page = <ConfirmationPage />; break;
+    case 'track': page = <TrackPage number={r[1]} token={r[2]} key={r[1]} />; break;
     case 'account': page = <AccountPage tab={r[1]} id={r[2]} />; break;
     case 'about': page = <AboutPage />; break;
     case 'designer': page = <DesignerPage />; break;
@@ -51,6 +55,10 @@ function Router() {
 }
 
 initRadioKeys();
+// Connected site: load the real catalogue first. If the server is unreachable, say so instead of showing sample data as if it were real.
+const boot = connected ? hydrateCatalog() : Promise.resolve();
+boot.then(() => start(), () => { document.getElementById('root')!.innerHTML = '<p style="font:16px system-ui;padding:32px">The store could not load. Please try again in a moment.</p>'; });
+function start() {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
@@ -62,3 +70,4 @@ createRoot(document.getElementById('root')!).render(
     </MotionConfig>
   </StrictMode>,
 );
+}

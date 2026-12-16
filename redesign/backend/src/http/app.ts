@@ -9,7 +9,7 @@ import { createSession, destroySession, findSession } from '../auth/sessions.ts'
 import { can, type Role } from '../auth/permissions.ts';
 import { loadCatalog } from '../catalog.ts';
 import { createOrder, OrderError } from '../orders.ts';
-import { advance, assignDriver, cancelOrder, decideProof, FlowError, sendProof, type Actor } from '../orderFlow.ts';
+import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { customerOrderView, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
 import { ALL_STAGES } from '../flow.ts';
@@ -23,6 +23,7 @@ export type AppConfig = {
   sessionDays: number;
   rateLimit: boolean;
   trustProxy: boolean;            // read the client IP from X-Forwarded-For (only behind your own proxy)
+  testMode?: boolean;             // TEST SITE: enables the fake payment button. Must be off in production.
 };
 export type AppDeps = { pool: Pool; mailer: Mailer; apple: AppleVerifier; config: AppConfig };
 
@@ -64,7 +65,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.use('*', async (c, next) => {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
       const origin = c.req.header('origin');
-      if (origin && !config.allowedOrigins.includes(origin)) return c.json({ error: 'BAD_ORIGIN', message: 'Request not allowed from this origin' }, 403);
+      const sameOrigin = (() => { try { return !!origin && new URL(origin).host === c.req.header('host'); } catch { return false; } })();   // site and API served together
+      if (origin && !sameOrigin && !config.allowedOrigins.includes(origin)) return c.json({ error: 'BAD_ORIGIN', message: 'Request not allowed from this origin' }, 403);
       const ct = c.req.header('content-type') ?? '';
       if (!ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
     }
@@ -189,6 +191,12 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
 
   // ───────────── catalogue and live price (public) ─────────────
+  app.get('/categories', async c => {
+    const rows = (await pool.query<{ slug: string; name_en: string; name_ar: string; image: string | null; n: number }>(
+      `SELECT c.slug, c.name_en, c.name_ar, m.storage_key AS image, (SELECT count(*)::int FROM products p WHERE p.category_id = c.id AND p.status = 'published') AS n
+         FROM categories c LEFT JOIN media m ON m.id = c.image_id ORDER BY c.position, c.id`)).rows;
+    return c.json({ categories: rows.map(r => ({ id: r.slug, name: { en: r.name_en, ar: r.name_ar }, img: r.image, count: r.n })) });
+  });
   app.get('/products', async c => c.json({ products: await publicProducts(pool, { category: c.req.query('category') }) }));
   app.get('/products/:slug', async c => {
     const p = (await publicProducts(pool, { slug: c.req.param('slug') }))[0];
@@ -304,6 +312,12 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { reason } = z.object({ reason: z.string().max(300) }).parse(await c.req.json());
     return c.json(await withTx(pool, db => cancelOrder(db, actor, Number(c.req.param('id')), reason)));
   });
+  app.post('/staff/orders/:id/payment', async c => {
+    const { actor } = await requireStaff(c);
+    const { note } = z.object({ note: z.string().max(300) }).parse(await c.req.json());
+    await withTx(pool, db => markPaid(db, actor, Number(c.req.param('id')), note));
+    return c.json({ ok: true });
+  });
   app.post('/staff/orders/:id/notes', async c => {
     const { actor } = await requireStaff(c);
     if (!can(actor.role, 'orders.update')) throw new FlowError('FORBIDDEN', 'You cannot change orders');
@@ -311,6 +325,15 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await pool.query("INSERT INTO order_events (order_id, actor_staff, kind, note) VALUES ($1,$2,'note',$3)", [Number(c.req.param('id')), actor.id, text]);
     return c.json({ ok: true }, 201);
   });
+
+  // TEST SITE ONLY. Absent unless testMode is on, so a production build has no way to "pay" without the gateway.
+  if (config.testMode) {
+    app.post('/test/orders/:number/pay', async c => {
+      const { o } = await orderFor(c, c.req.param('number'), true);
+      await withTx(pool, db => simulatePaid(db, o.id));
+      return c.json({ ok: true });
+    });
+  }
 
   return app;
 }

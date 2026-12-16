@@ -4,12 +4,17 @@
 //   ALLOWED_ORIGINS  comma-separated browser origins allowed to call the API, e.g. https://primekw.net,https://admin.primekw.net
 //   PORT             default 8787
 //   NODE_ENV=production turns on Secure cookies and the proxy header
+//   TEST_MODE=1      TEST SITE ONLY: fake payment button (refused when NODE_ENV=production)
+//   STORE_DIR / ADMIN_DIR  built storefront / admin folders to serve from this same server (same origin: no CORS, cookies just work)
 import { serve } from '@hono/node-server';
+import { serveStatic } from '@hono/node-server/serve-static';
 import { createPool } from './db/pool.ts';
 import { buildApp, type AppleVerifier, type Mailer } from './http/app.ts';
 
 const need = (k: string) => { const v = process.env[k]; if (!v) { console.error(`Missing ${k}`); process.exit(1); } return v; };
 const prod = process.env.NODE_ENV === 'production';
+const testMode = process.env.TEST_MODE === '1';
+if (prod && testMode) { console.error('TEST_MODE must not be on in production'); process.exit(1); }
 const pepper = need('CODE_PEPPER');
 if (prod && pepper.length < 32) { console.error('CODE_PEPPER must be at least 32 characters in production'); process.exit(1); }
 
@@ -20,8 +25,18 @@ const apple: AppleVerifier = { verify: async () => { throw new Error('Sign in wi
 
 const app = buildApp({
   pool: createPool(need('DATABASE_URL')), mailer, apple,
-  config: { cookieSecure: prod, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: pepper, sessionDays: 30, rateLimit: true, trustProxy: prod },
+  config: { cookieSecure: prod, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: pepper, sessionDays: 30, rateLimit: true, trustProxy: prod, testMode },
 });
+
+// One server for the API and both sites, so the browser talks to its own origin.
+const storeDir = process.env.STORE_DIR, adminDir = process.env.ADMIN_DIR;
+if (storeDir) app.use('/img/*', serveStatic({ root: storeDir }));
+if (adminDir) {
+  app.get('/admin', c => c.redirect('/admin/'));
+  app.use('/admin/*', serveStatic({ root: adminDir, rewriteRequestPath: p => p.replace(/^\/admin/, '') || '/' }));
+  app.get('/admin/', serveStatic({ path: `${adminDir}/admin.html` }));
+}
+if (storeDir) app.get('/', serveStatic({ path: `${storeDir}/store.html` }));
 const port = Number(process.env.PORT ?? 8787);
 serve({ fetch: app.fetch, port });
 console.log(`API listening on :${port}`);

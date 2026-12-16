@@ -8,7 +8,8 @@
     "build:store": "APP=store vite build",
     "build:admin": "APP=admin vite build",
     "build": "npm run build:store && npm run build:admin",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:connected": "VITE_CONNECTED=1 APP=store vite build && VITE_CONNECTED=1 APP=admin vite build && cp -r public/img dist-connected/store/ 2>/dev/null; true"
   },
   "dependencies": {
     "embla-carousel-react": "^8.5.1",

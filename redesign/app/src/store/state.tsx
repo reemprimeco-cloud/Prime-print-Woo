@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { connected } from '../shared/api';
 import { products, type Address, type Product, type Selection, priceOf } from '../shared/data';
 
 /** `custom` carries a price calculated outside the option matrix (paper bags). */
-export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string }; custom?: { total: number; qty: number; spec: string[] } };
-export type PlacedOrder = { number: string; total: number; method: 'upayments' | 'deema'; lines: CartLine[]; address?: Address; pickup: boolean; email: string };
+export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string }; custom?: { total: number; qty: number; spec: string[]; api?: Record<string, unknown> } };
+export type PlacedOrder = { number: string; total: number; method: 'upayments' | 'deema'; lines: CartLine[]; address?: Address; pickup: boolean; email: string; accessToken?: string };
 
 /** Sign-in is by email (password or a 6-digit email code), plus Sign in with
  *  Apple, which App Store review requires once the store ships as an iOS app.
@@ -42,12 +43,12 @@ export function lineView(l: CartLine) {
 export const COUPONS: Record<string, number> = { PRIME10: 0.1, WELCOME5: 0.05 };
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [cart, setCart] = useState<CartLine[]>(() => [
+  const [cart, setCart] = useState<CartLine[]>(() => connected ? [] : [
     { key: 'seed-1', productId: 101, sel: { qty: '500', size: '9x5', paper: 'st400', sides: 's2', finish: 'round' }, artwork: { kind: 'upload', file: 'bloom-cafe-cards.pdf' } },
   ]);
   const [coupon, setCoupon] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  const [addresses, setAddresses] = useState<Address[]>([
+  const [addresses, setAddresses] = useState<Address[]>(connected ? [] : [
     { id: 'home', label: 'Home', governorate: 'hawalli', area: 'Salmiya', block: '10', street: 'Baghdad St', avenue: '3', house: '27', floor: '2', apartment: '5', isDefault: true },
   ]);
   const [lastOrder, setLastOrder] = useState<PlacedOrder | null>(null);

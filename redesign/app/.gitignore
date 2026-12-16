@@ -1,1 +1,3 @@
 dist/
+dist-connected/
+node_modules/

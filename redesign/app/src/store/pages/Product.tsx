@@ -83,7 +83,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       return;
     }
-    add(p, sel, { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value) } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec } : undefined);
+    add(p, sel, { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 

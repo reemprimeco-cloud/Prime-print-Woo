@@ -1,0 +1,42 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ApiError, api, connected } from '../shared/api';
+import { lineView, type CartLine } from './state';
+
+/** A cart line as the server wants it: choices only, never a price. */
+export function toOrderLine(l: CartLine) {
+  const art = l.artwork.kind === 'upload' ? 'uploaded' : l.artwork.kind;
+  if (l.custom?.api) return { productId: l.productId, qty: l.custom.qty, artwork: art, ...l.custom.api };
+  const { qty, ...options } = l.sel as Record<string, string>;
+  return { productId: l.productId, qty: Number(qty), options, artwork: art };
+}
+
+export type Totals = { subtotal: number; discount: number; delivery: number; total: number };
+
+/**
+ * The numbers the customer will be charged, from the server (the preview computes them locally). While the server answers,
+ * or when it cannot, the local figures are shown, so the page never goes blank. The order itself is always priced on the server.
+ */
+export function useDisplayTotals(cart: CartLine[], coupon: string | null, method: 'delivery' | 'pickup', local: { subtotal: number; discount: number; delivery: number }) {
+  const [srv, setSrv] = useState<Totals | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const body = useMemo(() => JSON.stringify({ lines: cart.map(toOrderLine), couponCode: coupon ?? undefined, delivery: method }), [cart, coupon, method]);
+  useEffect(() => {
+    if (!connected || !cart.length) { setSrv(null); return; }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      api.post('/price', JSON.parse(body)).then(r => { if (live) { setSrv(r.totals); setError(r.totals ? null : (r.lines.find((l: { error?: { message: string } }) => l.error)?.error?.message ?? null)); } })
+        .catch(e => { if (live) { setSrv(null); setError(e instanceof ApiError ? e.message : null); } });
+    }, 250);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [body, cart.length]);
+  const localTotal = Math.round((local.subtotal - local.discount + local.delivery) * 1000) / 1000;
+  const t: Totals = srv ?? { subtotal: local.subtotal, discount: local.discount, delivery: local.delivery, total: localTotal };
+  return { ...t, fromServer: !!srv, error };
+}
+
+/** Checks a coupon code with the server (connected site) or the sample list (preview). Resolves to an error message, or null when the code is fine. */
+export async function checkCoupon(code: string, cart: CartLine[]): Promise<string | null> {
+  try { await api.post('/price', { lines: cart.map(toOrderLine), couponCode: code }); return null; }
+  catch (e) { return e instanceof ApiError ? e.message : 'Could not check the code'; }
+}
+void lineView;

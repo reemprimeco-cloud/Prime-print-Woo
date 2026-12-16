@@ -10,7 +10,8 @@ export default defineConfig({
   base: './',
   plugins: [react(), viteSingleFile({ removeViteModuleLoader: true })],
   build: {
-    outDir: `dist/${app}`,
+    // VITE_CONNECTED=1 builds the connected test site into its own folder, so the preview build is never touched
+    outDir: `${process.env.VITE_CONNECTED === '1' ? 'dist-connected' : 'dist'}/${app}`,
     emptyOutDir: true,
     rollupOptions: { input: `${app}.html` },
   },

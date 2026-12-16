@@ -1,0 +1,66 @@
+import { useEffect, useState } from 'react';
+import { AlertCircle, Check } from 'lucide-react';
+import { useLang, useMoney } from '../../shared/i18n';
+import { ApiError, api } from '../../shared/api';
+import { go } from '../../shared/router';
+import { A } from '../ui';
+
+type View = {
+  number: string; stage: string; flow: string[]; deliveryMethod: 'delivery' | 'pickup'; proof: { required: boolean; status: string };
+  totals: { subtotal: number; discount: number; delivery: number; total: number }; payment: { method: string; status: string } | null;
+  items: { name: { en: string; ar: string }; qty: number; total: number; spec: { group: { en: string; ar: string }; value: { en: string; ar: string } }[] }[];
+};
+const LABEL: Record<string, { en: string; ar: string }> = {
+  new: { en: 'Order received', ar: 'استلمنا الطلب' }, artwork: { en: 'Artwork check', ar: 'مراجعة الملف' }, proof: { en: 'Proof for your approval', ar: 'بروفة لموافقتك' },
+  approved: { en: 'Proof approved', ar: 'تم اعتماد البروفة' }, production: { en: 'Printing', ar: 'الطباعة' }, ready: { en: 'Ready', ar: 'جاهز' },
+  delivery: { en: 'Out for delivery', ar: 'خرج للتوصيل' }, delivered: { en: 'Delivered', ar: 'تم التسليم' }, cancelled: { en: 'Cancelled', ar: 'ملغي' },
+};
+
+/** Follow an order with the link from the confirmation: no account needed. */
+export default function TrackPage({ number, token }: { number: string; token: string }) {
+  const { t, lang } = useLang();
+  const money = useMoney();
+  const [v, setV] = useState<View | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => api.get<{ order: View }>(`/orders/${encodeURIComponent(number)}?token=${encodeURIComponent(token)}`).then(r => setV(r.order)).catch(e => setErr(e instanceof ApiError && e.status === 404 ? t('We could not find this order. Check the link in your confirmation.', 'لم نجد هذا الطلب. تأكد من الرابط في رسالة التأكيد.') : t('Something went wrong. Try again.', 'حدث خطأ. حاول مرة أخرى.')));
+  useEffect(() => { void load(); }, [number, token]); // eslint-disable-line
+  const act = async (path: string, body: unknown) => { setBusy(true); setErr(''); try { await api.post(`/orders/${encodeURIComponent(number)}/${path}?token=${encodeURIComponent(token)}`, body); await load(); } catch (e) { setErr(e instanceof ApiError ? e.message : 'Error'); } setBusy(false); };
+
+  if (err && !v) return <div className="wrap page narrow"><p className="field-err" role="alert"><AlertCircle size={14} />{err}</p><A to="" className="btn ghost">{t('Back to the shop', 'العودة للمتجر')}</A></div>;
+  if (!v) return <div className="wrap page narrow"><p className="muted">{t('Loading…', 'جارٍ التحميل…')}</p></div>;
+  const idx = v.flow.indexOf(v.stage);
+  return (
+    <div className="wrap page narrow">
+      <div className="page-h"><h1>{t('Order', 'الطلب')} <span className="num">{v.number}</span></h1><p className="muted">{LABEL[v.stage] ? (lang === 'ar' ? LABEL[v.stage].ar : LABEL[v.stage].en) : v.stage}{v.payment ? ` · ${v.payment.status === 'paid' ? t('Paid', 'مدفوع') : t('Payment pending', 'الدفع معلّق')}` : ''}</p></div>
+      {v.stage !== 'cancelled' && (
+        <ol className="track-steps" aria-label={t('Order progress', 'تقدّم الطلب')}>
+          {v.flow.map((s, i) => <li key={s} className={i < idx ? 'done' : i === idx ? 'now' : ''} aria-current={i === idx ? 'step' : undefined}><span>{i < idx ? <Check size={14} /> : i + 1}</span>{lang === 'ar' ? LABEL[s]?.ar : LABEL[s]?.en}</li>)}
+        </ol>
+      )}
+      {v.stage === 'proof' && (
+        <div className="test-box"><b>{t('Your proof is ready', 'بروفتك جاهزة')}</b>
+          <p>{t('Approve it so we can start printing, or tell us what to change.', 'اعتمدها لنبدأ الطباعة، أو أخبرنا بما يجب تعديله.')}</p>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => act('proof', { decision: 'approved' })}>{t('Approve proof', 'اعتماد البروفة')}</button>
+        </div>
+      )}
+      <section className="co-sec">
+        {v.items.map((i, k) => (
+          <div key={k} className="track-item"><b>{lang === 'ar' ? i.name.ar : i.name.en}</b> <span className="muted num">× {i.qty}</span><span className="num">{money(i.total)}</span>
+            <small className="muted">{i.spec.map(s => `${lang === 'ar' ? s.value.ar : s.value.en}`).join(' · ')}</small></div>
+        ))}
+        <dl className="totals">
+          <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(v.totals.subtotal)}</dd></div>
+          {v.totals.discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(v.totals.discount)}</dd></div>}
+          <div><dt>{v.deliveryMethod === 'pickup' ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{v.totals.delivery ? money(v.totals.delivery) : t('Free', 'مجاناً')}</dd></div>
+          <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(v.totals.total)}</dd></div>
+        </dl>
+      </section>
+      {err && <p className="field-err" role="alert"><AlertCircle size={14} />{err}</p>}
+      <div className="btns">
+        {v.stage === 'new' && <button type="button" className="btn danger-ghost" disabled={busy} onClick={() => { if (confirm(t('Cancel this order?', 'إلغاء هذا الطلب؟'))) void act('cancel', {}); }}>{t('Cancel order', 'إلغاء الطلب')}</button>}
+        <button type="button" className="btn ghost" onClick={() => go('shop')}>{t('Keep shopping', 'متابعة التسوّق')}</button>
+      </div>
+    </div>
+  );
+}

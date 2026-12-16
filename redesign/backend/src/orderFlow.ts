@@ -135,3 +135,26 @@ export async function cancelOrder(db: Db, actor: Actor, orderId: number, reason?
   await event(db, o, actor, 'cancelled', { from: o.stage, to: 'cancelled', note: reason, data: paid ? { refundDue: true } : undefined });
   return { refundDue: paid };
 }
+
+async function settle(db: Db, o: OrderRow, a: Actor, kind: string, note: string | null) {
+  const r = await db.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1 AND status = 'pending'", [o.id]);
+  if (!r.rowCount) throw new FlowError('BAD_TRANSITION', 'There is no pending payment on this order');
+  await event(db, o, a, kind, { note: note ?? undefined });
+}
+
+/** The owner records a payment received outside the gateway (cash, bank transfer, or a gateway fix). A reason is required. */
+export async function markPaid(db: Db, actor: Actor, orderId: number, note: string) {
+  const a = staff(actor);
+  if (!can(a.role, 'payments.update')) throw new FlowError('FORBIDDEN', 'Only the owner records payments');
+  if (!note?.trim()) throw new FlowError('NOTE_REQUIRED', 'Say how the payment was received');
+  const o = await lock(db, orderId);
+  if (o.stage === 'cancelled') throw new FlowError('ALREADY_FINAL', 'This order is cancelled');
+  await settle(db, o, a, 'payment_recorded', note);
+}
+
+/** TEST SITE ONLY: stands in for the payment gateway so the whole order path can be tried. The HTTP route exists only when testMode is on. */
+export async function simulatePaid(db: Db, orderId: number) {
+  const o = await lock(db, orderId);
+  if (o.stage === 'cancelled') throw new FlowError('ALREADY_FINAL', 'This order is cancelled');
+  await settle(db, o, { kind: 'customer' }, 'payment_test', 'Test payment (no money moved)');
+}

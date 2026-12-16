@@ -10,6 +10,8 @@ export type StickerModel = CalcModel;
 export type StickerResult = {
   valid: boolean; error: string; total: number; unit: number; qty: number;
   spec: string[]; rows: { l: string; v: string }[];
+  /** The choices in the form the server takes them (no prices). */
+  api: Record<string, unknown>;
 };
 
 const SHAPES = [
@@ -131,7 +133,8 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
   const [last, setLast] = useState({ total: 0, unit: 0 });
   useEffect(() => { if (res.ok) setLast({ total: res.total, unit: res.unit }); }, [res]);
   useEffect(() => {
-    onChange({ valid: res.ok, error, total: res.ok ? res.total : last.total, unit: res.ok ? res.unit : last.unit, qty: res.ok ? i.qty : lastGood.qty, spec, rows });
+    const apiInput = die ? { diecut: { w: i.w, h: i.h, lamination: i.lamination, sides: i.sides, shape: i.shape } } : { sticker: { w: i.w, h: i.h, ...(uv ? { cutting: i.extra } : { lamination: i.extra, shape: i.shape }) } };
+    onChange({ api: apiInput, valid: res.ok, error, total: res.ok ? res.total : last.total, unit: res.ok ? res.unit : last.unit, qty: res.ok ? i.qty : lastGood.qty, spec, rows });
   }, [res, error, i, rows.length, lang]); // eslint-disable-line
 
   const label = nest.kind === 'roll'

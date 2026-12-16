@@ -217,3 +217,30 @@ test('sign-in endpoints are rate limited per client when the limiter is on', { s
   for (let i = 0; i < 12; i++) last = (await call('POST', '/auth/login', { body: { email: 'rl@example.com', password: 'x' }, a: limited })).status;
   assert.equal(last, 429);
 });
+
+test('categories are public; the owner records payments, the employee cannot', { skip }, async () => {
+  const cats = await get('/categories');
+  assert.equal(cats.status, 200);
+  assert.ok(Array.isArray(cats.body.categories));
+  const placed = (await post('/orders', orderBody('paytest@example.com'))).body.order;
+  const emp = await staffLogin('staff@example.com');
+  const own = await staffLogin('owner@example.com');
+  const id = (await get('/staff/orders?stage=new', own.cookie)).body.orders.find((o: { number: string }) => o.number === placed.number).id;
+  assert.equal((await post(`/staff/orders/${id}/payment`, { note: 'cash' }, emp.cookie)).status, 403);
+  assert.equal((await post(`/staff/orders/${id}/payment`, { note: '' }, own.cookie)).status, 422);          // a reason is required
+  assert.equal((await post(`/staff/orders/${id}/payment`, { note: 'Cash at the shop' }, own.cookie)).status, 200);
+  assert.equal((await post(`/staff/orders/${id}/payment`, { note: 'again' }, own.cookie)).status, 409);       // nothing pending any more
+  const detail = await get(`/staff/orders/${id}`, own.cookie);
+  assert.equal(detail.body.order.payment.status, 'paid');
+  assert.ok(detail.body.order.events.some((e: { kind: string; note: string }) => e.kind === 'payment_recorded' && e.note === 'Cash at the shop'));
+});
+
+test('the fake payment exists only on a test site', { skip }, async () => {
+  const placed = (await post('/orders', orderBody('faketest@example.com'))).body.order;
+  const url = `/test/orders/${placed.number}/pay?token=${placed.accessToken}`;
+  assert.equal((await post(url, {})).status, 404);                                                   // production-like config: no such route
+  const testApp = buildApp({ pool: pool!, mailer, apple, config: { ...config, testMode: true } });
+  assert.equal((await call('POST', url.replace(placed.accessToken, 'wrong'), { body: {}, a: testApp })).status, 404);   // still needs the order's own token
+  assert.equal((await call('POST', url, { body: {}, a: testApp })).status, 200);
+  assert.equal((await call('GET', `/orders/${placed.number}?token=${placed.accessToken}`, { a: testApp })).body.order.payment.status, 'paid');
+});

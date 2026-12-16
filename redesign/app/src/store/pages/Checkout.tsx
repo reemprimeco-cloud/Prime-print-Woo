@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, Building2, Check, CheckCircle2, FileText, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
@@ -7,6 +7,8 @@ import { go } from '../../shared/router';
 import { plural } from '../../shared/plural';
 import { A, Arrow, Deema, Empty, WaLink } from '../ui';
 import { COUPONS, lineView, productById, useStore } from '../state';
+import { ApiError, api, connected } from '../../shared/api';
+import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
 
 const DELIVERY_FEE = 2;
 
@@ -14,12 +16,14 @@ const DELIVERY_FEE = 2;
 export function CartPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
-  const { cart, remove, subtotal, coupon, setCoupon, discount } = useStore();
+  const { cart, remove, subtotal: localSub, coupon, setCoupon, discount: localDisc } = useStore();
+  const { subtotal, discount } = useDisplayTotals(cart, coupon, 'delivery', { subtotal: localSub, discount: localDisc, delivery: 0 });
   const [code, setCode] = useState(coupon ?? '');
   const [cErr, setCErr] = useState('');
-  const apply = () => {
+  const apply = async () => {
     const c = code.trim().toUpperCase();
     if (!c) return;
+    if (connected) { const err = await checkCoupon(c, cart); if (err) setCErr(err); else { setCoupon(c); setCErr(''); } return; }
     if (COUPONS[c]) { setCoupon(c); setCErr(''); } else setCErr(t('That code is not valid or has expired.', 'الكود غير صالح أو منتهي الصلاحية.'));
   };
   if (!cart.length) return <div className="wrap page"><Empty title={t('Your cart is empty', 'سلتك فارغة')} body={t('Start with business cards or stickers. Prices update live as you choose.', 'ابدأ ببطاقات الأعمال أو الملصقات، والأسعار تتحدّث مباشرة مع اختياراتك.')} action={<A to="shop" className="btn primary">{t('Browse products', 'تصفّح المنتجات')}</A>} /></div>;
@@ -96,7 +100,8 @@ function Field({ id, label, error, children, hint, optional }: { id: string; lab
 export function CheckoutPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
-  const { cart, subtotal, discount, user, addresses, saveAddress, setLastOrder, clear } = useStore();
+  const { cart, subtotal: localSub, discount: localDisc, coupon, user, addresses, saveAddress, setLastOrder, clear } = useStore();
+  const attempt = useRef(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now()));
   const saved = addresses.find(a => a.isDefault) ?? addresses[0];
   const [useSaved, setUseSaved] = useState<string>(saved ? saved.id : 'new');
   const [pickup, setPickup] = useState(false);
@@ -114,8 +119,37 @@ export function CheckoutPage() {
   useEffect(() => { if (!cart.length && !busy) go('cart'); }, [cart.length, busy]);
 
   const gov = governorates.find(g => g.id === f.gov);
-  const delivery = pickup ? 0 : DELIVERY_FEE;
-  const total = Math.round((subtotal - discount + delivery) * 1000) / 1000;
+  const localDelivery = pickup ? 0 : DELIVERY_FEE;
+  const { subtotal, discount, delivery, total } = useDisplayTotals(cart, coupon, pickup ? 'pickup' : 'delivery', { subtotal: localSub, discount: localDisc, delivery: localDelivery });
+
+  /** Connected site: the order is created on the server, which prices it again from the catalogue. */
+  const placeOrder = async () => {
+    setBusy(true);
+    try {
+      let address: Address | undefined = addresses.find(a => a.id === useSaved);
+      if (!pickup && useSaved === 'new') address = { id: `a${Date.now()}`, label: t('Home', 'المنزل'), governorate: f.gov, area: f.area, block: f.block, street: f.street, avenue: f.avenue, house: f.house, floor: f.floor, apartment: f.apt, notes: f.notes, isDefault: !addresses.length };
+      const phone = `+965${f.phone.replace(/\D/g, '')}`;
+      const gi = address ? governorates.findIndex(g => g.id === address!.governorate) : -1;
+      const ai = gi >= 0 && address ? governorates[gi].areas.findIndex(x => x.en === address!.area) : -1;
+      const { order } = await api.post('/orders', {
+        contact: { email: f.email.trim(), name: f.name.trim(), phone },
+        lines: cart.map(toOrderLine),
+        delivery: pickup || !address ? { method: 'pickup' } : { method: 'delivery', address: { governorateId: gi + 1, areaId: (gi + 1) * 100 + ai + 1, block: address.block, street: address.street, avenue: address.avenue || undefined, house: address.house || undefined, floor: address.floor || undefined, apartment: address.apartment || undefined, notes: address.notes || undefined, recipient: f.name.trim(), phone } },
+        couponCode: coupon ?? undefined, paymentMethod: f.pay === 'deema' ? 'deema' : 'knet', whatsappOptin: f.whatsapp,
+        company: f.company ? { name: f.companyName.trim(), taxNumber: f.crn.trim() || undefined } : undefined,
+      }, { 'Idempotency-Key': attempt.current });
+      if (!pickup && useSaved === 'new' && f.remember && address) saveAddress(address);
+      setLastOrder({ number: order.number, total: order.total, method: f.pay as 'upayments' | 'deema', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken });
+      clear();
+      go('order-received');
+    } catch (e) {
+      setBusy(false);
+      const err = e as ApiError, map: Record<string, keyof Errors> = { email: 'email', name: 'name', phone: 'phone', recipientPhone: 'phone', block: 'block', street: 'street', area: 'area', pay: 'pay' };
+      const k = map[err.field ?? ''];
+      setErrors(k ? { [k]: err.message } : { pay: err.message });
+      document.getElementById(`f-${k ?? 'pay'}`)?.scrollIntoView({ block: 'center' });
+    }
+  };
 
   const validate = (): Errors => {
     const e: Errors = {};
@@ -147,6 +181,7 @@ export function CheckoutPage() {
       first?.focus({ preventScroll: true });
       return;
     }
+    if (connected) { void placeOrder(); return; }
     setBusy(true);
     window.setTimeout(() => {
       if (payFail) { setBusy(false); setErrors({ pay: t('KNET declined the payment. No money was taken. Try again or choose Deema.', 'رفضت كي نت عملية الدفع ولم يُخصم أي مبلغ. حاول مجدداً أو اختر ديما.') }); return; }
@@ -278,7 +313,7 @@ export function CheckoutPage() {
             {f.pay === 'deema' && <Deema total={total} />}
             <label className={`check ${errors.terms ? 'has-err' : ''}`}><input id="f-terms" type="checkbox" checked={f.terms} onChange={e => set('terms', e.target.checked)} aria-invalid={!!errors.terms} /><span>{t('I agree to the terms and confirm my artwork is mine to print.', 'أوافق على الشروط وأؤكد أن لدي حق طباعة التصميم.')}</span></label>
             {errors.terms && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.terms}</p>}
-            <label className="demo-toggle"><input type="checkbox" checked={payFail} onChange={e => setPayFail(e.target.checked)} /> {t('Prototype: simulate a declined payment', 'للنموذج: محاكاة رفض الدفع')}</label>
+            {!connected && <label className="demo-toggle"><input type="checkbox" checked={payFail} onChange={e => setPayFail(e.target.checked)} /> {t('Prototype: simulate a declined payment', 'للنموذج: محاكاة رفض الدفع')}</label>}
           </section>
         </div>
 
@@ -308,22 +343,34 @@ export function ConfirmationPage() {
   const money = useMoney();
   const { lastOrder } = useStore();
   const o = lastOrder ?? { number: 'PP-10499', total: 22.75, method: 'upayments' as const, lines: [], pickup: false, email: 'you@example.com' };
+  const [paid, setPaid] = useState(false);
+  const [payErr, setPayErr] = useState('');
+  const testPay = async () => { try { await api.post(`/test/orders/${o.number}/pay?token=${o.accessToken}`); setPaid(true); } catch (e) { setPayErr(e instanceof ApiError ? e.message : 'Could not record the test payment'); } };
   const needsProof = o.lines.some(l => productById(l.productId).proof);
   const steps = useMemo(() => [
 
-    { h: t('Order received', 'استلمنا طلبك'), p: t('Paid and confirmed.', 'تم الدفع والتأكيد.'), done: true },
+    { h: t('Order received', 'استلمنا طلبك'), p: connected && !paid ? t('Waiting for payment (test site).', 'بانتظار الدفع (موقع تجريبي).') : t('Paid and confirmed.', 'تم الدفع والتأكيد.'), done: true },
     { h: t('Artwork check', 'مراجعة الملف'), p: t('Our team checks the size, margins and colours.', 'نراجع المقاس والهوامش والألوان.') },
     ...(needsProof ? [{ h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('Sent to your email and WhatsApp, usually the same day.', 'تصلك على الإيميل وواتساب، غالباً في نفس اليوم.') }] : []),
     { h: t('Printing', 'الطباعة'), p: needsProof ? t('Starts as soon as you approve.', 'تبدأ فور موافقتك.') : t('Starts as soon as we have checked your file.', 'تبدأ فور مراجعتنا لملفك.') },
     { h: o.pickup ? t('Ready for pick up', 'جاهز للاستلام') : t('Out for delivery', 'خرج للتوصيل'), p: o.pickup ? t('We will message you.', 'سنراسلك.') : t('Track the driver live from your account.', 'تابع المندوب مباشرة من حسابك.') },
-  ], [t, o.pickup, needsProof]);
+  ], [t, o.pickup, needsProof, paid]);
   return (
     <div className="wrap page narrow">
       <div className="confirm">
         <motion.div className="tick" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}><Check size={36} strokeWidth={2.5} /></motion.div>
         <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .15 }}>{t('Thank you! Your order is in.', 'شكراً لك! استلمنا طلبك.')}</motion.h1>
+        {connected && o.accessToken && (
+          <div className="test-box" role="note">
+            <b>{t('Test site', 'موقع تجريبي')}</b>
+            <p>{t('This order is saved for real, but no payment was taken.', 'هذا الطلب محفوظ فعلاً، لكن لم يُؤخذ أي مبلغ.')}</p>
+            {paid ? <p className="ok-note"><Check size={15} />{t('Marked as paid (test).', 'سُجّل كمدفوع (تجريبي).')}</p> : <button type="button" className="btn ghost" onClick={testPay}>{t('Simulate a successful payment', 'محاكاة دفع ناجح')}</button>}
+            {payErr && <p className="field-err" role="alert"><AlertCircle size={14} />{payErr}</p>}
+            <A to={`track/${o.number}/${o.accessToken}`} className="btn primary">{t('Track this order', 'تتبّع هذا الطلب')}</A>
+          </div>
+        )}
         <p className="muted">{t(`Order ${o.number} · a receipt is on its way to ${o.email}`, `الطلب ${o.number} · أرسلنا الفاتورة إلى ${o.email}`)}</p>
-        <div className="confirm-total"><span>{o.method === 'deema' ? t('Paid today with Deema', 'المدفوع اليوم عبر ديما') : t('Paid with UPayments', 'المدفوع عبر UPayments')}</span><b className="num">{money(o.method === 'deema' ? o.total / 4 : o.total)}</b></div>
+        <div className="confirm-total"><span>{connected && !paid ? t('Amount due', 'المبلغ المستحق') : o.method === 'deema' ? t('Paid today with Deema', 'المدفوع اليوم عبر ديما') : t('Paid with UPayments', 'المدفوع عبر UPayments')}</span><b className="num">{money(o.method === 'deema' ? o.total / 4 : o.total)}</b></div>
       </div>
       <section className="co-sec">
         <h2>{t('What happens next', 'الخطوات القادمة')}</h2>
