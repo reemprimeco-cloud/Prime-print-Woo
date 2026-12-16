@@ -102,7 +102,7 @@ export function CatalogBook() {
   };
   const settle = (k: number, flippedNow: boolean) => {
     const c = curls.current.get(k); if (c) { cancelAnimationFrame(c.raf); c.root.remove(); curls.current.delete(k); }
-    const leaf = leaves.current[k]; if (leaf) { leaf.style.transform = `rotateY(${flippedNow ? s * 180 : 0}deg)`; leaf.style.visibility = 'visible'; leaf.style.zIndex = String(flippedNow ? k + 1 : L - k + 1); }
+    const leaf = leaves.current[k]; if (leaf) { leaf.classList.toggle('on-left', flippedNow); leaf.style.visibility = 'visible'; leaf.style.zIndex = String(flippedNow ? k + 1 : L - k + 1); }
     setFlipped(f => { if (f[k] === flippedNow) return f; const n = f.slice(); n[k] = flippedNow; return n; });
   };
   const run = (k: number, from: number, to: number, ms: number, curl?: Curl) => {
@@ -198,7 +198,7 @@ export function CatalogBook() {
         <div className="cb-base cb-left">{page(pages[0], 1)}</div>
         <div className="cb-base cb-right">{page(pages[pages.length - 1], pages.length)}</div>
         {Array.from({ length: L }, (_, k) => (
-          <div key={k} className="cb-leaf" ref={el => { leaves.current[k] = el; }} style={{ zIndex: flipped[k] ? k + 1 : L - k + 1, transform: `rotateY(${flipped[k] ? s * 180 : 0}deg)` }}>
+          <div key={k} className={`cb-leaf${flipped[k] ? ' on-left' : ''}`} ref={el => { leaves.current[k] = el; }} style={{ zIndex: flipped[k] ? k + 1 : L - k + 1 }}>
             <div className="cb-face cb-front">{page(pages[k * 2 + 1], k * 2 + 2)}</div>
             <div className="cb-face cb-back">{page(pages[k * 2 + 2], k * 2 + 3)}</div>
           </div>

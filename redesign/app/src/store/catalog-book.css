@@ -15,10 +15,12 @@
 .cb-stack-l { inset-inline-start: calc(-1 * var(--tl)); }
 .cb-stack-r { inset-inline-end: calc(-1 * var(--tr)); width: var(--tr); }
 .cbook.rtl .cb-stack-l { width: var(--tl); } 
-.cb-leaf { inset-inline-start: 50%; transform-origin: left center; transform-style: preserve-3d; will-change: transform; }
-.cbook.rtl .cb-leaf { transform-origin: right center; }
-.cb-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; background: #fcfcfa var(--paper) center / cover; }
-.cb-back { transform: rotateY(180deg); }
+.cb-leaf { inset-inline-start: 50%; }
+/* a settled leaf is simply the left or the right page: no 3D flipping, so nothing can come out mirrored */
+.cb-leaf.on-left { inset-inline-start: 0; }
+.cb-leaf .cb-back, .cb-leaf.on-left .cb-front { display: none; }
+.cb-leaf.on-left .cb-back { display: block; }
+.cb-face { position: absolute; inset: 0; overflow: hidden; background: #fcfcfa var(--paper) center / cover; }
 /* paper grain and the soft curve of every page towards the spine */
 .cb-face::before, .cb-base::before { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(90deg, rgba(16, 37, 74, 0) 0 62%, rgba(16, 37, 74, .07) 100%); }
 .cb-front::before, .cb-right::before { background: linear-gradient(270deg, rgba(16, 37, 74, 0) 0 62%, rgba(16, 37, 74, .09) 100%); }
