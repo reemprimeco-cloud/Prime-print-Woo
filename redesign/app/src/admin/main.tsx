@@ -1,13 +1,14 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { BarChart3, Bell, Home, Lock, Menu, Monitor, Moon, Package, Plug, Plus, Search, Settings, ShoppingCart, Sun, Tag, Users, X } from 'lucide-react';
+import { BarChart3, Bell, Info, Home, Lock, Menu, Monitor, Moon, Package, Plug, Plus, Search, Settings, ShoppingCart, Sun, Tag, Users, X } from 'lucide-react';
 import '../shared/tokens.css';
 import './admin.css';
 import { LangProvider, useLang } from '../shared/i18n';
 import { go, useRoute } from '../shared/router';
 import { img } from '../shared/data';
-import { A, AdminProvider, Toast, useAdmin, useTheme } from './ui';
+import { A, AdminProvider, Field, Toast, useAdmin, useTheme } from './ui';
+import { FormEvent } from 'react';
 import Overview from './pages/Overview';
 import { OrdersPage, OrderDetail } from './pages/Orders';
 import { ProductsPage, ProductEditor } from './pages/Products';
@@ -15,10 +16,44 @@ import { CustomersPage, CustomerProfile, OffersPage } from './pages/People';
 import Reports from './pages/Reports';
 import { IntegrationsPage, SettingsPage } from './pages/Setup';
 
+function Login() {
+  const { t } = useLang();
+  const { signIn } = useAdmin();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setErr(''); setBusy(true);
+    try { await signIn(email.trim(), password); }
+    catch (x) { setErr(x instanceof Error ? x.message : t('Could not sign in', 'تعذّر تسجيل الدخول')); }
+    finally { setBusy(false); }
+  };
+  return (
+    <main className="login">
+      <form className="login-card" onSubmit={submit}>
+        <img src={img('logo-navy.png')} alt="Prime" className="logo-l" /><img src={img('logo-white.png')} alt="" className="logo-d" />
+        <h1>{t('Back office', 'لوحة التحكم')}</h1>
+        <Field label={t('Email', 'البريد الإلكتروني')}><input className="inp" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} dir="ltr" /></Field>
+        <Field label={t('Password', 'كلمة المرور')}><input className="inp" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} dir="ltr" /></Field>
+        {err && <p className="login-err" role="alert">{err}</p>}
+        <button type="submit" className="btn primary block" disabled={busy}>{busy ? t('Signing in…', 'جارٍ الدخول…') : t('Sign in', 'دخول')}</button>
+      </form>
+    </main>
+  );
+}
+
+function Gate() {
+  const { session } = useAdmin();
+  if (session === 'loading') return <main className="login"><p className="muted" role="status">…</p></main>;
+  if (session === 'out') return <Login />;
+  return <Shell />;
+}
+
 function Shell() {
   const r = useRoute();
   const { t, lang, setLang } = useLang();
-  const { orders, role, setRole, can } = useAdmin();
+  const { orders, role, setRole, can, live, staffName, signOut } = useAdmin();
   const [theme, setTheme] = useTheme();
   const [nav, setNav] = useState(false);
   useEffect(() => { setNav(false); }, [r.join('/')]);
@@ -66,9 +101,10 @@ function Shell() {
         </nav>
         <div className="side-foot">
           <a href="./" className="side-store" onClick={e => e.preventDefault()}>{t('View store', 'عرض المتجر')} ↗</a>
-          <div className="me"><span className="av">{role === 'owner' ? 'R' : 'A'}</span><span><b>{role === 'owner' ? 'Reem' : 'Ahmad'}</b><small className="muted">{role === 'owner' ? t('Owner', 'المالكة') : t('Employee', 'موظف')}</small></span></div>
-          <label className="viewas"><span className="xs muted">{t('Prototype: view as', 'للنموذج: العرض بصلاحية')}</span>
-            <select className="inp" value={role} onChange={e => { setRole(e.target.value as typeof role); go(''); }}><option value="owner">{t('Owner', 'المالكة')}</option><option value="employee">{t('Employee', 'موظف')}</option></select></label>
+          <div className="me"><span className="av">{live ? staffName.slice(0, 1).toUpperCase() : role === 'owner' ? 'R' : 'A'}</span><span><b>{live ? staffName : role === 'owner' ? 'Reem' : 'Ahmad'}</b><small className="muted">{role === 'owner' ? t('Owner', 'المالكة') : t('Employee', 'موظف')}</small></span></div>
+          {live && <button type="button" className="btn ghost sm" onClick={() => { void signOut(); }}>{t('Sign out', 'تسجيل الخروج')}</button>}
+          {!live && <label className="viewas"><span className="xs muted">{t('Prototype: view as', 'للنموذج: العرض بصلاحية')}</span>
+            <select className="inp" value={role} onChange={e => { setRole(e.target.value as typeof role); go(''); }}><option value="owner">{t('Owner', 'المالكة')}</option><option value="employee">{t('Employee', 'موظف')}</option></select></label>}
         </div>
       </aside>
       {nav && <div className="scrim side-scrim" onClick={() => setNav(false)} />}
@@ -85,6 +121,7 @@ function Shell() {
         </header>
         <AnimatePresence mode="wait">
           <motion.main key={r.slice(0, 2).join('/')} className="content" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .22 }}>
+            {live && cur !== '' && cur !== 'orders' && <div className="banner info"><Info size={18} />{t('This section still shows sample data. Only Home and Orders are connected to the real store for now.', 'هذا القسم ما زال يعرض بيانات تجريبية. فقط «الرئيسية» و«الطلبات» مربوطتان بالمتجر الحقيقي حالياً.')}</div>}
             {page}
           </motion.main>
         </AnimatePresence>
@@ -99,7 +136,7 @@ createRoot(document.getElementById('root')!).render(
     <MotionConfig reducedMotion="user">
       <LangProvider>
         <AdminProvider>
-          <Shell />
+          <Gate />
         </AdminProvider>
       </LangProvider>
     </MotionConfig>

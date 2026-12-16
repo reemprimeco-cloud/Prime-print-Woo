@@ -393,3 +393,11 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .noaccess h1 { font-size: 24px; color: var(--ink); }
 
 .ar-body.busy { opacity: .55; transition: opacity .2s; }
+
+/* ---- staff sign-in (connected build only) ---- */
+.login { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); }
+.login-card { width: min(380px, 100%); display: grid; gap: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 28px 24px; }
+.login-card img { height: 30px; width: auto; justify-self: start; }
+.login-card h1 { font-size: 22px; }
+.login-err { color: var(--danger); font-size: 14px; }
+.banner.info { background: var(--soft); color: var(--ink-2); margin-bottom: 16px; }

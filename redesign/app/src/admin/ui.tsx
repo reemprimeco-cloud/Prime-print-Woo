@@ -3,7 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useLang } from '../shared/i18n';
 import { go } from '../shared/router';
-import { orders as seedOrders, products as seedProducts, stageLabel, stageTone, type Order, type Product, type Stage } from '../shared/data';
+import { customers as seedCustomers, orders as seedOrders, products as seedProducts, stageLabel, stageTone, type Customer, type Order, type Product, type Stage } from '../shared/data';
+import { api, ApiError, connected } from '../shared/api';
+import { fromBoard, type Board } from './live';
 
 /* ---------- admin state: orders and products are editable in the session ---------- */
 /** Staff roles. Employee: check orders, move them through stages and finalize
@@ -14,13 +16,31 @@ const ROLE_PERMS: Record<Role, Perm[]> = {
   owner: ['orders.update', 'orders.cancel', 'products.edit', 'customers', 'offers', 'reports', 'revenue', 'settings'],
   employee: ['orders.update'],
 };
+type Driver = { id: number; name: string; phone: string };
 type Ctx = {
+  /** connected: talks to the server (login, real orders). Otherwise everything is sample data. */
+  live: boolean;
+  session: 'loading' | 'out' | 'in';
+  staffName: string;
+  signIn: (email: string, password: string) => Promise<void>;
+  signOut: () => Promise<void>;
   role: Role;
   setRole: (r: Role) => void;
   can: (p: Perm) => boolean;
   orders: Order[];
-  moveOrder: (id: number, stage: Stage) => void;
+  customers: Customer[];
+  customerOf: (o: Order) => Customer;
+  drivers: Driver[];
+  loadError: string | null;
+  refresh: () => Promise<void>;
+  /** Each action resolves true when it worked. Errors are shown as a toast. */
+  moveOrder: (id: number, stage: Stage) => Promise<boolean>;
   patchOrder: (id: number, patch: Partial<Order>) => void;
+  addNote: (id: number, text: string) => Promise<boolean>;
+  assignDriver: (id: number, driverId?: number) => Promise<boolean>;
+  sendProof: (id: number, fileName: string) => Promise<boolean>;
+  cancelOrder: (id: number, reason: string) => Promise<boolean>;
+  markPaid: (id: number, note: string) => Promise<boolean>;
   products: Product[];
   saveProduct: (p: Product) => void;
   toast: string | null;
@@ -29,18 +49,91 @@ type Ctx = {
 const AdminCtx = createContext<Ctx | null>(null);
 
 export function AdminProvider({ children }: { children: ReactNode }) {
-  const [orders, setOrders] = useState(seedOrders);
+  const [orders, setOrders] = useState<Order[]>(connected ? [] : seedOrders);
+  const [customers, setCustomers] = useState<Customer[]>(connected ? [] : seedCustomers);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
   const [products, setProducts] = useState(seedProducts);
   const [toast, setToast] = useState<string | null>(null);
   const [role, setRole] = useState<Role>('owner');
+  const [session, setSession] = useState<'loading' | 'out' | 'in'>(connected ? 'loading' : 'in');
+  const [staffName, setStaffName] = useState('Reem');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const notify = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(t => (t === m ? null : t)), 2600); }, []);
-  const value = useMemo<Ctx>(() => ({
-    role, setRole, can: (p: Perm) => ROLE_PERMS[role].includes(p),
-    orders, products, toast, notify,
-    moveOrder: (id, stage) => setOrders(list => list.map(o => (o.id === id ? { ...o, stage, proof: stage === 'proof' ? 'sent' : stage === 'approved' ? 'approved' : o.proof } : o))),
-    patchOrder: (id, patch) => setOrders(list => list.map(o => (o.id === id ? { ...o, ...patch } : o))),
-    saveProduct: p => setProducts(list => (list.some(x => x.id === p.id) ? list.map(x => (x.id === p.id ? p : x)) : [p, ...list])),
-  }), [role, orders, products, toast, notify]);
+
+  const refresh = useCallback(async () => {
+    if (!connected) return;
+    try {
+      const b = await api.get<Board>('/staff/board');
+      const m = fromBoard(b);
+      setOrders(m.orders); setCustomers(m.customers); setDrivers(b.drivers); setLoadError(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) setSession('out');
+      else setLoadError(e instanceof Error ? e.message : 'Could not load orders');
+    }
+  }, []);
+  useEffect(() => {
+    if (!connected) return;
+    api.get<{ staff: { name: string; role: Role } }>('/staff/me')
+      .then(r => { setStaffName(r.staff.name); setRole(r.staff.role); setSession('in'); return refresh(); })
+      .catch(() => setSession('out'));
+  }, [refresh]);
+  useEffect(() => {
+    if (!connected || session !== 'in') return;
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, 30000);
+    return () => window.clearInterval(id);
+  }, [session, refresh]);
+
+  /** Run a server action, then reload the board so the screen shows what the server now says. */
+  const act = useCallback(async (path: string, body: unknown): Promise<boolean> => {
+    try { await api.post(path, body); await refresh(); return true; }
+    catch (e) {
+      if (e instanceof ApiError && e.status === 401) setSession('out');
+      notify(e instanceof Error ? e.message : 'Something went wrong');
+      if (e instanceof ApiError && (e.code === 'STALE_STAGE' || e.status === 409)) void refresh();
+      return false;
+    }
+  }, [refresh, notify]);
+
+  const value = useMemo<Ctx>(() => {
+    const orderById = (id: number) => orders.find(o => o.id === id);
+    const fallback: Customer = { id: 0, name: 'Customer', nameAr: 'عميل', phone: '', email: '', whatsapp: false, orders: 0, spent: 0, since: '', governorate: '', addresses: [{ id: 'a0', label: '', governorate: '', area: '', block: '', street: '', house: '', isDefault: true }] };
+    return {
+      live: connected, session, staffName, role, setRole, can: (p: Perm) => ROLE_PERMS[role].includes(p),
+      signIn: async (email, password) => {
+        const r = await api.post<{ staff: { name: string; role: Role } }>('/staff/login', { email, password });
+        setStaffName(r.staff.name); setRole(r.staff.role); setSession('in'); await refresh();
+      },
+      signOut: async () => { try { await api.post('/staff/logout', {}); } catch { /* the cookie is cleared on the next 401 anyway */ } setOrders([]); setCustomers([]); setSession('out'); },
+      orders, customers, drivers, loadError, refresh, products, toast, notify,
+      customerOf: o => customers.find(c => c.id === o.customerId) ?? customers[0] ?? fallback,
+      moveOrder: async (id, stage) => {
+        if (!connected) { setOrders(list => list.map(o => (o.id === id ? { ...o, stage, proof: stage === 'proof' ? 'sent' : stage === 'approved' ? 'approved' : o.proof } : o))); return true; }
+        const o = orderById(id); if (!o) return false;
+        return act(`/staff/orders/${id}/advance`, { expectedStage: o.stage, to: stage });
+      },
+      patchOrder: (id, patch) => setOrders(list => list.map(o => (o.id === id ? { ...o, ...patch } : o))),
+      addNote: async (id, text) => {
+        if (!connected) { setOrders(list => list.map(o => (o.id === id ? { ...o, notes: [...o.notes, { by: 'Reem', at: new Date().toISOString(), text }] } : o))); return true; }
+        return act(`/staff/orders/${id}/notes`, { text });
+      },
+      assignDriver: async (id, driverId) => {
+        if (!connected) { setOrders(list => list.map(o => (o.id === id ? { ...o, stage: 'delivery', shipping: { ...o.shipping, tracking: `DL-${id}`, driver: 'Mohammed A.', eta: '40' } } : o))); return true; }
+        if (driverId == null) { notify('Choose a driver first'); return false; }
+        const ok = await act(`/staff/orders/${id}/driver`, { driverId });
+        return ok;
+      },
+      sendProof: async (id, fileName) => {
+        if (!connected) { setOrders(list => list.map(o => (o.id === id ? { ...o, proof: 'sent', stage: 'proof' } : o))); return true; }
+        return act(`/staff/orders/${id}/proof`, { storageKey: `proofs/${id}/${fileName}` });
+      },
+      cancelOrder: async (id, reason) => {
+        if (!connected) { setOrders(list => list.map(o => (o.id === id ? { ...o, stage: 'cancelled', payment: { ...o.payment, status: 'refunded' } } : o))); return true; }
+        return act(`/staff/orders/${id}/cancel`, { reason });
+      },
+      markPaid: async (id, note) => act(`/staff/orders/${id}/payment`, { note }),
+      saveProduct: p => setProducts(list => (list.some(x => x.id === p.id) ? list.map(x => (x.id === p.id ? p : x)) : [p, ...list])),
+    };
+  }, [role, orders, customers, drivers, products, toast, notify, session, staffName, loadError, refresh, act]);
   return <AdminCtx.Provider value={value}>{children}</AdminCtx.Provider>;
 }
 export function useAdmin() { const c = useContext(AdminCtx); if (!c) throw new Error('useAdmin outside provider'); return c; }
@@ -147,6 +240,6 @@ export function Toast() {
 export const waLink = (phone: string, text = '') => `https://wa.me/${phone.replace(/\D/g, '')}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
 
 export function hoursAgo(iso: string) {
-  const ref = Date.UTC(2026, 11, 15, 10, 0);
+  const ref = connected ? Date.now() : Date.UTC(2026, 11, 15, 10, 0);
   return Math.max(0, Math.round((ref - new Date(iso).getTime()) / 3600e3));
 }

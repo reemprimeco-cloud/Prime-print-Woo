@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Clock, Instagram, Mail, MessageCircle, PenTool, Phone } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
-import { SHOP_PHONE, waUrl } from '../../shared/contact';
+import { SHOP_EMAIL, SHOP_PHONE, waUrl } from '../../shared/contact';
 import { img } from '../../shared/data';
 import { A, Arrow, Reveal } from '../ui';
 
@@ -38,11 +38,11 @@ export default function AboutPage() {
           <ul className="contact-list">
             <li><MessageCircle size={18} /><span><b>WhatsApp</b><a href={waUrl()} target="_blank" rel="noreferrer" dir="ltr">{SHOP_PHONE}</a></span></li>
             <li><Phone size={18} /><span><b>{t('Phone', 'الهاتف')}</b><a href={`tel:${SHOP_PHONE.replace(/ /g, '')}`} dir="ltr">{SHOP_PHONE}</a></span></li>
-            <li><Mail size={18} /><span><b>{t('Email', 'الإيميل')}</b><span dir="ltr">hello@example.com</span></span></li>
+            <li><Mail size={18} /><span><b>{t('Email', 'الإيميل')}</b><a href={`mailto:${SHOP_EMAIL}`} dir="ltr">{SHOP_EMAIL}</a></span></li>
             <li><Clock size={18} /><span><b>{t('Hours', 'ساعات العمل')}</b><span>{t('Saturday to Thursday, 9:00 to 21:00', 'السبت إلى الخميس، 9:00 إلى 21:00')}</span></span></li>
             <li><Instagram size={18} /><span><b>Instagram</b><span dir="ltr">@primekw</span></span></li>
           </ul>
-          <p className="sample">{t('Sample contact details for the prototype.', 'بيانات تواصل تجريبية للنموذج.')}</p>
+          <p className="sample">{t('Opening hours and Instagram are placeholders until you confirm them.', 'ساعات العمل والإنستغرام قيم مؤقتة حتى تؤكَّد.')}</p>
         </div>
         <form className="contact-form" onSubmit={e => { e.preventDefault(); if (ok) setSent(true); }} noValidate>
           {sent ? (

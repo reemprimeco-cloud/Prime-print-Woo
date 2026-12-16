@@ -244,3 +244,15 @@ test('the fake payment exists only on a test site', { skip }, async () => {
   assert.equal((await call('POST', url, { body: {}, a: testApp })).status, 200);
   assert.equal((await call('GET', `/orders/${placed.number}?token=${placed.accessToken}`, { a: testApp })).body.order.payment.status, 'paid');
 });
+
+test('the staff board carries what the back office needs, and only staff see it', { skip }, async () => {
+  assert.equal((await get('/staff/board')).status, 401);
+  const emp = await staffLogin('staff@example.com');
+  const placed = (await post('/orders', orderBody('board@example.com'))).body.order;
+  const b = await get('/staff/board', emp.cookie);
+  assert.equal(b.status, 200);
+  const o = b.body.orders.find((x: { number: string }) => x.number === placed.number);
+  assert.deepEqual([o.stage, o.contact.email, o.items[0].name.ar, o.payment.status, o.totals.total], ['new', 'board@example.com', 'بطاقات أعمال', 'pending', placed.total]);
+  assert.ok(Array.isArray(b.body.drivers));
+  assert.ok(!JSON.stringify(b.body).includes('password_hash'));
+});

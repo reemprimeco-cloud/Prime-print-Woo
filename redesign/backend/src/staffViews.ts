@@ -1,0 +1,48 @@
+import type { Db } from './db/types.ts';
+
+/** Everything the back office needs about recent orders, in a few queries. Staff only: includes contact details and internal notes. */
+export async function staffBoard(db: Db, limit = 300) {
+  const orders = (await db.query<{
+    id: number; number: string; stage: string; placed_at: Date; due_at: Date | null; eta: Date | null; delivery_method: 'delivery' | 'pickup'; proof_required: boolean; proof_status: string;
+    subtotal: number; discount: number; delivery_fee: number; total: number; contact_name: string; contact_phone: string | null; guest_email: string | null; customer_id: number | null;
+    company_name: string | null; tax_number: string | null; whatsapp_optin: boolean; customer_note: string | null; address_snapshot: unknown; customer_email: string | null;
+  }>(
+    `SELECT o.id, o.number, o.stage, o.placed_at, o.due_at, o.eta, o.delivery_method, o.proof_required, o.proof_status, o.subtotal, o.discount, o.delivery_fee, o.total,
+            o.contact_name, o.contact_phone, o.guest_email, o.customer_id, o.company_name, o.tax_number, o.whatsapp_optin, o.customer_note, o.address_snapshot, c.email AS customer_email
+       FROM orders o LEFT JOIN customers c ON c.id = o.customer_id ORDER BY o.placed_at DESC, o.id DESC LIMIT $1`, [limit])).rows;
+  const ids = orders.map(o => o.id);
+  if (!ids.length) return { orders: [], drivers: (await drivers(db)) };
+  const items = (await db.query<{ id: number; order_id: number; product_id: number | null; product_name_en: string; product_name_ar: string | null; qty: number; line_total: number; spec: unknown; artwork_kind: string; image: string | null }>(
+    `SELECT i.id, i.order_id, i.product_id, i.product_name_en, i.product_name_ar, i.qty, i.line_total, i.spec, i.artwork_kind,
+            (SELECT m.storage_key FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = i.product_id ORDER BY pi.position LIMIT 1) AS image
+       FROM order_items i WHERE i.order_id = ANY($1) ORDER BY i.order_id, i.position`, [ids])).rows;
+  const files = (await db.query<{ order_item_id: number; original_name: string; check_status: string }>('SELECT order_item_id, original_name, check_status FROM order_files WHERE order_item_id = ANY($1)', [items.map(i => i.id)])).rows;
+  const pays = (await db.query<{ order_id: number; method: string; gateway: string | null; status: string; gateway_ref: string | null }>(
+    'SELECT DISTINCT ON (order_id) order_id, method, gateway, status, gateway_ref FROM payments WHERE order_id = ANY($1) ORDER BY order_id, id DESC', [ids])).rows;
+  const ships = (await db.query<{ order_id: number; status: string; tracking_no: string | null; driver: string | null; driver_phone: string | null }>(
+    'SELECT DISTINCT ON (s.order_id) s.order_id, s.status, s.tracking_no, d.name AS driver, d.phone AS driver_phone FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id WHERE s.order_id = ANY($1) ORDER BY s.order_id, s.id DESC', [ids])).rows;
+  const notes = (await db.query<{ order_id: number; at: Date; note: string; by: string | null }>(
+    "SELECT e.order_id, e.at, e.note, s.name AS by FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = ANY($1) AND e.kind = 'note' ORDER BY e.at", [ids])).rows;
+  const events = (await db.query<{ order_id: number; at: Date; kind: string; to_stage: string | null; note: string | null; by: string | null }>(
+    "SELECT e.order_id, e.at, e.kind, e.to_stage, e.note, s.name AS by FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = ANY($1) AND e.kind <> 'note' ORDER BY e.at, e.id", [ids])).rows;
+  return {
+    orders: orders.map(o => ({
+      id: o.id, number: o.number, stage: o.stage, placedAt: o.placed_at, dueAt: o.due_at, eta: o.eta, deliveryMethod: o.delivery_method, proofRequired: o.proof_required, proofStatus: o.proof_status,
+      totals: { subtotal: o.subtotal, discount: o.discount, delivery: o.delivery_fee, total: o.total },
+      contact: { name: o.contact_name, phone: o.contact_phone, email: o.customer_email ?? o.guest_email, whatsapp: o.whatsapp_optin }, customerNote: o.customer_note,
+      company: o.company_name ? { name: o.company_name, taxNumber: o.tax_number } : null, address: o.address_snapshot,
+      payment: pays.find(p => p.order_id === o.id) ? { method: pays.find(p => p.order_id === o.id)!.method, gateway: pays.find(p => p.order_id === o.id)!.gateway, status: pays.find(p => p.order_id === o.id)!.status, ref: pays.find(p => p.order_id === o.id)!.gateway_ref } : null,
+      shipment: ships.find(s => s.order_id === o.id) ? { driver: ships.find(s => s.order_id === o.id)!.driver, driverPhone: ships.find(s => s.order_id === o.id)!.driver_phone, tracking: ships.find(s => s.order_id === o.id)!.tracking_no, status: ships.find(s => s.order_id === o.id)!.status } : null,
+      items: items.filter(i => i.order_id === o.id).map(i => ({
+        productId: i.product_id, name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, total: i.line_total, spec: i.spec, artwork: i.artwork_kind, image: i.image,
+        files: files.filter(f => f.order_item_id === i.id).map(f => ({ name: f.original_name, status: f.check_status })),
+      })),
+      notes: notes.filter(n => n.order_id === o.id).map(n => ({ by: n.by ?? 'Staff', at: n.at, text: n.note })),
+      events: events.filter(e => e.order_id === o.id).map(e => ({ at: e.at, kind: e.kind, stage: e.to_stage, note: e.note, by: e.by })),
+    })),
+    drivers: await drivers(db),
+  };
+}
+export async function drivers(db: Db) {
+  return (await db.query<{ id: number; name: string; phone: string }>('SELECT id, name, phone FROM drivers WHERE active ORDER BY name')).rows;
+}

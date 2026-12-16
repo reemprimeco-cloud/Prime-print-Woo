@@ -27,3 +27,9 @@ The admin at `/admin/` is still the preview with sample data (not yet wired to t
 - `/health/db` is a test-only endpoint that shows the database user and the product count. Remove it before launch.
 - Sign-in codes are written to the Vercel runtime log (`MAIL_MODE=log`) until the real email sender (Resend) is connected.
 - Test staff accounts `owner@test.local` and `staff@test.local` exist only in this test database.
+
+## Admin connected (2026-12-16)
+The connected admin (`/admin/`) now asks staff to sign in (`POST /staff/login`, role comes from the server, the "view as" switch is hidden) and reads real orders from `GET /staff/board` (refreshed every 30 s while the tab is open).
+Connected: **Home and Orders**: stage moves (server guards shown as messages), notes, driver assignment and send-out, proof (file name only, no upload yet), cancel with a required reason (owner), "record payment received" with a reason (owner).
+Still sample data (a banner says so): Products, Customers, Offers, Reports, Integrations, Settings. Customers in the connected admin are derived from order contacts until the import creates real customer records.
+Not real yet: customer notifications (no email/WhatsApp sender), refunds (cancel only marks the order; refund by hand in the gateway), proof/file storage.

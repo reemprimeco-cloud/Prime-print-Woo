@@ -11,6 +11,7 @@ import { loadCatalog } from '../catalog.ts';
 import { createOrder, OrderError } from '../orders.ts';
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
+import { staffBoard } from '../staffViews.ts';
 import { customerOrderView, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
 import { ALL_STAGES } from '../flow.ts';
 
@@ -268,6 +269,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.post('/staff/logout', async c => { const t = getCookie(c, STAFF_COOKIE); if (t) await destroySession(pool, t); deleteCookie(c, STAFF_COOKIE, { path: '/' }); return c.json({ ok: true }); });
   app.get('/staff/me', async c => { const s = await requireStaff(c); return c.json({ staff: { name: s.name, role: s.actor.role } }); });
 
+  app.get('/staff/board', async c => { await requireStaff(c); return c.json(await staffBoard(pool)); });
   app.get('/staff/orders', async c => {
     await requireStaff(c);
     const stage = c.req.query('stage');

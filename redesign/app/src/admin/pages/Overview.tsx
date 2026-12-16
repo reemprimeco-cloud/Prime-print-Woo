@@ -1,6 +1,6 @@
 import { AlertTriangle, ArrowRight, Clock, FileImage, MessageCircle, Plus, ShoppingCart, Wallet } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
-import { customerOf, img, orders14, revenue14, STAGES, stageLabel } from '../../shared/data';
+import { img, orders14, revenue14, STAGES, stageLabel } from '../../shared/data';
 import { go } from '../../shared/router';
 import { AreaChart, BarList, Spark } from '../charts';
 import { A, Card, PageHead, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
@@ -9,7 +9,7 @@ export default function Overview() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { orders, can } = useAdmin();
+  const { orders, can, customerOf, live, staffName } = useAdmin();
   const today = orders.filter(o => hoursAgo(o.created) < 24 && o.stage !== 'failed');
   const revToday = today.reduce((s, o) => s + o.total, 0);
   const awaiting = orders.filter(o => o.stage === 'proof');
@@ -17,15 +17,15 @@ export default function Overview() {
   const toCheck = orders.filter(o => o.stage === 'new' || o.stage === 'artwork');
   const days = revenue14.map((_, i) => new Date(Date.UTC(2026, 11, 2 + i)).toLocaleDateString(lang === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'short' }));
   const kpis = [
-    { icon: <ShoppingCart size={18} />, l: t("Today's orders", 'طلبات اليوم'), v: String(today.length), d: t('+3 vs yesterday', '+3 عن أمس'), spark: orders14 },
-    { icon: <Wallet size={18} />, l: t('Revenue today', 'إيراد اليوم'), v: money(revToday), d: t('+12% vs last Tuesday', '+12% عن الثلاثاء الماضي'), spark: revenue14 },
-    { icon: <FileImage size={18} />, l: t('Awaiting proof approval', 'بانتظار موافقة البروفة'), v: String(awaiting.length), d: t('Oldest 30 h', 'الأقدم منذ 30 ساعة'), to: 'orders' },
+    { icon: <ShoppingCart size={18} />, l: t("Today's orders", 'طلبات اليوم'), v: String(today.length), d: live ? '' : t('+3 vs yesterday', '+3 عن أمس'), spark: live ? undefined : orders14 },
+    { icon: <Wallet size={18} />, l: t('Revenue today', 'إيراد اليوم'), v: money(revToday), d: live ? '' : t('+12% vs last Tuesday', '+12% عن الثلاثاء الماضي'), spark: live ? undefined : revenue14 },
+    { icon: <FileImage size={18} />, l: t('Awaiting proof approval', 'بانتظار موافقة البروفة'), v: String(awaiting.length), d: live ? '' : t('Oldest 30 h', 'الأقدم منذ 30 ساعة'), to: 'orders' },
     { icon: <AlertTriangle size={18} />, l: t('Late orders', 'طلبات متأخرة'), v: String(late.length), d: t('Past promised date', 'تجاوزت الموعد'), tone: late.length ? 'bad' : '', to: 'orders' },
   ];
   const byStage = STAGES.filter(s => s !== 'delivered').map(s => ({ label: tx(stageLabel[s]), value: orders.filter(o => o.stage === s).length }));
   return (
     <>
-      <PageHead title={t('Good morning, Reem', 'صباح الخير يا ريم')} sub={t('Tuesday 15 December · here is what needs you today', 'الثلاثاء 15 ديسمبر · هذا ما يحتاجك اليوم')}
+      <PageHead title={live ? t(`Hello, ${staffName}`, `أهلاً ${staffName}`) : t('Good morning, Reem', 'صباح الخير يا ريم')} sub={live ? t('Here is what needs you today', 'هذا ما يحتاجك اليوم') : t('Tuesday 15 December · here is what needs you today', 'الثلاثاء 15 ديسمبر · هذا ما يحتاجك اليوم')}
         actions={<><button type="button" className="btn ghost" onClick={() => go('orders')}>{t('Open pipeline', 'لوحة الطلبات')}</button>{can('products.edit') && <button type="button" className="btn primary" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button>}</>} />
 
       <div className="kpis">
@@ -39,8 +39,8 @@ export default function Overview() {
         ))}
       </div>
 
-      <div className={can('revenue') ? 'g-2-1' : 'g-2'}>
-        {can('revenue') && <Card title={t('Revenue, last 14 days', 'الإيراد، آخر 14 يوماً')} action={<span className="muted small num">{money(revenue14.reduce((a, b) => a + b, 0))}</span>}>
+      <div className={can('revenue') && !live ? 'g-2-1' : 'g-2'}>
+        {can('revenue') && !live && <Card title={t('Revenue, last 14 days', 'الإيراد، آخر 14 يوماً')} action={<span className="muted small num">{money(revenue14.reduce((a, b) => a + b, 0))}</span>}>
           <AreaChart values={revenue14} labels={days} label={t('Daily revenue in KWD', 'الإيراد اليومي بالدينار')} />
         </Card>}
         <Card title={t('Orders by stage', 'الطلبات حسب المرحلة')} action={<A to="orders" className="link">{t('Pipeline', 'اللوحة')}<ArrowRight size={14} className="flip" /></A>}>

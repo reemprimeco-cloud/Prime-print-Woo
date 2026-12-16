@@ -2,19 +2,19 @@ import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Send, Truck, Upload, XCircle } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
-import { customerOf, flowFor, governorates, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
+import { flowFor, governorates, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
 import { A, Card, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
 
 const PAY: Record<Order['payment']['method'], { en: string; ar: string }> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema', ar: 'ديما' } };
-const nextStage = (o: Order): Stage | null => { const f = flowFor(o); const i = f.indexOf(o.stage); return i >= 0 && i < f.length - 1 ? f[i + 1] : null; };
+const nextStage = (o: Order): Stage | null => { const f = flowFor(o).filter(s => o.shipping.method !== 'pickup' || s !== 'delivery'); const i = f.indexOf(o.stage); return i >= 0 && i < f.length - 1 ? f[i + 1] : null; };
 
 /* ============================== PIPELINE ============================== */
 export function OrdersPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { orders, moveOrder, notify } = useAdmin();
+  const { orders, moveOrder, notify, customerOf, loadError, refresh } = useAdmin();
   const [view, setView] = useState<'board' | 'table'>(() => (window.innerWidth < 700 ? 'table' : 'board'));
   const [q, setQ] = useState('');
   const [pay, setPay] = useState<'all' | Order['payment']['method']>('all');
@@ -34,7 +34,7 @@ export function OrdersPage() {
   const drop = (s: Stage) => {
     if (dragId == null) return;
     const o = orders.find(x => x.id === dragId);
-    if (o && o.stage !== s) { moveOrder(dragId, s); notify(t(`${o.number} → ${stageLabel[s].en}`, `${o.number} ← ${stageLabel[s].ar}`)); }
+    if (o && o.stage !== s) void moveOrder(dragId, s).then(ok => { if (ok) notify(t(`${o.number} → ${stageLabel[s].en}`, `${o.number} ← ${stageLabel[s].ar}`)); });
     setDragId(null); setOver(null);
   };
   const cols: Stage[] = [...STAGES];
@@ -48,6 +48,7 @@ export function OrdersPage() {
           <button type="button" role="radio" aria-checked={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}><List size={16} />{t('Table', 'جدول')}</button>
         </div>} />
 
+      {loadError && <div className="banner bad" role="alert"><XCircle size={18} />{t('Could not load orders from the server.', 'تعذّر تحميل الطلبات من الخادم.')}<button type="button" className="btn ghost sm" onClick={() => { void refresh(); }}>{t('Try again', 'حاول مرة أخرى')}</button></div>}
       <div className="filters">
         <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Order no., name or phone', 'رقم الطلب أو الاسم أو الجوال')} aria-label={t('Search orders', 'بحث في الطلبات')} />
         <select className="inp" value={pay} onChange={e => setPay(e.target.value as typeof pay)} aria-label={t('Payment', 'الدفع')}>
@@ -77,7 +78,7 @@ export function OrdersPage() {
                             <div className="kc-items"><img src={img(o.items[0].img)} alt="" /><span className="small muted clamp2">{o.items.map(i => `${tx(i.name)} ×${i.qty}`).join(', ')}</span></div>
                             <div className="kc-foot"><span className="num">{money(o.total)}</span><span className={`paytag ${o.payment.method}`}>{tx(PAY[o.payment.method])}</span><span className="muted small"><Clock size={12} /> {hoursAgo(o.created)}{t('h', 'س')}</span></div>
                           </A>
-                          {nextStage(o) && <button type="button" className="kc-next" onClick={() => { moveOrder(o.id, nextStage(o)!); notify(t(`${o.number} moved`, `تم نقل ${o.number}`)); }}>{t('Move to', 'انقل إلى')} {tx(stageLabel[nextStage(o)!])}<ChevronRight size={14} className="flip" /></button>}
+                          {nextStage(o) && <button type="button" className="kc-next" onClick={() => { void moveOrder(o.id, nextStage(o)!).then(ok => { if (ok) notify(t(`${o.number} moved`, `تم نقل ${o.number}`)); }); }}>{t('Move to', 'انقل إلى')} {tx(stageLabel[nextStage(o)!])}<ChevronRight size={14} className="flip" /></button>}
                         </motion.article>
                       ))}
                     </AnimatePresence>
@@ -91,7 +92,7 @@ export function OrdersPage() {
         </>
       ) : (
         <Card pad={false}>
-          {sel.length > 0 && <div className="bulk"><b className="num">{sel.length}</b> {t('selected', 'محدد')}<button type="button" className="btn ghost sm" onClick={() => { sel.forEach(id => { const o = orders.find(x => x.id === id); const n = o && nextStage(o); if (n) moveOrder(id, n); }); notify(t('Moved to next stage', 'تم النقل للمرحلة التالية')); setSel([]); }}>{t('Move to next stage', 'نقل للمرحلة التالية')}</button><button type="button" className="btn ghost sm" onClick={() => notify(t('Job tickets sent to printer', 'أُرسلت بطاقات العمل للطابعة'))}><Printer size={15} />{t('Print job tickets', 'طباعة بطاقات العمل')}</button></div>}
+          {sel.length > 0 && <div className="bulk"><b className="num">{sel.length}</b> {t('selected', 'محدد')}<button type="button" className="btn ghost sm" onClick={async () => { let n = 0; for (const id of sel) { const o = orders.find(x => x.id === id); const nx = o && nextStage(o); if (nx && await moveOrder(id, nx)) n++; } if (n) notify(t(`${n} moved to the next stage`, `تم نقل ${n} إلى المرحلة التالية`)); setSel([]); }}>{t('Move to next stage', 'نقل للمرحلة التالية')}</button><button type="button" className="btn ghost sm" onClick={() => notify(t('Job tickets sent to printer', 'أُرسلت بطاقات العمل للطابعة'))}><Printer size={15} />{t('Print job tickets', 'طباعة بطاقات العمل')}</button></div>}
           <div className="tscroll">
             <table className="tbl stack">
               <thead><tr><th><input type="checkbox" aria-label={t('Select all', 'تحديد الكل')} checked={sel.length === filtered.length && filtered.length > 0} onChange={e => setSel(e.target.checked ? filtered.map(o => o.id) : [])} /></th><th>{t('Order', 'الطلب')}</th><th>{t('Customer', 'العميل')}</th><th>{t('Items', 'المنتجات')}</th><th>{t('Stage', 'المرحلة')}</th><th>{t('Payment', 'الدفع')}</th><th>{t('Due', 'التسليم')}</th><th className="end">{t('Total', 'الإجمالي')}</th></tr></thead>
@@ -119,11 +120,21 @@ export function OrdersPage() {
 
 /* ============================== ORDER DETAIL ============================== */
 export function OrderDetail({ id }: { id: number }) {
+  const { t } = useLang();
+  const { orders } = useAdmin();
+  const o = orders.find(x => x.id === id);
+  if (!o) return <><button type="button" className="back" onClick={() => go('orders')}><ArrowLeft size={16} className="flip" />{t('Orders', 'الطلبات')}</button><p className="muted">{t('Order not found.', 'لم يُعثر على الطلب.')}</p></>;
+  return <OrderView o={o} />;
+}
+
+function OrderView({ o }: { o: Order }) {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { orders, moveOrder, patchOrder, notify, can } = useAdmin();
-  const o = orders.find(x => x.id === id) ?? orders[0];
+  const { moveOrder, addNote, assignDriver, sendProof, cancelOrder, markPaid, drivers, notify, can, customerOf, live } = useAdmin();
+  const [driverId, setDriverId] = useState<number | ''>('');
+  const [cancelReason, setCancelReason] = useState('');
+  const [payNote, setPayNote] = useState('');
   const c = customerOf(o);
   const [ticket, setTicket] = useState(false);
   const [invoice, setInvoice] = useState(false);
@@ -154,15 +165,15 @@ export function OrderDetail({ id }: { id: number }) {
         actions={<>
           <button type="button" className="btn ghost" onClick={() => setTicket(true)}><Printer size={16} />{t('Job ticket', 'بطاقة العمل')}</button>
           <button type="button" className="btn ghost" onClick={() => setInvoice(true)}><Receipt size={16} />{t('Invoice', 'الفاتورة')}</button>
-          {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { moveOrder(o.id, next); notify(next === 'delivered' ? t('Order finalized. Customer notified.', 'تم إنهاء الطلب وإشعار العميل.') : t('Stage updated. Customer notified.', 'تم تحديث المرحلة وإشعار العميل.')); }}>{next === 'delivered' ? <><Check size={16} />{t('Finalize order', 'إنهاء الطلب')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
-          {o.stage === 'ready' && o.shipping.method === 'pickup' && can('orders.update') && <button type="button" className="btn primary" onClick={() => { moveOrder(o.id, 'delivered'); notify(t('Picked up. Order finalized.', 'تم الاستلام وإنهاء الطلب.')); }}><Check size={16} />{t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب')}</button>}
+          {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, next).then(ok => { if (ok) notify(next === 'delivered' ? live ? t('Order finalized.', 'تم إنهاء الطلب.') : t('Order finalized. Customer notified.', 'تم إنهاء الطلب وإشعار العميل.') : live ? t('Stage updated.', 'تم تحديث المرحلة.') : t('Stage updated. Customer notified.', 'تم تحديث المرحلة وإشعار العميل.')); }); }}>{next === 'delivered' ? <><Check size={16} />{t('Finalize order', 'إنهاء الطلب')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
+          {o.stage === 'ready' && o.shipping.method === 'pickup' && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, 'delivered').then(ok => { if (ok) notify(t('Picked up. Order finalized.', 'تم الاستلام وإنهاء الطلب.')); }); }}><Check size={16} />{t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب')}</button>}
         </>} />
 
       {o.stage !== 'cancelled' && o.stage !== 'failed' ? (
         <ol className="stepper" aria-label={t('Stage', 'المرحلة')} style={{ gridTemplateColumns: `repeat(${flow.length}, minmax(84px, 1fr))` }}>
           {flow.map((s, i) => <li key={s} className={i < idx ? 'done' : i === idx ? 'now' : ''}><span>{i < idx ? <Check size={12} strokeWidth={3} /> : i + 1}</span><small>{tx(stageLabel[s])}</small></li>)}
         </ol>
-      ) : <div className="banner bad"><XCircle size={18} />{o.stage === 'failed' ? t('Payment failed. The customer was asked to retry.', 'فشل الدفع، وطُلب من العميل المحاولة مجدداً.') : t('This order was cancelled and refunded.', 'أُلغي هذا الطلب وأُعيد المبلغ.')}</div>}
+      ) : <div className="banner bad"><XCircle size={18} />{o.stage === 'failed' ? t('Payment failed. The customer was asked to retry.', 'فشل الدفع، وطُلب من العميل المحاولة مجدداً.') : live ? t('This order was cancelled.', 'أُلغي هذا الطلب.') : t('This order was cancelled and refunded.', 'أُلغي هذا الطلب وأُعيد المبلغ.')}</div>}
 
       <div className="g-2-1 start">
         <div className="stack-g">
@@ -172,7 +183,7 @@ export function OrderDetail({ id }: { id: number }) {
                 <div className="art"><img src={img(it.img)} alt="" /><span className={`art-tag ${it.artwork}`}>{it.artwork === 'uploaded' ? 'PDF' : it.artwork === 'designer' ? 'Designer' : t('Missing', 'ناقص')}</span></div>
                 <div className="item-b">
                   <b>{tx(it.name)} <span className="muted num">× {it.qty.toLocaleString('en-US')}</span></b>
-                  <div className="chips">{it.spec.map(s => <span key={s} className="chip">{tx(s)}</span>)}</div>
+                  <div className="chips">{it.spec.map((s, k) => <span key={k} className="chip">{tx(s)}</span>)}</div>
                   {it.file && <a className="file" href="#" onClick={e => e.preventDefault()}><FileText size={15} />{it.file}<Download size={14} /></a>}
                 </div>
                 <b className="num">{money(it.total)}</b>
@@ -202,9 +213,10 @@ export function OrderDetail({ id }: { id: number }) {
                 <input ref={fileRef} type="file" hidden accept=".pdf,.png,.jpg" onChange={e => { const f = e.target.files?.[0]; if (f) { setProofFile(f.name); notify(t('Proof uploaded', 'تم رفع البروفة')); } }} />
                 <div className="btns">
                   <button type="button" className="btn ghost" onClick={() => fileRef.current?.click()}><Upload size={16} />{proofFile ? t('Upload new version', 'رفع نسخة جديدة') : t('Upload proof', 'رفع البروفة')}</button>
-                  <button type="button" className="btn primary" disabled={!proofFile} onClick={() => { patchOrder(o.id, { proof: 'sent', stage: 'proof' }); notify(t('Proof sent to customer on WhatsApp and email', 'أُرسلت البروفة للعميل على واتساب والإيميل')); }}><Send size={16} />{t('Send to customer', 'إرسال للعميل')}</button>
+                  <button type="button" className="btn primary" disabled={!proofFile} onClick={() => { void sendProof(o.id, proofFile!).then(ok => { if (ok) notify(t('Proof sent to the customer', 'أُرسلت البروفة للعميل')); }); }}><Send size={16} />{t('Send to customer', 'إرسال للعميل')}</button>
                   {o.proof === 'none' && <button type="button" className="btn ghost" onClick={() => setAskProof(false)}>{t('No proof after all', 'بدون بروفة')}</button>}
                 </div>
+                {live && <p className="muted xs">{t('File upload is not connected yet: only the file name is saved with the proof.', 'رفع الملفات غير مربوط بعد: يُحفظ اسم الملف فقط مع البروفة.')}</p>}
                 <p className="muted xs">{t('Printing starts only after the customer approves. The customer approves from the app or the WhatsApp link.', 'تبدأ الطباعة بعد موافقة العميل فقط، وتتم الموافقة من التطبيق أو رابط واتساب.')}</p>
               </div>
             </div>
@@ -212,7 +224,7 @@ export function OrderDetail({ id }: { id: number }) {
           </Card>
 
           <Card title={t('Notes and timeline', 'الملاحظات والسجل')}>
-            <form className="note" onSubmit={e => { e.preventDefault(); if (!note.trim()) return; patchOrder(o.id, { notes: [...o.notes, { by: 'Reem', at: new Date().toISOString(), text: note.trim() }] }); setNote(''); }}>
+            <form className="note" onSubmit={e => { e.preventDefault(); const text = note.trim(); if (!text) return; void addNote(o.id, text).then(ok => { if (ok) setNote(''); }); }}>
               <input className="inp" value={note} onChange={e => setNote(e.target.value)} placeholder={t('Internal note (not shown to the customer)', 'ملاحظة داخلية (لا تظهر للعميل)')} aria-label={t('Internal note', 'ملاحظة داخلية')} />
               <button type="submit" className="btn ghost">{t('Add', 'إضافة')}</button>
             </form>
@@ -222,10 +234,11 @@ export function OrderDetail({ id }: { id: number }) {
 
         <div className="stack-g">
           <Card title={t('Customer', 'العميل')}>
-            <A to={`customers/${c.id}`} className="cust"><span className="av">{c.name[0]}</span><span><b>{lang === 'ar' ? c.nameAr : c.name}</b>{c.company && <small className="muted">{c.company}</small>}</span></A>
+            {live ? <div className="cust"><span className="av">{c.name[0]}</span><span><b>{lang === 'ar' ? c.nameAr : c.name}</b>{c.company && <small className="muted">{c.company}</small>}</span></div>
+              : <A to={`customers/${c.id}`} className="cust"><span className="av">{c.name[0]}</span><span><b>{lang === 'ar' ? c.nameAr : c.name}</b>{c.company && <small className="muted">{c.company}</small>}</span></A>}
             <ul className="kv">
               <li><Phone size={15} /><span dir="ltr" className="num">{c.phone}</span></li>
-              <li><MapPin size={15} /><span>{gov ? tx(gov.name) : ''} · {addr.area}, {t('Block', 'قطعة')} {addr.block}, {t('St', 'شارع')} {addr.street}, {t('House', 'منزل')} {addr.house}</span></li>
+              {o.shipping.method === 'delivery' && <li><MapPin size={15} /><span>{gov ? tx(gov.name) : addr.governorate} · {[addr.area, addr.block && `${t('Block', 'قطعة')} ${addr.block}`, addr.street && `${t('St', 'شارع')} ${addr.street}`, addr.house && `${t('House', 'منزل')} ${addr.house}`].filter(Boolean).join(', ')}</span></li>}
               <li><MessageCircle size={15} /><span>{c.whatsapp ? t('WhatsApp updates: yes', 'تحديثات واتساب: نعم') : t('WhatsApp updates: no', 'تحديثات واتساب: لا')}</span></li>
               {o.companyInvoice && <li><Receipt size={15} /><span>{t('Company invoice', 'فاتورة شركة')}: {o.companyInvoice.name}</span></li>}
             </ul>
@@ -234,7 +247,14 @@ export function OrderDetail({ id }: { id: number }) {
           </Card>
 
           <Card title={t('Payment', 'الدفع')} action={<Pill tone={o.payment.status === 'paid' ? 'ok' : o.payment.status === 'failed' ? 'danger' : 'muted'}>{o.payment.status === 'paid' ? t('Paid', 'مدفوع') : o.payment.status === 'failed' ? t('Failed', 'فشل') : o.payment.status === 'refunded' ? t('Refunded', 'مسترد') : t('Pending', 'معلّق')}</Pill>}>
-            <div className="paybox"><CreditCard size={18} /><div><b>{o.payment.method === 'deema' ? 'Deema' : `UPayments · ${tx(PAY[o.payment.method])}`}</b><small className="muted num block">{o.payment.ref}</small></div><b className="num">{money(o.total)}</b></div>
+            <div className="paybox"><CreditCard size={18} /><div><b>{o.payment.method === 'deema' ? 'Deema' : live ? tx(PAY[o.payment.method]) : `UPayments · ${tx(PAY[o.payment.method])}`}</b><small className="muted num block">{o.payment.ref}</small></div><b className="num">{money(o.total)}</b></div>
+            {live && o.payment.status === 'pending' && can('revenue') && (
+              <div className="inst">
+                <p className="muted xs">{t('Use this only after you saw the money arrive, for example a bank transfer. Say how you know.', 'استخدمه فقط بعد التأكد من وصول المبلغ، مثل حوالة بنكية، واذكر كيف تأكدت.')}</p>
+                <input className="inp" value={payNote} maxLength={300} onChange={e => setPayNote(e.target.value)} placeholder={t('e.g. transfer seen in the bank app', 'مثال: الحوالة ظاهرة في تطبيق البنك')} aria-label={t('How you confirmed payment', 'كيف تأكدت من الدفع')} />
+                <button type="button" className="btn ghost block" disabled={!payNote.trim()} onClick={() => { void markPaid(o.id, payNote.trim()).then(ok => { if (ok) { setPayNote(''); notify(t('Payment recorded.', 'تم تسجيل الدفع.')); } }); }}><Check size={16} />{t('Record payment received', 'تسجيل استلام الدفعة')}</button>
+              </div>
+            )}
             {o.payment.method === 'deema' && (
               <div className="inst">{[0, 1, 2, 3].map(i => <span key={i} className={i < (o.payment.instalmentsPaid ?? 0) ? 'paid' : ''}><i />{i === 0 ? t('Today', 'اليوم') : `${t('Month', 'شهر')} ${i}`}</span>)}
                 <p className="muted xs">{t('Deema pays Prime in full; the customer repays Deema.', 'تدفع ديما المبلغ كاملاً لبرايم، والعميل يسدّد لديما.')}</p></div>
@@ -243,20 +263,21 @@ export function OrderDetail({ id }: { id: number }) {
 
           <Card title={o.shipping.method === 'pickup' ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}>
             {o.shipping.method === 'pickup' ? <p className="muted small">{t('Customer collects from the shop. Mark Ready to send them a message.', 'يستلم العميل من المحل. حوّله إلى «جاهز» لإرسال رسالة له.')}</p>
-              : o.shipping.tracking ? (
+              : o.shipping.tracking || o.shipping.driver ? (
                 <>
                   <div className="mini-map" aria-hidden><svg viewBox="0 0 300 110"><rect width="300" height="110" fill="var(--soft)" /><path d="M0 80 Q80 40 150 70 T300 40" stroke="var(--surface)" strokeWidth="10" fill="none" /><path d="M20 88 Q90 50 150 72 T270 44" stroke="var(--series-1)" strokeWidth="2.5" strokeDasharray="5 5" fill="none" /><circle cx="270" cy="44" r="6" fill="var(--ink)" /><circle r="6" fill="var(--series-1)"><animateMotion dur="8s" repeatCount="indefinite" path="M20 88 Q90 50 150 72 T270 44" /></circle></svg></div>
-                  <ul className="kv"><li><Truck size={15} /><span>{o.shipping.driver} · {t('ETA', 'الوصول خلال')} {o.shipping.eta} {t('min', 'دقيقة')}</span></li><li><FileText size={15} /><span className="num">{o.shipping.tracking}</span></li></ul>
+                  <ul className="kv"><li><Truck size={15} /><span>{o.shipping.driver}{o.shipping.eta ? <> · {t('ETA', 'الوصول خلال')} {o.shipping.eta} {t('min', 'دقيقة')}</> : null}</span></li>{o.shipping.tracking && <li><FileText size={15} /><span className="num">{o.shipping.tracking}</span></li>}</ul>
                 </>
               ) : (
                 <>
                   <p className="muted small">{t('Assign one of your drivers when the order is ready. The customer gets the driver name and live updates.', 'عيّن أحد مندوبيك عند جاهزية الطلب، ويصل للعميل اسم المندوب وتحديثات مباشرة.')}</p>
-                  <button type="button" className="btn ghost block" onClick={() => { patchOrder(o.id, { stage: 'delivery', shipping: { ...o.shipping, tracking: `DL-${o.id}`, driver: 'Mohammed A.', eta: '40' } }); notify(t('Driver assigned. Customer notified.', 'تم تعيين المندوب وإشعار العميل.')); }}><Truck size={16} />{t('Assign driver and send out', 'تعيين مندوب وإرسال الطلب')}</button>
+                  {live && <select className="inp" value={driverId} onChange={e => setDriverId(e.target.value ? Number(e.target.value) : '')} aria-label={t('Driver', 'المندوب')}><option value="">{t('Choose a driver', 'اختر المندوب')}</option>{drivers.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
+                  <button type="button" className="btn ghost block" disabled={live && (driverId === '' || o.stage !== 'ready')} onClick={async () => { if (!(await assignDriver(o.id, driverId === '' ? undefined : driverId))) return; if (o.stage !== 'delivery' && !(await moveOrder(o.id, 'delivery'))) return; notify(live ? t('Driver assigned.', 'تم تعيين المندوب.') : t('Driver assigned. Customer notified.', 'تم تعيين المندوب وإشعار العميل.')); }}><Truck size={16} />{t('Assign driver and send out', 'تعيين مندوب وإرسال الطلب')}</button>
                 </>
               )}
           </Card>
 
-          {can('orders.cancel') && !['cancelled', 'delivered', 'failed'].includes(o.stage) && <button type="button" className="btn danger-ghost block" onClick={() => setCancel(true)}><XCircle size={16} />{t('Cancel and refund', 'إلغاء واسترداد')}</button>}
+          {can('orders.cancel') && !['cancelled', 'delivered', 'failed'].includes(o.stage) && <button type="button" className="btn danger-ghost block" onClick={() => setCancel(true)}><XCircle size={16} />{live ? t('Cancel order', 'إلغاء الطلب') : t('Cancel and refund', 'إلغاء واسترداد')}</button>}
         </div>
       </div>
 
@@ -264,7 +285,7 @@ export function OrderDetail({ id }: { id: number }) {
         <div className="ticket">
           <div className="tk-h"><img src={img('logo-navy.png')} alt="" /><div><b className="num">{o.number}</b><small>{t('Due', 'التسليم')} {date(o.due)}</small></div><div className="qr" aria-hidden>{Array.from({ length: 49 }).map((_, i) => <i key={i} style={{ opacity: (i * 7 + o.id) % 3 ? 1 : 0 }} />)}</div></div>
           {o.items.map((it, i) => (
-            <div key={i} className="tk-item"><img src={img(it.img)} alt="" /><div><b>{it.name.en}</b><p>{it.spec.join(' · ')}</p><p><b className="num">{t('Qty', 'الكمية')} {it.qty}</b> · {t('File', 'الملف')}: {it.file ?? '—'}</p></div></div>
+            <div key={i} className="tk-item"><img src={img(it.img)} alt="" /><div><b>{it.name.en}</b><p>{it.spec.map(s => tx(s)).join(' · ')}</p><p><b className="num">{t('Qty', 'الكمية')} {it.qty}</b> · {t('File', 'الملف')}: {it.file ?? '—'}</p></div></div>
           ))}
           <div className="tk-grid"><span>{t('Proof', 'البروفة')}: <b>{o.proof === 'none' ? t('not required', 'غير مطلوبة') : o.proof}</b></span><span>{t('Delivery', 'التوصيل')}: <b>{o.shipping.method}</b></span><span>{t('Operator', 'المشغّل')}: ________</span><span>{t('QC', 'الجودة')}: ________</span></div>
         </div>
@@ -274,13 +295,16 @@ export function OrderDetail({ id }: { id: number }) {
         <div className="invoice" dir="ltr">
           <div className="inv-h"><img src={img('logo-navy.png')} alt="" /><div><b>INVOICE · فاتورة</b><small className="num">{o.number.replace('PP', 'INV')}</small><small>{date(o.created)}</small></div></div>
           <div className="inv-to"><small>Bill to · فاتورة إلى</small><b>{o.companyInvoice?.name ?? c.name}</b><span>{c.phone}</span></div>
-          <table className="tbl"><thead><tr><th>Item</th><th>Qty</th><th className="end">KWD</th></tr></thead><tbody>{o.items.map((it, i) => <tr key={i}><td>{it.name.en}<small className="muted block">{it.spec.join(' · ')}</small></td><td className="num">{it.qty}</td><td className="end num">{it.total.toFixed(3)}</td></tr>)}</tbody></table>
+          <table className="tbl"><thead><tr><th>Item</th><th>Qty</th><th className="end">KWD</th></tr></thead><tbody>{o.items.map((it, i) => <tr key={i}><td>{it.name.en}<small className="muted block">{it.spec.map(s => tx(s)).join(' · ')}</small></td><td className="num">{it.qty}</td><td className="end num">{it.total.toFixed(3)}</td></tr>)}</tbody></table>
           <dl className="sum"><div><dt>Subtotal</dt><dd className="num">{o.subtotal.toFixed(3)}</dd></div>{o.discount > 0 && <div><dt>Discount</dt><dd className="num">−{o.discount.toFixed(3)}</dd></div>}<div><dt>Delivery</dt><dd className="num">{o.delivery.toFixed(3)}</dd></div><div className="tot"><dt>Total KWD</dt><dd className="num">{o.total.toFixed(3)}</dd></div></dl>
         </div>
       </Modal>
 
-      <Modal open={cancel} onClose={() => setCancel(false)} title={t(`Cancel ${o.number}?`, `إلغاء ${o.number}؟`)} footer={<><button type="button" className="btn ghost" onClick={() => setCancel(false)}>{t('Keep order', 'إبقاء الطلب')}</button><button type="button" className="btn danger" onClick={() => { patchOrder(o.id, { stage: 'cancelled', payment: { ...o.payment, status: 'refunded' } }); setCancel(false); notify(t('Cancelled. Refund sent through the gateway.', 'تم الإلغاء وإرسال الاسترداد عبر بوابة الدفع.')); }}>{t('Cancel and refund', 'إلغاء واسترداد')} {money(o.total)}</button></>}>
-        <p>{t(`The refund goes back through ${o.payment.method === 'deema' ? 'Deema' : 'UPayments'} and the customer gets an email and WhatsApp message.`, `يُعاد المبلغ عبر ${o.payment.method === 'deema' ? 'ديما' : 'UPayments'} ويصل للعميل إيميل ورسالة واتساب.`)}</p>
+      <Modal open={cancel} onClose={() => setCancel(false)} title={t(`Cancel ${o.number}?`, `إلغاء ${o.number}؟`)} footer={<><button type="button" className="btn ghost" onClick={() => setCancel(false)}>{t('Keep order', 'إبقاء الطلب')}</button><button type="button" className="btn danger" disabled={live && !cancelReason.trim()} onClick={() => { void cancelOrder(o.id, cancelReason.trim() || 'Cancelled from the back office').then(ok => { if (ok) { setCancel(false); setCancelReason(''); notify(live ? t('Order cancelled.', 'تم إلغاء الطلب.') : t('Cancelled. Refund sent through the gateway.', 'تم الإلغاء وإرسال الاسترداد عبر بوابة الدفع.')); } }); }}>{live ? t('Cancel order', 'إلغاء الطلب') : <>{t('Cancel and refund', 'إلغاء واسترداد')} {money(o.total)}</>}</button></>}>
+        {live ? <>
+          <p>{t('Say why. The reason is saved on the order. Refunds are made by hand in the payment gateway for now.', 'اكتب السبب وسيُحفظ في الطلب. الاسترداد يتم يدوياً من بوابة الدفع حالياً.')}</p>
+          <input className="inp" value={cancelReason} maxLength={300} onChange={e => setCancelReason(e.target.value)} placeholder={t('Reason for cancelling', 'سبب الإلغاء')} aria-label={t('Reason', 'السبب')} />
+        </> : <p>{t(`The refund goes back through ${o.payment.method === 'deema' ? 'Deema' : 'UPayments'} and the customer gets an email and WhatsApp message.`, `يُعاد المبلغ عبر ${o.payment.method === 'deema' ? 'ديما' : 'UPayments'} ويصل للعميل إيميل ورسالة واتساب.`)}</p>}
       </Modal>
     </>
   );

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
 import { ArrowRight, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package, Search, ShoppingBag, User, X, MessageCircle, Instagram } from 'lucide-react';
-import { waUrl } from '../shared/contact';
+import { SHOP_EMAIL, waUrl } from '../shared/contact';
 import { useLang, useMoney } from '../shared/i18n';
 import { go } from '../shared/router';
 import { plural } from '../shared/plural';
@@ -258,7 +258,7 @@ export function Footer() {
           <div className="pay-logos"><span className="knet">KNET</span><span>VISA</span><span>Mastercard</span><span>Apple Pay</span><img src={img('deema.png')} alt="Deema" /></div>
         </div>
         <div><h4>{t('Shop', 'المتجر')}</h4>{categories.slice(0, 5).map(c => <A key={c.id} to={`shop/${c.id}`}>{t(c.name.en, c.name.ar)}</A>)}</div>
-        <div><h4>{t('Help', 'المساعدة')}</h4><A to="account/orders">{t('Track an order', 'تتبّع طلبك')}</A><A to="about">{t('Contact us', 'تواصل معنا')}</A><a href={waUrl()} target="_blank" rel="noreferrer">{t('WhatsApp', 'واتساب')}</a><A to="about">{t('Artwork guidelines', 'إرشادات الملفات')}</A><A to="about">{t('Delivery in Kuwait', 'التوصيل داخل الكويت')}</A></div>
+        <div><h4>{t('Help', 'المساعدة')}</h4><A to="account/orders">{t('Track an order', 'تتبّع طلبك')}</A><A to="about">{t('Contact us', 'تواصل معنا')}</A><a href={waUrl()} target="_blank" rel="noreferrer">{t('WhatsApp', 'واتساب')}</a><a href={`mailto:${SHOP_EMAIL}`}>{SHOP_EMAIL}</a><A to="about">{t('Artwork guidelines', 'إرشادات الملفات')}</A><A to="about">{t('Delivery in Kuwait', 'التوصيل داخل الكويت')}</A></div>
         <div><h4>{t('Get the app', 'حمّل التطبيق')}</h4><p className="muted-w">{t('Order and track delivery from your phone.', 'اطلب وتابع التوصيل من جوالك.')}</p><img src={img('app-store-badge.png')} alt="" className="appstore" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} /><a href="https://instagram.com" className="soc"><Instagram size={18} /> @primekw</a></div>
       </div>
       <div className="wrap ftr-b"><span>© 2026 Prime Printing Co.</span><span>{t('Prices in KWD · Delivery across Kuwait', 'الأسعار بالدينار الكويتي · توصيل لجميع مناطق الكويت')}</span></div>

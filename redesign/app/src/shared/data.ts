@@ -302,7 +302,7 @@ export const customers: Customer[] = [
   cust(12, 'Ghadeer Behbehani', 'غدير بهبهاني', '+965 5550 1212', 'capital', 'Dasma', 12, 533.6, '2023-07-15', 'Ghadeer Events'),
 ];
 
-export type OrderItem = { productId: number; name: L10n; img: string; qty: number; spec: string[]; total: number; artwork: 'uploaded' | 'designer' | 'missing'; file?: string };
+export type OrderItem = { productId: number; name: L10n; img: string; qty: number; spec: (string | L10n)[]; total: number; artwork: 'uploaded' | 'designer' | 'missing'; file?: string };
 export type Order = {
   id: number; number: string; customerId: number; created: string; due: string; stage: Stage; items: OrderItem[];
   subtotal: number; delivery: number; discount: number; total: number;
