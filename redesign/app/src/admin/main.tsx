@@ -16,6 +16,7 @@ import { CustomersPage, CustomerProfile, OffersPage } from './pages/People';
 import Reports from './pages/Reports';
 import { IntegrationsPage, SettingsPage } from './pages/Setup';
 import { LiveIntegrationsPage } from './pages/LiveIntegrations';
+import { LiveSettingsPage } from './pages/LiveSettings';
 
 function Login() {
   const { t } = useLang();
@@ -80,7 +81,7 @@ function Shell() {
     case 'offers': page = <OffersPage />; break;
     case 'reports': page = <Reports />; break;
     case 'integrations': page = live ? <LiveIntegrationsPage /> : <IntegrationsPage />; break;
-    case 'settings': page = <SettingsPage tab={r[1]} />; break;
+    case 'settings': page = live ? <LiveSettingsPage /> : <SettingsPage tab={r[1]} />; break;
     default: page = <Overview />;
   }
   if (need[cur] && !can(need[cur])) page = (
@@ -122,7 +123,7 @@ function Shell() {
         </header>
         <AnimatePresence mode="wait">
           <motion.main key={r.slice(0, 2).join('/')} className="content" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .22 }}>
-            {live && cur !== '' && cur !== 'orders' && cur !== 'integrations' && <div className="banner info"><Info size={18} />{t('This section still shows sample data. Only Home and Orders are connected to the real store for now.', 'هذا القسم ما زال يعرض بيانات تجريبية. فقط «الرئيسية» و«الطلبات» مربوطتان بالمتجر الحقيقي حالياً.')}</div>}
+            {live && cur !== '' && cur !== 'orders' && cur !== 'integrations' && cur !== 'settings' && <div className="banner info"><Info size={18} />{t('This section still shows sample data. Only Home and Orders are connected to the real store for now.', 'هذا القسم ما زال يعرض بيانات تجريبية. فقط «الرئيسية» و«الطلبات» مربوطتان بالمتجر الحقيقي حالياً.')}</div>}
             {page}
           </motion.main>
         </AnimatePresence>

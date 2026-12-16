@@ -5,7 +5,7 @@ import type { Pool } from 'pg';
 import { withTx } from '../db/pool.ts';
 import { AuthError, invalidCode, requestLoginCode, verifyLoginCode } from '../auth/codes.ts';
 import { hashPassword, verifyPassword } from '../auth/password.ts';
-import { createSession, destroySession, findSession } from '../auth/sessions.ts';
+import { createSession, destroySession, findSession, tokenHash } from '../auth/sessions.ts';
 import { can, type Role } from '../auth/permissions.ts';
 import { loadCatalog } from '../catalog.ts';
 import { createOrder, OrderError } from '../orders.ts';
@@ -347,6 +347,52 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   app.post('/staff/logout', async c => { const t = getCookie(c, STAFF_COOKIE); if (t) await destroySession(pool, t); deleteCookie(c, STAFF_COOKIE, { path: '/' }); return c.json({ ok: true }); });
   app.get('/staff/me', async c => { const s = await requireStaff(c); return c.json({ staff: { name: s.name, role: s.actor.role } }); });
+  // ───────────── staff accounts: own password (everyone) and the team (owner) ─────────────
+  const strongPassword = z.string().min(12, 'Use at least 12 characters').max(200);
+  const audit = (staffId: number, action: string, entityId: string, after: unknown) => pool.query('INSERT INTO audit_log (staff_id, action, entity, entity_id, after) VALUES ($1,$2,$3,$4,$5)', [staffId, action, 'staff', entityId, JSON.stringify(after)]);
+  app.post('/staff/password', async c => {
+    if (limited(c, 'auth', 10)) return tooMany(c);
+    const { actor } = await requireStaff(c);
+    const b = z.object({ current: z.string().max(200), next: strongPassword }).strict().parse(await c.req.json());
+    const row = (await pool.query<{ password_hash: string | null }>('SELECT password_hash FROM staff WHERE id = $1', [actor.id])).rows[0];
+    if (!(await verifyPassword(b.current, row?.password_hash))) return c.json({ error: 'INVALID_LOGIN', message: 'The current password is not right' }, 422);
+    await pool.query('UPDATE staff SET password_hash = $2 WHERE id = $1', [actor.id, await hashPassword(b.next)]);
+    const t = getCookie(c, STAFF_COOKIE);
+    await pool.query('DELETE FROM sessions WHERE staff_id = $1 AND token_hash <> $2', [actor.id, t ? tokenHash(t) : '']);   // every other device is signed out
+    await audit(actor.id, 'staff.password', String(actor.id), { self: true });
+    return c.json({ ok: true });
+  });
+  const needTeam = async (c: Context) => { const { actor } = await requireStaff(c); if (!can(actor.role, 'settings')) throw new FlowError('FORBIDDEN', 'Only the owner manages the team'); return actor; };
+  app.get('/staff/team', async c => {
+    await needTeam(c);
+    return c.json({ team: (await pool.query('SELECT id, email, name, role, active, created_at AS "createdAt" FROM staff ORDER BY id')).rows });
+  });
+  app.post('/staff/team', async c => {
+    const actor = await needTeam(c);
+    if (limited(c, 'team', 20)) return tooMany(c);
+    const b = z.object({ email, name: z.string().trim().min(1).max(100), role: z.enum(['owner', 'employee']), password: strongPassword }).strict().parse(await c.req.json());
+    if ((await pool.query('SELECT 1 FROM staff WHERE email = $1', [b.email])).rowCount) return c.json({ error: 'EXISTS', message: 'This email already has an account' }, 409);
+    const id = (await pool.query<{ id: number }>('INSERT INTO staff (email, name, role, password_hash) VALUES ($1,$2,$3,$4) RETURNING id', [b.email, b.name, b.role, await hashPassword(b.password)])).rows[0].id;
+    await audit(actor.id, 'staff.create', String(id), { email: b.email, role: b.role });
+    return c.json({ ok: true, id }, 201);
+  });
+  app.post('/staff/team/:id', async c => {
+    const actor = await needTeam(c);
+    const id = Number(c.req.param('id'));
+    const b = z.object({ name: z.string().trim().min(1).max(100).optional(), role: z.enum(['owner', 'employee']).optional(), active: z.boolean().optional(), password: strongPassword.optional() }).strict().parse(await c.req.json());
+    const target = (await pool.query<{ id: number; role: Role; active: boolean }>('SELECT id, role, active FROM staff WHERE id = $1', [id])).rows[0];
+    if (!target) throw new FlowError('NOT_FOUND', 'Account not found');
+    if (id === actor.id && (b.role !== undefined || b.active !== undefined)) return c.json({ error: 'BAD_REQUEST', message: 'You cannot change your own role or deactivate yourself' }, 422);
+    const nextRole = b.role ?? target.role, nextActive = b.active ?? target.active;
+    if (target.role === 'owner' && target.active && (nextRole !== 'owner' || !nextActive)) {
+      const others = (await pool.query<{ n: number }>("SELECT count(*)::int AS n FROM staff WHERE role = 'owner' AND active AND id <> $1", [id])).rows[0].n;
+      if (!others) return c.json({ error: 'BAD_REQUEST', message: 'There must be at least one active owner' }, 422);
+    }
+    await pool.query('UPDATE staff SET name = coalesce($2, name), role = $3, active = $4, password_hash = coalesce($5, password_hash) WHERE id = $1', [id, b.name ?? null, nextRole, nextActive, b.password ? await hashPassword(b.password) : null]);
+    if (b.password || !nextActive || nextRole !== target.role) await pool.query('DELETE FROM sessions WHERE staff_id = $1', [id]);   // new password, deactivation or a role change ends their sessions
+    await audit(actor.id, 'staff.update', String(id), { fields: Object.keys(b).map(k => (k === 'password' ? 'password' : k)) });
+    return c.json({ ok: true });
+  });
 
   app.get('/staff/board', async c => { await requireStaff(c); return c.json(await staffBoard(pool)); });
   app.get('/staff/orders', async c => {

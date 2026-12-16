@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Db } from '../db/types.ts';
 
+export const tokenHash = (t: string) =>
+  createHash('sha256').update(t).digest('hex');
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 export type SessionOwner = { customerId: number } | { staffId: number };
 
