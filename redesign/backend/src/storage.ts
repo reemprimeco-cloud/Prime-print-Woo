@@ -51,7 +51,8 @@ export function localStore(dir: string): FileStore {
 
 export function supabaseStore(o: { url: string; serviceKey: string; bucket?: string; fetchImpl?: typeof fetch }): FileStore {
   const base = o.url.replace(/\/$/, '') + '/storage/v1', bucket = o.bucket ?? 'digital-files', f = o.fetchImpl ?? fetch;
-  const auth = { authorization: `Bearer ${o.serviceKey}`, apikey: o.serviceKey };
+  // New-style secret keys (sb_secret_…) are not JWTs and go only in the apikey header; the old service_role JWT is also sent as a bearer token.
+  const auth: Record<string, string> = o.serviceKey.startsWith('sb_secret_') ? { apikey: o.serviceKey } : { authorization: `Bearer ${o.serviceKey}`, apikey: o.serviceKey };
   const enc = (key: string) => key.split('/').map(encodeURIComponent).join('/');
   const call = (path: string, init: RequestInit = {}) => f(base + path, { ...init, headers: { ...auth, ...(init.headers as Record<string, string> | undefined) } });
   return {

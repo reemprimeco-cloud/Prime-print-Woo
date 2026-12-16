@@ -45,3 +45,12 @@ test('the Supabase store signs uploads and downloads with the service key, and n
   assert.ok(loc.startsWith('https://x.supabase.co/storage/v1/object/sign/') && loc.includes('download=print_guide.pdf') && !loc.includes('SERVICEKEY'));
   assert.ok(calls.every(c => c.auth === 'Bearer SERVICEKEY'));
 });
+
+test('a new-style secret key is sent only in the apikey header', async () => {
+  const seen: Headers[] = [];
+  const fake = (async (_u: string, init: RequestInit) => { seen.push(new Headers(init.headers)); return Response.json({ size: 1 }); }) as never;
+  const s = supabaseStore({ url: 'https://x.supabase.co', serviceKey: 'sb_secret_abc', fetchImpl: fake });
+  await s.info('digital/1/a.pdf');
+  assert.equal(seen[0].get('apikey'), 'sb_secret_abc');
+  assert.equal(seen[0].get('authorization'), null);
+});
