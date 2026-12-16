@@ -40,6 +40,7 @@ export type AppConfig = {
   fileRetentionDays?: number;     // how long artwork is kept after upload (default 90)
   cronSecret?: string;            // lets the scheduler call /internal/purge-files
   photoStore?: PhotoStore;        // public bucket for product photos (copied from the old site)
+  mail?: { flush(): Promise<unknown> };   // sends queued order emails (Resend)
   settings?: Settings;            // keys entered in the admin page (encrypted in the database)
   payments?: PaymentsConfig;      // real payment gateways; absent = only the test button / staff-recorded payments
   testMode?: boolean;             // TEST SITE: enables the fake payment button. Must be off in production.
@@ -155,7 +156,9 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     c.header('content-type', 'application/xml; charset=utf-8'); c.header('cache-control', 'public, max-age=900');
     return c.body(await metaFeedXml(pool, m, c.req.query('lang') === 'ar' ? 'ar' : 'en'));
   });
-  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); };
+  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); };
+  /** Sends whatever the order flow queued. Never lets an email problem break the request that triggered it. */
+  const flushMail = async () => { try { await config.mail?.flush(); } catch (e) { console.error('email flush failed', e instanceof Error ? e.message : e); } };
 
   // ───────────── customer sign-in: email code, password, Apple ─────────────
   app.post('/auth/code/request', async c => {
@@ -366,7 +369,9 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.post('/staff/orders/:id/advance', async c => {
     const { actor } = await requireStaff(c);
     const b = moveBody.parse(await c.req.json());
-    return c.json(await withTx(pool, db => advance(db, actor, Number(c.req.param('id')), b as never)));
+    const moved = await withTx(pool, db => advance(db, actor, Number(c.req.param('id')), b as never));
+    await flushMail();
+    return c.json(moved);
   });
   app.post('/staff/orders/:id/driver', async c => {
     const { actor } = await requireStaff(c);
@@ -377,7 +382,9 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.post('/staff/orders/:id/proof', async c => {
     const { actor } = await requireStaff(c);
     const { storageKey } = z.object({ storageKey: z.string().min(1).max(300) }).parse(await c.req.json());
-    return c.json(await withTx(pool, db => sendProof(db, actor, Number(c.req.param('id')), storageKey)));
+    const sent = await withTx(pool, db => sendProof(db, actor, Number(c.req.param('id')), storageKey));
+    await flushMail();
+    return c.json(sent);
   });
   app.post('/staff/orders/:id/proof/decision', async c => {
     const { actor } = await requireStaff(c);
@@ -552,6 +559,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json({ ok: true, keptDays: retention });
   });
   /** Called daily by the scheduler (Vercel Cron sends the secret as a bearer token). Deletes expired artwork of finished orders. */
+  /** Daily safety net: sends any queued email that an earlier attempt missed. */
+  app.get('/internal/send-notifications', async c => {
+    if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
+    return c.json((await config.mail?.flush()) ?? { sent: 0, failed: 0 });
+  });
   app.get('/internal/purge-files', async c => {
     if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
     if (!ofStore) return c.json({ removed: 0 });

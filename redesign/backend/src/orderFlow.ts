@@ -140,6 +140,7 @@ async function settle(db: Db, o: OrderRow, a: Actor, kind: string, note: string 
   const r = await db.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1 AND status = 'pending'", [o.id]);
   if (!r.rowCount) throw new FlowError('BAD_TRANSITION', 'There is no pending payment on this order');
   await event(db, o, a, kind, { note: note ?? undefined });
+  await notify(db, o, 'payment_received');
   // Paid downloads get their links now. An order of downloads only is complete as soon as it is paid.
   await db.query(
     `INSERT INTO downloads (order_item_id, max_downloads, expires_at)

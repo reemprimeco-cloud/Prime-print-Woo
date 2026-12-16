@@ -63,3 +63,11 @@ Not real yet: customer notifications (no email/WhatsApp sender), refunds (cancel
 - Each file expires `FILE_RETENTION_DAYS` (default 90) after upload. A daily Vercel Cron call to `/internal/purge-files` (needs env `CRON_SECRET`) deletes expired files, but **only for orders already delivered or cancelled**. The database row stays, marked purged.
 - Original artwork on the old WordPress site is not migrated, by decision.
 - Not done: previews of uploaded files (admin, invoice), virus scan, staff download of customer files.
+
+## Email (Resend)
+
+- Key and "send from" are saved in Admin → Integrations → Resend (use a key limited to sending for `primekw.net`). Prime uses its own Resend account, separate from other projects.
+- Sign-in codes: emailed when a key is saved; without a key they are printed to the log on the test site only, and fail in production.
+- Order emails (payment received, proof ready, ready, out for delivery, delivered) are queued in `notifications` by the order flow and sent right after the action that queued them; a daily cron (`/internal/send-notifications`) retries anything missed. Failures are recorded on the row, never thrown at the customer.
+- DNS (GoDaddy): only the records Resend lists (`resend._domainkey`, `send`, `rsend`). Never touch the root MX records (Google Workspace).
+- WhatsApp-opt-in orders are emailed too until WhatsApp automation exists.

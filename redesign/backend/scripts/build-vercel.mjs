@@ -38,7 +38,7 @@ writeFileSync(join(out, 'functions/api.func/.vc-config.json'), JSON.stringify({
 
 writeFileSync(join(out, 'config.json'), JSON.stringify({
   version: 3,
-  crons: [{ path: '/internal/purge-files', schedule: '0 3 * * *' }],   // 06:00 Kuwait time, once a day
+  crons: [{ path: '/internal/purge-files', schedule: '0 3 * * *' }, { path: '/internal/send-notifications', schedule: '0 4 * * *' }],   // 06:00 Kuwait time, once a day
   routes: [
     { src: '^/$', dest: '/store.html' },
     { src: '^/admin$', status: 308, headers: { Location: '/admin/' } },
