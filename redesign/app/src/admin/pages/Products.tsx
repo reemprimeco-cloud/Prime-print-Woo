@@ -86,7 +86,7 @@ export function ProductsPage() {
             <thead><tr><th>{t('Product', 'المنتج')}</th><th>{t('Category', 'الفئة')}</th><th>{t('Type', 'النوع')}</th><th className="end">{t('From', 'يبدأ من')}</th><th className="end">{t('Sold', 'المبيع')}</th><th>{t('Status', 'الحالة')}</th><th>{t('Arabic', 'العربي')}</th></tr></thead>
             <tbody>{g.items.map(p => (
               <tr key={p.id}>
-                <td><A to={`products/${p.slug}`} className="plist-n"><img src={img(p.images[0])} alt="" /><b>{tx(p.name)}</b></A></td>
+                <td><A to={`products/${p.slug}`} className="plist-n"><img src={img(p.images[0] ?? 'logo-navy.png')} alt="" /><b>{tx(p.name)}</b></A></td>
                 <td>{tx(categories.find(c => c.id === p.cat)?.name ?? '')}</td>
                 <td>{p.kind === 'digital' ? t('Digital', 'رقمي') : p.kind === 'simple' ? t('Simple', 'بسيط') : t('Variable', 'متعدد الخيارات')}</td>
                 <td className="end num">{money(p.tiers[0][1])}</td>
@@ -100,7 +100,7 @@ export function ProductsPage() {
           <div className="pgrid">
             {g.items.map(p => (
       <div key={p.id} className={`pcard-w st-${p.status}`}><A to={`products/${p.slug}`} className="pitem">
-        <img src={img(p.images[0])} alt="" />
+        <img src={img(p.images[0] ?? 'logo-navy.png')} alt="" />
         <div className="pitem-b">
           <div className="pitem-t"><b>{tx(p.name)}</b>{p.kind === 'digital' && <Pill tone="info">{t('Digital', 'رقمي')}</Pill>}{p.kind === 'simple' && <Pill tone="muted">{t('Simple', 'بسيط')}</Pill>}</div>
           <small className="muted">{by === 'all' && <>{tx(categories.find(c => c.id === p.cat)?.name ?? '')} · </>}{t('from', 'من')} <span className="num">{money(p.tiers[0][1])}</span></small>
