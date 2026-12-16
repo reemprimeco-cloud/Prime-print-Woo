@@ -364,8 +364,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   const needTeam = async (c: Context) => { const { actor } = await requireStaff(c); if (!can(actor.role, 'settings')) throw new FlowError('FORBIDDEN', 'Only the owner manages the team'); return actor; };
   app.get('/staff/team', async c => {
-    await needTeam(c);
-    return c.json({ team: (await pool.query('SELECT id, email, name, role, active, created_at AS "createdAt" FROM staff ORDER BY id')).rows });
+    const me = await needTeam(c);
+    return c.json({ team: (await pool.query<{ id: number }>('SELECT id, email, name, role, active, created_at AS "createdAt" FROM staff ORDER BY id')).rows.map(r => ({ ...r, self: r.id === me.id })) });
   });
   app.post('/staff/team', async c => {
     const actor = await needTeam(c);

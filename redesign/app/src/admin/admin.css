@@ -486,3 +486,18 @@ button.kpi:disabled { cursor: default; opacity: 1; }
   .invoice-print { position: absolute; inset: 0 auto auto 0; width: 100%; padding: 0; }
   .ip-thumb { filter: grayscale(1); }
 }
+
+/* ---------- team list: stacked rows that work at phone width ---------- */
+.team-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.team-list li { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); }
+.team-list li:first-child { border-top: 0; }
+.team-list li.off .team-who { opacity: .6; }
+.team-who { display: grid; gap: 2px; min-width: 0; }
+.team-who b { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.team-who span { overflow-wrap: anywhere; }
+.team-list .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 640px) { .team-list li { flex-direction: column; align-items: stretch; } .team-list .btns .btn { flex: 1; } }
+/* browser autofill must not turn fields bright yellow (it made the dark theme unreadable) */
+.inp:-webkit-autofill, .inp:-webkit-autofill:focus { -webkit-text-fill-color: var(--ink); caret-color: var(--ink); -webkit-box-shadow: 0 0 0 40px var(--surface) inset; box-shadow: 0 0 0 40px var(--surface) inset; transition: background-color 9999s; }
+/* modal footers stay reachable on small screens */
+@media (max-width: 640px) { .modal-f, .modal .foot { position: sticky; bottom: 0; } }

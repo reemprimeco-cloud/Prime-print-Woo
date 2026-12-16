@@ -4,7 +4,7 @@ import { useLang } from '../../shared/i18n';
 import { api, ApiError } from '../../shared/api';
 import { Card, Field, Modal, PageHead, Pill, useAdmin } from '../ui';
 
-type Member = { id: number; email: string; name: string; role: 'owner' | 'employee'; active: boolean };
+type Member = { self?: boolean; id: number; email: string; name: string; role: 'owner' | 'employee'; active: boolean };
 const MIN = 12;
 
 /** Real account settings: change your own password; the owner adds staff and switches them off. */
@@ -49,28 +49,29 @@ export function LiveSettingsPage() {
       </Card>
 
       {role === 'owner' && (
-        <Card title={t('Team', 'الفريق')} action={<button type="button" className="btn primary sm" onClick={() => setAdd(true)}><UserPlus size={15} />{t('Add person', 'إضافة موظف')}</button>}>
-          <div className="tbl-wrap"><table className="tbl"><thead><tr><th>{t('Name', 'الاسم')}</th><th>{t('Email', 'البريد')}</th><th>{t('Role', 'الصلاحية')}</th><th /></tr></thead><tbody>
+        <Card title={t('Team', 'الفريق')} action={<button type="button" className="btn primary sm" onClick={() => { setForm(f => ({ ...f, password: gen() })); setAdd(true); }}><UserPlus size={15} />{t('Add person', 'إضافة موظف')}</button>}>
+          <ul className="team-list">
             {team.map(m => (
-              <tr key={m.id}>
-                <td>{m.name} {!m.active && <Pill tone="muted">{t('Off', 'موقوف')}</Pill>}</td><td dir="ltr">{m.email}</td>
-                <td>{m.role === 'owner' ? t('Owner', 'مالكة') : t('Employee', 'موظف')}</td>
-                <td className="end"><div className="btns">
+              <li key={m.id} className={m.active ? '' : 'off'}>
+                <div className="team-who"><b>{m.name}</b>{m.self && <Pill tone="muted">{t('You', 'أنت')}</Pill>}{!m.active && <Pill tone="muted">{t('Off', 'موقوف')}</Pill>}
+                  <span className="muted small" dir="ltr">{m.email}</span><span className="xs muted">{m.role === 'owner' ? t('Owner', 'مالكة') : t('Employee', 'موظف')}</span></div>
+                <div className="btns">
                   <button type="button" className="btn ghost sm" onClick={() => { setReset(m); setResetPw(gen()); }}>{t('New password', 'كلمة مرور جديدة')}</button>
-                  <button type="button" className="btn ghost sm" onClick={() => update(m.id, { active: !m.active }, m.active ? t('Account switched off and signed out.', 'تم إيقاف الحساب.') : t('Account switched on.', 'تم تفعيل الحساب.'))}>{m.active ? t('Switch off', 'إيقاف') : t('Switch on', 'تفعيل')}</button>
-                </div></td>
-              </tr>))}
-          </tbody></table></div>
+                  {!m.self && <button type="button" className="btn ghost sm" onClick={() => update(m.id, { active: !m.active }, m.active ? t('Account switched off and signed out.', 'تم إيقاف الحساب.') : t('Account switched on.', 'تم تفعيل الحساب.'))}>{m.active ? t('Switch off', 'إيقاف') : t('Switch on', 'تفعيل')}</button>}
+                </div>
+              </li>))}
+          </ul>
           <p className="xs muted">{t('Employees can see orders and move them one step forward. Only owners manage products, payments, integrations and the team. Before launch, replace the @test.local accounts with real ones and switch those off.', 'الموظف يرى الطلبات وينقلها خطوة للأمام. المالك فقط يدير المنتجات والمدفوعات والربط والفريق. قبل الإطلاق أنشئ حسابات حقيقية وأوقف حسابات @test.local.')}</p>
         </Card>
       )}
 
       <Modal open={add} onClose={() => setAdd(false)} title={t('Add person', 'إضافة موظف')} footer={<button type="button" className="btn primary" disabled={!form.name.trim() || !form.email.includes('@') || form.password.length < MIN} onClick={create}>{t('Create account', 'إنشاء الحساب')}</button>}>
         <div className="form one">
-          <Field label={t('Name', 'الاسم')}><input className="inp" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></Field>
-          <Field label={t('Email', 'البريد')}><input className="inp" dir="ltr" type="email" autoCapitalize="none" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value.toLowerCase() }))} /></Field>
+          <Field label={t('Name', 'الاسم')}><input className="inp" autoComplete="off" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></Field>
+          <Field label={t('Email', 'البريد')}><input className="inp" dir="ltr" type="email" autoComplete="off" autoCapitalize="none" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value.toLowerCase() }))} /></Field>
           <Field label={t('Role', 'الصلاحية')}><div className="seg-sm">{(['employee', 'owner'] as const).map(r => <button key={r} type="button" className={form.role === r ? 'on' : ''} onClick={() => setForm(f => ({ ...f, role: r }))}>{r === 'owner' ? t('Owner', 'مالك') : t('Employee', 'موظف')}</button>)}</div></Field>
           <Field label={t(`Starting password (at least ${MIN} characters)`, `كلمة مرور مبدئية (${MIN} حرفاً على الأقل)`)}><div className="inp-wrap"><input className="inp" dir="ltr" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} /><button type="button" className="btn ghost sm" onClick={() => setForm(f => ({ ...f, password: gen() }))}>{t('Generate', 'توليد')}</button></div></Field>
+          {form.password.length < MIN && <p className="field-err" role="status">{t(`The password needs at least ${MIN} characters. Tap Generate.`, `كلمة المرور تحتاج ${MIN} حرفاً على الأقل. اضغط «توليد».`)}</p>}
           <p className="xs muted">{t('Give the password in person, never by chat. They can change it after signing in.', 'سلّم كلمة المرور مباشرة وليس عبر المحادثة. يمكنه تغييرها بعد الدخول.')}</p>
         </div>
       </Modal>
