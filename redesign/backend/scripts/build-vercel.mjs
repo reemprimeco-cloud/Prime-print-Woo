@@ -43,7 +43,7 @@ writeFileSync(join(out, 'config.json'), JSON.stringify({
     { src: '^/admin$', status: 308, headers: { Location: '/admin/' } },
     { src: '^/admin/$', dest: '/admin/index.html' },
     { handle: 'filesystem' },
-    { src: '^/(products|categories|price|orders|auth|me|staff|test|health)(/.*)?$', dest: '/api' },
+    { src: '^/(products|categories|price|orders|auth|me|staff|test|health|config|payments|downloads|marketing)(/.*)?$', dest: '/api' },
   ],
 }, null, 2));
 console.log('Build output ready at', out);
