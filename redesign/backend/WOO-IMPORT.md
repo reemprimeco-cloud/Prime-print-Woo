@@ -1,5 +1,7 @@
 # Mapping: WooCommerce / WordPress → new database
 
+> **Decision (2026-12-16, Reem): the new site starts fresh. Customers, order history and coupons are NOT migrated.** Only the catalogue (categories, products, photos, prices, Arabic texts) comes over. The tables and rules below for customers, orders and coupons are kept for reference only and are not used. Old orders and invoices stay in WordPress export files and QuickBooks (keep the export file offline, it holds customer data; it must never go into Git).
+
 Input: a full WordPress backup (database dump + `wp-content/uploads`) or the WooCommerce CSV exports. The import is **idempotent**: every imported row keeps its `woo_id`, and each run is logged in `import_runs`, so it can be re-run until it is clean.
 The backup contains customer data and keys. It stays out of Git and is deleted after the import.
 
@@ -66,3 +68,7 @@ Rules (`scripts/import-woo/map.ts`, pinned by `test/importMap.test.ts`):
 First run on the live site (2026-12-16, dry run and a throwaway database): 163 products read → 142 published, 21 drafts (15 are calculator products with no fixed price, 5 priced per combination, 1 without variation prices); 293 photos; 19 categories; 32 products without an Arabic name; 39 option labels still in English. A second run changes nothing.
 
 Not covered yet (needs the private export or REST keys): customers and addresses, orders, coupons, reviews, redirects, Prime's custom pricing tables (`_prime_*` meta) for the 208 → 163 products, WCPA add-on forms.
+
+## The WordPress "export all content" file (WXR, 2026-12-16)
+Contains 208 products (163 published, 39 private, 6 pending), 169 variations, 685 attachments, 49 add-on forms (WCPA), 22 coupons, 1163 order headers (no order lines: WooCommerce keeps them in tables the export skips) and no user accounts. Checked against the public catalogue: it adds no missing Arabic names, so the public fetch remains the source of truth for products.
+Left unused on purpose: orders, coupons (22, nearly all expired or limited to particular products), customers. Possible later use: the WCPA forms (add-ons such as engraving text or an extra file) and the 45 private/pending products.
