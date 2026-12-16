@@ -389,6 +389,35 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!r.rows[0]) throw new FlowError('NOT_FOUND', 'Product not found');
     return c.json({ ok: true, status: r.rows[0].status });
   });
+  /** One change applied to many products at once: the ones selected in the list, or every product in a category, or all of them. */
+  app.post('/staff/products/bulk', async c => {
+    await needProducts(c);
+    const b = z.object({
+      ids: z.array(z.number().int().positive()).max(1000).optional(), category: z.string().max(100).optional(), all: z.boolean().optional(),
+      set: z.object({ status: z.enum(['published', 'draft', 'private']).optional(), category: z.string().max(100).nullable().optional(), inStock: z.boolean().optional(), addTags: z.array(z.string().trim().min(1).max(40)).max(10).optional(), removeTags: z.array(z.string().trim().min(1).max(40)).max(10).optional() }).strict(),
+    }).strict().parse(await c.req.json());
+    if (!b.ids?.length && !b.category && !b.all) throw new FlowError('BAD_TRANSITION', 'Choose which products to change');
+    if (!Object.values(b.set).some(v => v !== undefined)) throw new FlowError('BAD_TRANSITION', 'Choose what to change');
+    const out = await withTx(pool, async db => {
+      let catId: number | null | undefined;
+      if (b.set.category !== undefined) {
+        if (b.set.category === null) catId = null;
+        else { const r = (await db.query<{ id: number }>('SELECT id FROM categories WHERE slug = $1', [b.set.category])).rows[0]; if (!r) throw new FlowError('NOT_FOUND', 'Category not found'); catId = r.id; }
+      }
+      const where = b.ids?.length ? 'id = ANY($1)' : b.category ? 'category_id = (SELECT id FROM categories WHERE slug = $1)' : 'true';
+      const param = b.ids?.length ? [b.ids] : b.category ? [b.category] : [];
+      const sets: string[] = []; const vals: unknown[] = [...param];
+      const add = (sql: string, v: unknown) => { vals.push(v); sets.push(sql.replace('$#', `$${vals.length}`)); };
+      if (b.set.status) add("status = $#::product_status", b.set.status);
+      if (catId !== undefined) add('category_id = $#', catId);
+      if (b.set.inStock !== undefined) add('in_stock = $#', b.set.inStock);
+      if (b.set.addTags?.length) add('tags = (SELECT coalesce(array_agg(DISTINCT t ORDER BY t), \'{}\') FROM unnest(tags || $#::text[]) t)', b.set.addTags);
+      if (b.set.removeTags?.length) add('tags = array(SELECT t FROM unnest(tags) t WHERE t <> ALL($#::text[]))', b.set.removeTags);
+      const r = await db.query(`UPDATE products SET ${sets.join(', ')} WHERE ${where} AND status <> 'archived'`, vals);
+      return r.rowCount ?? 0;
+    });
+    return c.json({ ok: true, changed: out });
+  });
   app.get('/staff/digital-products', async c => {
     await needProducts(c);
     const rows = (await pool.query<{ id: number; name_en: string; name_ar: string | null; status: string; digital: { storageKey?: string; fileName?: string; size?: number; downloadLimit?: number; expiryDays?: number } | null }>("SELECT id, name_en, name_ar, status, digital FROM products WHERE kind = 'digital' ORDER BY id")).rows;

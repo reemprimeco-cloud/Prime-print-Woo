@@ -15,6 +15,8 @@ export type ProductKind = 'simple' | 'variable' | 'digital';
 export type Product = {
   /** Missing means variable, which is how every product started. */
   kind?: ProductKind;
+  /** Free labels for filtering in the back office. */
+  tags?: string[];
   /** Priced by the paper-bag calculator (size, paper, handle). */
   bag?: boolean;
   /** The one price of a simple or digital product, in KWD. */

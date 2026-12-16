@@ -16,10 +16,11 @@ const ROLE_PERMS: Record<Role, Perm[]> = {
   owner: ['orders.update', 'orders.cancel', 'products.edit', 'customers', 'offers', 'reports', 'revenue', 'settings'],
   employee: ['orders.update'],
 };
-type StaffProduct = { id: number; slug: string; status: Product['status']; kind: 'simple' | 'variable' | 'digital'; inStock: boolean; name: { en: string; ar: string }; short: { en: string; ar: string }; category: string | null; turnaround: number; designer: boolean; proof: boolean; arStatus: Product['arStatus']; sold: number; tiers: [number, number][]; images: string[] };
+export type BulkSet = { status?: Product['status']; category?: string | null; inStock?: boolean; addTags?: string[]; removeTags?: string[] };
+type StaffProduct = { tags?: string[]; id: number; slug: string; status: Product['status']; kind: 'simple' | 'variable' | 'digital'; inStock: boolean; name: { en: string; ar: string }; short: { en: string; ar: string }; category: string | null; turnaround: number; designer: boolean; proof: boolean; arStatus: Product['arStatus']; sold: number; tiers: [number, number][]; images: string[] };
 const fromStaffProduct = (p: StaffProduct): Product => ({
   id: p.id, slug: p.slug, cat: p.category ?? '', name: p.name, short: p.short, images: p.images, tiers: p.tiers.length ? p.tiers : [[1, 0]], options: [], turnaround: p.turnaround, proof: p.proof, designer: p.designer,
-  status: p.status, stock: p.inStock ? 'in' : 'out', sold: p.sold, arStatus: p.arStatus, kind: p.kind,
+  status: p.status, stock: p.inStock ? 'in' : 'out', sold: p.sold, arStatus: p.arStatus, kind: p.kind, tags: p.tags ?? [],
 });
 type Driver = { id: number; name: string; phone: string };
 type Ctx = {
@@ -50,6 +51,8 @@ type Ctx = {
   saveProduct: (p: Product) => void;
   /** Show or hide a product without deleting it. Resolves true when it worked. */
   setProductStatus: (id: number, status: Product['status']) => Promise<boolean>;
+  /** One change on many products. Resolves to how many changed, or null when it failed. */
+  bulkProducts: (ids: number[], set: BulkSet) => Promise<number | null>;
   toast: string | null;
   notify: (m: string) => void;
 };
@@ -144,6 +147,15 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         return act(`/staff/orders/${id}/cancel`, { reason });
       },
       markPaid: async (id, note) => act(`/staff/orders/${id}/payment`, { note }),
+      bulkProducts: async (ids, set) => {
+        const apply = (x: Product): Product => ({
+          ...x, ...(set.status ? { status: set.status } : {}), ...(set.category !== undefined ? { cat: set.category ?? '' } : {}), ...(set.inStock !== undefined ? { stock: set.inStock ? 'in' as const : 'out' as const } : {}),
+          tags: [...new Set([...(x.tags ?? []), ...(set.addTags ?? [])])].filter(g => !(set.removeTags ?? []).includes(g)).sort(),
+        });
+        if (!connected) { setProducts(list => list.map(x => (ids.includes(x.id) ? apply(x) : x))); return ids.length; }
+        try { const r = await api.post<{ changed: number }>('/staff/products/bulk', { ids, set }); setProducts(list => list.map(x => (ids.includes(x.id) ? apply(x) : x))); return r.changed; }
+        catch (e) { notify(e instanceof Error ? e.message : 'Something went wrong'); return null; }
+      },
       setProductStatus: async (id, status) => {
         if (!connected) { setProducts(list => list.map(x => (x.id === id ? { ...x, status } : x))); return true; }
         try { await api.post(`/staff/products/${id}/status`, { status }); setProducts(list => list.map(x => (x.id === id ? { ...x, status } : x))); return true; }

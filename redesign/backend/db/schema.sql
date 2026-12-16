@@ -76,6 +76,7 @@ CREATE TABLE products (
   badge_en        text,
   badge_ar        text,
   kind            product_kind NOT NULL DEFAULT 'variable',
+  tags            text[] NOT NULL DEFAULT '{}',                -- free labels for filtering in the back office, for example 'ramadan'
   digital         jsonb,                                       -- digital products: {storageKey, fileName, downloadLimit, expiryDays}. storageKey never leaves the server
 
   pricing_model   pricing_model NOT NULL DEFAULT 'tiered',

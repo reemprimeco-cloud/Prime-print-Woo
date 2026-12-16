@@ -6,7 +6,7 @@ import { GLOSSARY, glossaryAr } from '../../shared/glossary';
 import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type Product, type ProductKind, type Selection } from '../../shared/data';
 import { Download, FileDown, Layers, Tag } from 'lucide-react';
 import { go } from '../../shared/router';
-import { A, Card, Field, PageHead, Pill, Tabs, Toggle, useAdmin } from '../ui';
+import { A, Card, Field, PageHead, Pill, Tabs, Toggle, useAdmin, type BulkSet } from '../ui';
 
 /* ---------- glossary-only fallback (used when Claude is not reachable) ----------
    Production: on save, the server sends the English text plus GLOSSARY to a
@@ -46,6 +46,46 @@ export function StatusSwitch({ product, compact = false }: { product: Product; c
   );
 }
 
+/** Change many products at once: the ones ticked in the list. Pick a category filter and "Select all shown" to change a whole category, or clear the filters to change everything. */
+function BulkBar({ ids, shown, onSelectShown, onClear, allTags }: { ids: number[]; shown: number; onSelectShown: () => void; onClear: () => void; allTags: string[] }) {
+  const { t, tx } = useLang();
+  const { bulkProducts, notify } = useAdmin();
+  const [status, setStatus] = useState('');
+  const [cat, setCat] = useState('');
+  const [stock, setStock] = useState('');
+  const [addTag, setAddTag] = useState('');
+  const [delTag, setDelTag] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set: BulkSet = {
+    ...(status ? { status: status as BulkSet['status'] } : {}), ...(cat ? { category: cat === '__none' ? null : cat } : {}), ...(stock ? { inStock: stock === 'in' } : {}),
+    ...(addTag.trim() ? { addTags: addTag.split(',').map(x => x.trim()).filter(Boolean) } : {}), ...(delTag ? { removeTags: [delTag] } : {}),
+  };
+  const ready = Object.keys(set).length > 0;
+  const apply = async () => {
+    if (!ready || busy) return;
+    if (set.status === 'published' && !confirm(t(`Show ${ids.length} products in the store?`, `إظهار ${ids.length} منتج في المتجر؟`))) return;
+    setBusy(true);
+    const n = await bulkProducts(ids, set);
+    setBusy(false);
+    if (n != null) { notify(t(`${n} products updated`, `تم تحديث ${n} منتج`)); setStatus(''); setCat(''); setStock(''); setAddTag(''); setDelTag(''); onClear(); }
+  };
+  return (
+    <div className="bulk-bar" role="region" aria-label={t('Bulk edit', 'تعديل جماعي')}>
+      <div className="bulk-top"><b className="num">{ids.length}</b> {t('selected', 'محدد')}
+        {ids.length < shown && <button type="button" className="linkbtn" onClick={onSelectShown}>{t(`Select all ${shown} shown`, `تحديد كل المعروض (${shown})`)}</button>}
+        <button type="button" className="linkbtn" onClick={onClear}>{t('Clear', 'إلغاء التحديد')}</button></div>
+      <div className="bulk-f">
+        <label>{t('Status', 'الحالة')}<select className="inp" value={status} onChange={e => setStatus(e.target.value)}><option value="">{t('No change', 'بدون تغيير')}</option><option value="published">{t('Publish', 'نشر')}</option><option value="draft">{t('Draft', 'مسودة')}</option><option value="private">{t('Private', 'خاص')}</option></select></label>
+        <label>{t('Category', 'الفئة')}<select className="inp" value={cat} onChange={e => setCat(e.target.value)}><option value="">{t('No change', 'بدون تغيير')}</option>{categories.map(c => <option key={c.id} value={c.id}>{tx(c.name)}</option>)}<option value="__none">{t('No category', 'بدون فئة')}</option></select></label>
+        <label>{t('Availability', 'التوفر')}<select className="inp" value={stock} onChange={e => setStock(e.target.value)}><option value="">{t('No change', 'بدون تغيير')}</option><option value="in">{t('Available', 'متاح')}</option><option value="out">{t('Out of stock', 'غير متاح')}</option></select></label>
+        <label>{t('Add tags', 'إضافة وسوم')}<input className="inp" value={addTag} onChange={e => setAddTag(e.target.value)} placeholder={t('ramadan, gift', 'رمضان، هدية')} /></label>
+        <label>{t('Remove tag', 'حذف وسم')}<select className="inp" value={delTag} onChange={e => setDelTag(e.target.value)}><option value="">{t('None', 'لا شيء')}</option>{allTags.map(g => <option key={g} value={g}>{g}</option>)}</select></label>
+        <button type="button" className="btn primary" disabled={!ready || busy} onClick={() => { void apply(); }}>{busy ? t('Applying…', 'جارٍ التطبيق…') : t(`Apply to ${ids.length}`, `تطبيق على ${ids.length}`)}</button>
+      </div>
+    </div>
+  );
+}
+
 /* ============================== LIST ============================== */
 export function ProductsPage() {
   const { t, tx } = useLang();
@@ -53,10 +93,14 @@ export function ProductsPage() {
   const { products } = useAdmin();
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<'all' | 'published' | 'draft' | 'private'>('all');
+  const [catF, setCatF] = useState('all');
+  const [tagF, setTagF] = useState('all');
+  const [sel, setSel] = useState<number[]>([]);
+  const allTags = [...new Set(products.flatMap(p => p.tags ?? []))].sort();
   const [view, setView] = useState<'cards' | 'list'>(() => { try { return localStorage.getItem('prime-products-view') === 'list' ? 'list' : 'cards'; } catch { return 'cards'; } });
   const [by, setBy] = useState<'category' | 'all'>(() => { try { return localStorage.getItem('prime-products-by') === 'all' ? 'all' : 'category'; } catch { return 'category'; } });
   const remember = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* optional */ } };
-  const list = products.filter(p => (tab === 'all' || p.status === tab) && (!q || p.name.en.toLowerCase().includes(q.toLowerCase()) || p.name.ar.includes(q)));
+  const list = products.filter(p => (tab === 'all' || p.status === tab) && (catF === 'all' || p.cat === catF) && (tagF === 'all' || (p.tags ?? []).includes(tagF)) && (!q || p.name.en.toLowerCase().includes(q.toLowerCase()) || p.name.ar.includes(q)));
   const known = categories.map(c => c.id) as string[];
   const sorted = [...list].sort((x, y) => x.name.en.localeCompare(y.name.en));
   const groups = by === 'all' ? (sorted.length ? [{ id: 'all', img: '', name: { en: 'All products', ar: 'كل المنتجات' }, items: sorted }] : []) : [...categories.map(c => ({ id: c.id, name: c.name, img: c.img, items: list.filter(p => p.cat === c.id) })), { id: 'other', img: '', name: { en: 'Other', ar: 'أخرى' }, items: list.filter(p => !known.includes(p.cat)) }]
@@ -69,6 +113,9 @@ export function ProductsPage() {
       <div className="filters">
         <Tabs value={tab} onChange={setTab} items={[{ id: 'all', label: t('All', 'الكل'), n: products.length }, { id: 'published', label: t('Live', 'منشور'), n: products.filter(p => p.status === 'published').length }, { id: 'private', label: t('Private', 'خاص'), n: products.filter(p => p.status === 'private').length }, { id: 'draft', label: t('Drafts', 'مسودات'), n: products.filter(p => p.status === 'draft').length }]} />
         <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Search products', 'ابحث عن منتج')} aria-label={t('Search products', 'ابحث عن منتج')} />
+        <select className="inp" value={catF} onChange={e => { setCatF(e.target.value); setSel([]); }} aria-label={t('Filter by category', 'تصفية حسب الفئة')}><option value="all">{t('All categories', 'كل الفئات')}</option>{categories.map(c => <option key={c.id} value={c.id}>{tx(c.name)} ({products.filter(p => p.cat === c.id).length})</option>)}</select>
+        <select className="inp" value={tagF} onChange={e => { setTagF(e.target.value); setSel([]); }} aria-label={t('Filter by tag', 'تصفية حسب الوسم')} disabled={!allTags.length}><option value="all">{t('All tags', 'كل الوسوم')}</option>{allTags.map(g => <option key={g} value={g}>{g}</option>)}</select>
+        {(catF !== 'all' || tagF !== 'all') && <button type="button" className="linkbtn" onClick={() => { setCatF('all'); setTagF('all'); }}>{t('Clear filters', 'مسح التصفية')}</button>}
         <div className="seg-sm" role="radiogroup" aria-label={t('Group', 'التجميع')}>
           <button type="button" role="radio" aria-checked={by === 'category'} className={by === 'category' ? 'on' : ''} onClick={() => { setBy('category'); remember('prime-products-by', 'category'); }}>{t('By category', 'حسب الفئة')}</button>
           <button type="button" role="radio" aria-checked={by === 'all'} className={by === 'all' ? 'on' : ''} onClick={() => { setBy('all'); remember('prime-products-by', 'all'); }}>{t('All together', 'الكل معاً')}</button>
@@ -78,14 +125,17 @@ export function ProductsPage() {
           <button type="button" role="radio" aria-checked={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => { setView('list'); remember('prime-products-view', 'list'); }}><ListIcon size={16} />{t('List', 'قائمة')}</button>
         </div>
       </div>
+      {sel.length > 0 && <BulkBar ids={sel} shown={list.length} onSelectShown={() => setSel(list.map(p => p.id))} onClear={() => setSel([])} allTags={allTags} />}
+      {sel.length === 0 && list.length > 0 && <div className="bulk-hint"><button type="button" className="linkbtn" onClick={() => setSel(list.map(p => p.id))}>{t(`Select all ${list.length} shown for bulk edit`, `تحديد كل المعروض (${list.length}) للتعديل الجماعي`)}</button></div>}
       {groups.map(g => (
         <section key={g.id} className="pgroup" aria-labelledby={`pg-${g.id}`}>
           <h2 id={`pg-${g.id}`} className={`pgroup-h ${by === 'all' ? 'sr-only' : ''}`}>{g.img && <img src={img(g.img)} alt="" className="pgroup-img" />}{tx(g.name)} <span className="count num">{g.items.length}</span></h2>
           {view === 'list' ? (
           <div className="tscroll"><table className="tbl plist">
-            <thead><tr><th>{t('Product', 'المنتج')}</th><th>{t('Category', 'الفئة')}</th><th>{t('Type', 'النوع')}</th><th className="end">{t('From', 'يبدأ من')}</th><th className="end">{t('Sold', 'المبيع')}</th><th>{t('Status', 'الحالة')}</th><th>{t('Arabic', 'العربي')}</th></tr></thead>
+            <thead><tr><th style={{ width: 36 }}><input type="checkbox" aria-label={t('Select all shown', 'تحديد كل المعروض')} checked={sel.length > 0 && list.every(p => sel.includes(p.id))} onChange={e => setSel(e.target.checked ? list.map(p => p.id) : [])} /></th><th>{t('Product', 'المنتج')}</th><th>{t('Category', 'الفئة')}</th><th>{t('Type', 'النوع')}</th><th className="end">{t('From', 'يبدأ من')}</th><th className="end">{t('Sold', 'المبيع')}</th><th>{t('Status', 'الحالة')}</th><th>{t('Arabic', 'العربي')}</th></tr></thead>
             <tbody>{g.items.map(p => (
               <tr key={p.id}>
+                <td><input type="checkbox" checked={sel.includes(p.id)} onChange={e => setSel(x => (e.target.checked ? [...x, p.id] : x.filter(i => i !== p.id)))} aria-label={t(`Select ${p.name.en}`, `تحديد ${p.name.ar}`)} /></td>
                 <td><A to={`products/${p.slug}`} className="plist-n"><img src={img(p.images[0] ?? 'logo-navy.png')} alt="" /><b>{tx(p.name)}</b></A></td>
                 <td>{tx(categories.find(c => c.id === p.cat)?.name ?? '')}</td>
                 <td>{p.kind === 'digital' ? t('Digital', 'رقمي') : p.kind === 'simple' ? t('Simple', 'بسيط') : t('Variable', 'متعدد الخيارات')}</td>
@@ -99,7 +149,7 @@ export function ProductsPage() {
           ) : (
           <div className="pgrid">
             {g.items.map(p => (
-      <div key={p.id} className={`pcard-w st-${p.status}`}><A to={`products/${p.slug}`} className="pitem">
+      <div key={p.id} className={`pcard-w st-${p.status} ${sel.includes(p.id) ? 'picked' : ''}`}><label className="pick"><input type="checkbox" checked={sel.includes(p.id)} onChange={e => setSel(x => (e.target.checked ? [...x, p.id] : x.filter(i => i !== p.id)))} aria-label={t(`Select ${p.name.en}`, `تحديد ${p.name.ar}`)} /></label><A to={`products/${p.slug}`} className="pitem">
         <img src={img(p.images[0] ?? 'logo-navy.png')} alt="" />
         <div className="pitem-b">
           <div className="pitem-t"><b>{tx(p.name)}</b>{p.kind === 'digital' && <Pill tone="info">{t('Digital', 'رقمي')}</Pill>}{p.kind === 'simple' && <Pill tone="muted">{t('Simple', 'بسيط')}</Pill>}</div>

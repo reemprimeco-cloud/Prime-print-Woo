@@ -136,3 +136,22 @@ test('the owner shows or hides a product with its status; hidden products leave 
   assert.equal((await app.request('/staff/products/6/status', json(owner, { status: 'published' }))).status, 200);
   assert.ok(slugOf(await (await app.request('/products')).json()).includes(6));
 });
+
+test('bulk change: selected products, or a whole category, in one go; employees cannot', { skip }, async () => {
+  const owner = await login('owner@example.com'), worker = await login('staff@example.com');
+  await pool!.query("INSERT INTO categories(id, slug, name_en, name_ar) VALUES (71,'bulk-a','Bulk A','أ'),(72,'bulk-b','Bulk B','ب') ON CONFLICT DO NOTHING");
+  await pool!.query("INSERT INTO products(id, slug_en, name_en, name_ar, status, category_id) VALUES (71,'bulk-1','B1','ب1','published',71),(72,'bulk-2','B2','ب2','published',71),(73,'bulk-3','B3','ب3','published',72) ON CONFLICT DO NOTHING");
+  await pool!.query("UPDATE products SET status='published', category_id = CASE id WHEN 73 THEN 72 ELSE 71 END, tags='{}', in_stock=true WHERE id IN (71,72,73)");
+  const bulk = (cookie: string, body: unknown) => app.request('/staff/products/bulk', json(cookie, body));
+  const row = async (id: number) => (await pool!.query('SELECT status, tags, in_stock, (SELECT slug FROM categories WHERE id = category_id) AS cat FROM products WHERE id = $1', [id])).rows[0];
+  assert.equal((await bulk(worker, { ids: [71], set: { status: 'draft' } })).status, 403);
+  assert.equal((await bulk(owner, { set: { status: 'draft' } })).status >= 400, true);                          // nothing chosen
+  assert.equal((await bulk(owner, { ids: [71, 72], set: { status: 'private', addTags: ['ramadan', 'gift'] } })).status, 200);
+  assert.deepEqual([(await row(71)).status, (await row(71)).tags, (await row(73)).status], ['private', ['gift', 'ramadan'], 'published']);
+  const byCat = await (await bulk(owner, { category: 'bulk-b', set: { status: 'draft', inStock: false } })).json();
+  assert.equal(byCat.changed, 1);
+  assert.deepEqual([(await row(73)).status, (await row(73)).in_stock, (await row(71)).status], ['draft', false, 'private']);
+  assert.equal((await bulk(owner, { ids: [71, 72], set: { removeTags: ['gift'], category: 'bulk-b' } })).status, 200);
+  assert.deepEqual([(await row(71)).tags, (await row(71)).cat], [['ramadan'], 'bulk-b']);
+  assert.ok((await bulk(owner, { ids: [71], set: { category: 'nope' } })).status >= 400);
+});
