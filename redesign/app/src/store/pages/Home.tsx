@@ -1,52 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Check, Clock, FileUp, Palette, ShieldCheck, Truck, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, Clock, FileUp, Palette, ShieldCheck, Truck } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
 import { waUrl } from '../../shared/contact';
 import { categories, img, products } from '../../shared/data';
 import { A, Arrow, Carousel, CategoryTile, ProductCard, Reveal } from '../ui';
-
-const deck = [
-  { img: 'stickers.jpg', en: 'Stickers', ar: 'ملصقات', to: 'product/stickers-labels' },
-  { img: 'luxury-box.jpg', en: 'Rigid boxes', ar: 'علب فاخرة', to: 'product/rigid-boxes' },
-  { img: 'stationery-printing.jpg', en: 'Business cards', ar: 'بطاقات أعمال', to: 'product/business-cards' },
-  { img: 'bags-printing.jpg', en: 'Paper bags', ar: 'أكياس ورقية', to: 'product/paper-bags' },
-  { img: 'notebooks.jpg', en: 'Notepads', ar: 'نوت باد', to: 'product/notepads' },
-];
-
-function PaperDeck() {
-  const { lang, t } = useLang();
-  const reduce = useReducedMotion();
-  const [order, setOrder] = useState(deck.map((_, i) => i));
-  const next = () => setOrder(o => [...o.slice(1), o[0]]);
-  const prev = () => setOrder(o => [o[o.length - 1], ...o.slice(0, -1)]);
-  useEffect(() => {
-    if (reduce) return;
-    const id = window.setInterval(next, 4200);
-    return () => window.clearInterval(id);
-  }, [reduce]);
-  const r = lang === 'ar' ? -1 : 1;
-  return (
-    <div className="deck" aria-roledescription="carousel" aria-label={t('Featured products', 'منتجات مختارة')}>
-      {order.map((idx, pos) => {
-        const d = deck[idx];
-        return (
-          <motion.button type="button" key={d.img} className="sheet" onClick={() => (pos === 0 ? (location.hash = `#/${d.to}`) : next())}
-            aria-label={pos === 0 ? t(`Open ${d.en}`, `افتح ${d.ar}`) : t('Next', 'التالي')} tabIndex={pos === 0 ? 0 : -1}
-            animate={{ x: r * pos * 30, y: pos * -8, rotate: r * (pos * 5 - 4), scale: 1 - pos * .055, opacity: pos > 3 ? 0 : 1, zIndex: 10 - pos }}
-            transition={{ type: 'spring', stiffness: 160, damping: 22 }}>
-            <img src={`./img/${d.img}`} alt="" />
-            <span className="sheet-l">{lang === 'ar' ? d.ar : d.en}</span>
-          </motion.button>
-        );
-      })}
-      <div className="deck-ctrl">
-        <button type="button" className="icon-btn soft" onClick={prev} aria-label={t('Previous', 'السابق')}><ChevronLeft size={18} className="flip" /></button>
-        <button type="button" className="icon-btn soft" onClick={next} aria-label={t('Next', 'التالي')}><ChevronRight size={18} className="flip" /></button>
-      </div>
-    </div>
-  );
-}
+import { CatalogBook } from '../CatalogBook';
 
 function Steps() {
   const { t } = useLang();
@@ -114,7 +73,7 @@ export default function HomePage() {
               <li><Clock size={16} />{t('Ships 48h after approval', 'شحن خلال 48 ساعة من الموافقة')}</li>
             </ul></Reveal>
           </div>
-          <PaperDeck />
+          <div className="deck cbk-slot"><CatalogBook /></div>
         </div>
       </section>
 

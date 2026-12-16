@@ -4,6 +4,8 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import '../shared/tokens.css';
 import './store.css';
 import './ios.css';
+import './catalog-book.css';
+document.documentElement.style.setProperty('--paper', `url(${new URL('./img/paper.jpg', document.baseURI).href})`);
 import { LangProvider } from '../shared/i18n';
 import { useRoute } from '../shared/router';
 import { initRadioKeys } from '../shared/radioKeys';

@@ -1,5 +1,7 @@
 /* Phone layout that behaves like an iOS app: no zoom, no text-selection on chrome, translucent bars, press feedback, safe areas.
    Everything here applies only on small screens or when the site is added to the Home Screen. */
+/* soft crumpled-paper ground behind the whole site; cards and text stay clean white on top */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--paper) center / cover no-repeat; opacity: .55; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 a, button, label, input, select, textarea, summary, [role=button] { touch-action: manipulation; }
 @media (max-width: 820px), (display-mode: standalone) {
