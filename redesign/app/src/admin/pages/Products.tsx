@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Check, Copy, ImagePlus, Languages, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, LayoutGrid, List as ListIcon, Copy, ImagePlus, Languages, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { GLOSSARY, glossaryAr } from '../../shared/glossary';
-import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type Product, type Selection } from '../../shared/data';
+import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type Product, type ProductKind, type Selection } from '../../shared/data';
+import { Download, FileDown, Layers, Tag } from 'lucide-react';
 import { go } from '../../shared/router';
 import { A, Card, Field, PageHead, Pill, Tabs, Toggle, useAdmin } from '../ui';
 
@@ -33,9 +34,13 @@ export function ProductsPage() {
   const { products } = useAdmin();
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<'all' | 'published' | 'draft'>('all');
+  const [view, setView] = useState<'cards' | 'list'>(() => { try { return localStorage.getItem('prime-products-view') === 'list' ? 'list' : 'cards'; } catch { return 'cards'; } });
+  const [by, setBy] = useState<'category' | 'all'>(() => { try { return localStorage.getItem('prime-products-by') === 'all' ? 'all' : 'category'; } catch { return 'category'; } });
+  const remember = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* optional */ } };
   const list = products.filter(p => (tab === 'all' || p.status === tab) && (!q || p.name.en.toLowerCase().includes(q.toLowerCase()) || p.name.ar.includes(q)));
   const known = categories.map(c => c.id) as string[];
-  const groups = [...categories.map(c => ({ id: c.id, name: c.name, img: c.img, items: list.filter(p => p.cat === c.id) })), { id: 'other', img: '', name: { en: 'Other', ar: 'أخرى' }, items: list.filter(p => !known.includes(p.cat)) }]
+  const sorted = [...list].sort((x, y) => x.name.en.localeCompare(y.name.en));
+  const groups = by === 'all' ? (sorted.length ? [{ id: 'all', img: '', name: { en: 'All products', ar: 'كل المنتجات' }, items: sorted }] : []) : [...categories.map(c => ({ id: c.id, name: c.name, img: c.img, items: list.filter(p => p.cat === c.id) })), { id: 'other', img: '', name: { en: 'Other', ar: 'أخرى' }, items: list.filter(p => !known.includes(p.cat)) }]
     .filter(g => g.items.length)
     .map(g => ({ ...g, items: [...g.items].sort((x, y) => x.name.en.localeCompare(y.name.en)) }));
   return (
@@ -45,17 +50,41 @@ export function ProductsPage() {
       <div className="filters">
         <Tabs value={tab} onChange={setTab} items={[{ id: 'all', label: t('All', 'الكل'), n: products.length }, { id: 'published', label: t('Live', 'منشور'), n: products.filter(p => p.status === 'published').length }, { id: 'draft', label: t('Drafts', 'مسودات'), n: products.filter(p => p.status === 'draft').length }]} />
         <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Search products', 'ابحث عن منتج')} aria-label={t('Search products', 'ابحث عن منتج')} />
+        <div className="seg-sm" role="radiogroup" aria-label={t('Group', 'التجميع')}>
+          <button type="button" role="radio" aria-checked={by === 'category'} className={by === 'category' ? 'on' : ''} onClick={() => { setBy('category'); remember('prime-products-by', 'category'); }}>{t('By category', 'حسب الفئة')}</button>
+          <button type="button" role="radio" aria-checked={by === 'all'} className={by === 'all' ? 'on' : ''} onClick={() => { setBy('all'); remember('prime-products-by', 'all'); }}>{t('All together', 'الكل معاً')}</button>
+        </div>
+        <div className="seg-sm" role="radiogroup" aria-label={t('View', 'العرض')}>
+          <button type="button" role="radio" aria-checked={view === 'cards'} className={view === 'cards' ? 'on' : ''} onClick={() => { setView('cards'); remember('prime-products-view', 'cards'); }}><LayoutGrid size={16} />{t('Cards', 'بطاقات')}</button>
+          <button type="button" role="radio" aria-checked={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => { setView('list'); remember('prime-products-view', 'list'); }}><ListIcon size={16} />{t('List', 'قائمة')}</button>
+        </div>
       </div>
       {groups.map(g => (
         <section key={g.id} className="pgroup" aria-labelledby={`pg-${g.id}`}>
-          <h2 id={`pg-${g.id}`} className="pgroup-h">{g.img && <img src={img(g.img)} alt="" className="pgroup-img" />}{tx(g.name)} <span className="count num">{g.items.length}</span></h2>
+          <h2 id={`pg-${g.id}`} className={`pgroup-h ${by === 'all' ? 'sr-only' : ''}`}>{g.img && <img src={img(g.img)} alt="" className="pgroup-img" />}{tx(g.name)} <span className="count num">{g.items.length}</span></h2>
+          {view === 'list' ? (
+          <div className="tscroll"><table className="tbl plist">
+            <thead><tr><th>{t('Product', 'المنتج')}</th><th>{t('Category', 'الفئة')}</th><th>{t('Type', 'النوع')}</th><th className="end">{t('From', 'يبدأ من')}</th><th className="end">{t('Sold', 'المبيع')}</th><th>{t('Status', 'الحالة')}</th><th>{t('Arabic', 'العربي')}</th></tr></thead>
+            <tbody>{g.items.map(p => (
+              <tr key={p.id}>
+                <td><A to={`products/${p.slug}`} className="plist-n"><img src={img(p.images[0])} alt="" /><b>{tx(p.name)}</b></A></td>
+                <td>{tx(categories.find(c => c.id === p.cat)?.name ?? '')}</td>
+                <td>{p.kind === 'digital' ? t('Digital', 'رقمي') : p.kind === 'simple' ? t('Simple', 'بسيط') : t('Variable', 'متعدد الخيارات')}</td>
+                <td className="end num">{money(p.tiers[0][1])}</td>
+                <td className="end num">{p.sold.toLocaleString('en-US')}</td>
+                <td>{p.status === 'draft' ? <Pill tone="muted">{t('Draft', 'مسودة')}</Pill> : <Pill tone="ok">{t('Live', 'منشور')}</Pill>}</td>
+                <td><span className={`ar-badge ${p.arStatus}`}><Languages size={13} />{p.arStatus === 'auto' ? t('auto', 'تلقائي') : p.arStatus === 'edited' ? t('edited', 'معدّل') : t('reviewed', 'مراجع')}</span></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+          ) : (
           <div className="pgrid">
             {g.items.map(p => (
       <A key={p.id} to={`products/${p.slug}`} className="pitem">
         <img src={img(p.images[0])} alt="" />
         <div className="pitem-b">
-          <div className="pitem-t"><b>{tx(p.name)}</b>{p.status === 'draft' ? <Pill tone="muted">{t('Draft', 'مسودة')}</Pill> : <Pill tone="ok">{t('Live', 'منشور')}</Pill>}</div>
-          <small className="muted">{t('from', 'من')} <span className="num">{money(p.tiers[0][1])}</span></small>
+          <div className="pitem-t"><b>{tx(p.name)}</b>{p.kind === 'digital' && <Pill tone="info">{t('Digital', 'رقمي')}</Pill>}{p.kind === 'simple' && <Pill tone="muted">{t('Simple', 'بسيط')}</Pill>}{p.status === 'draft' ? <Pill tone="muted">{t('Draft', 'مسودة')}</Pill> : <Pill tone="ok">{t('Live', 'منشور')}</Pill>}</div>
+          <small className="muted">{by === 'all' && <>{tx(categories.find(c => c.id === p.cat)?.name ?? '')} · </>}{t('from', 'من')} <span className="num">{money(p.tiers[0][1])}</span></small>
           <div className="pitem-f">
             <span className="muted small num">{p.sold.toLocaleString('en-US')} {t('sold', 'مبيع')}</span>
             <span className={`ar-badge ${p.arStatus}`}><Languages size={13} />{p.arStatus === 'auto' ? t('Arabic: auto', 'العربي: تلقائي') : p.arStatus === 'edited' ? t('Arabic: edited', 'العربي: معدّل') : t('Arabic: reviewed', 'العربي: تمت مراجعته')}</span>
@@ -64,6 +93,7 @@ export function ProductsPage() {
       </A>
             ))}
           </div>
+          )}
         </section>
       ))}
       {!groups.length && <p className="muted">{t('No products match.', 'لا توجد منتجات مطابقة.')}</p>}
@@ -195,6 +225,9 @@ export function ProductEditor({ id }: { id: string }) {
   const existing = products.find(p => p.slug === id);
   const [p, setP] = useState<Product>(() => existing ? structuredClone(existing) : blankProduct());
   const [tab, setTab] = useState<'details' | 'options' | 'pricing'>('details');
+  const kind: ProductKind = p.kind ?? 'variable';
+  const single = kind !== 'variable';
+  const price = p.price ?? p.tiers[0]?.[1] ?? 0;
   const [mode, setMode] = useState<'matrix' | 'formula'>('matrix');
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
   const [dirty, setDirty] = useState(false);
@@ -204,9 +237,13 @@ export function ProductEditor({ id }: { id: string }) {
   const paper = p.options.find(o => o.id === 'paper' || o.label === 'Material' || o.label === 'Paper') ?? p.options[0];
 
   const setGroup = (gi: number, g: OptionGroup) => up({ options: p.options.map((x, i) => (i === gi ? g : x)) });
+  const setKind = (k: ProductKind) => {
+    up({ kind: k, ...(k !== 'variable' && p.price === undefined ? { price: p.tiers[0]?.[1] ?? 0 } : {}), ...(k === 'digital' ? { designer: false, proof: false, digital: p.digital ?? { downloadLimit: 5, expiryDays: 30 } } : {}) });
+    if (k !== 'variable' && tab === 'options') setTab('details');
+  };
   const save = (publish?: boolean) => {
     const slug = p.slug === 'new' ? (p.name.en || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : p.slug;
-    const out = { ...p, slug, status: publish ? 'published' as const : p.status };
+    const out: Product = { ...p, slug, kind, status: publish ? 'published' as const : p.status, ...(single ? { tiers: [[1, price]] as [number, number][], options: [] } : {}) };
     saveProduct(out); setP(out); setDirty(false);
     notify(publish ? t('Published in English and Arabic', 'نُشر بالإنجليزي والعربي') : t('Saved', 'تم الحفظ'));
     if (p.slug === 'new') go(`products/${slug}`);
@@ -221,13 +258,26 @@ export function ProductEditor({ id }: { id: string }) {
           <button type="button" className="btn ghost" onClick={() => save()}>{t('Save', 'حفظ')}</button>
           {p.status === 'draft' && <button type="button" className="btn primary" disabled={!p.name.en} onClick={() => save(true)}>{t('Publish', 'نشر')}</button>}
         </>} />
-      <Tabs value={tab} onChange={setTab} items={[{ id: 'details', label: t('Details', 'التفاصيل') }, { id: 'options', label: t('Print options', 'خيارات الطباعة'), n: p.options.length }, { id: 'pricing', label: t('Pricing', 'التسعير') }]} />
+      <Tabs value={tab} onChange={setTab} items={[{ id: 'details', label: t('Details', 'التفاصيل') }, ...(single ? [] : [{ id: 'options' as const, label: t('Print options', 'خيارات الطباعة'), n: p.options.length }]), { id: 'pricing', label: t('Pricing', 'التسعير') }]} />
 
       <AnimatePresence mode="wait">
         <motion.div key={tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .18 }}>
           {tab === 'details' && (
             <div className="g-2-1 start">
               <div className="stack-g">
+                <Card title={t('Product type', 'نوع المنتج')}>
+                  <div className="kinds" role="radiogroup" aria-label={t('Product type', 'نوع المنتج')}>
+                    {([
+                      ['simple', <Tag size={18} key="i" />, t('Simple product', 'منتج بسيط'), t('One price, no choices. Good for ready items.', 'سعر واحد بدون خيارات. مناسب للمنتجات الجاهزة.')],
+                      ['variable', <Layers size={18} key="i" />, t('Variable product', 'منتج متعدد الخيارات'), t('Customer picks size, paper, finish and quantity. The price follows the choices.', 'يختار العميل المقاس والورق والتشطيب والكمية، ويتغيّر السعر حسب اختياره.')],
+                      ['digital', <FileDown size={18} key="i" />, t('Digital product', 'منتج رقمي'), t('A file the customer downloads after paying. Nothing is printed or delivered.', 'ملف يحمّله العميل بعد الدفع، بدون طباعة أو توصيل.')],
+                    ] as [ProductKind, ReactNode, string, string][]).map(([k, icon, title, sub]) => (
+                      <button key={k} type="button" role="radio" aria-checked={kind === k} className={`kind ${kind === k ? 'on' : ''}`} onClick={() => setKind(k)}>
+                        <span className="kind-i">{icon}</span><b>{title}</b><small className="muted">{sub}</small>
+                      </button>
+                    ))}
+                  </div>
+                </Card>
                 <Card title={t('Product (English)', 'المنتج (بالإنجليزي)')}>
                   <div className="form" dir="ltr" lang="en">
                     <Field label="Name" wide><input className="inp" value={p.name.en} placeholder="e.g. Business cards" onChange={e => up({ name: { ...p.name, en: e.target.value } })} /></Field>
@@ -235,10 +285,10 @@ export function ProductEditor({ id }: { id: string }) {
                   </div>
                   <div className="form">
                     <Field label={t('Category', 'الفئة')}><select className="inp" value={p.cat} onChange={e => up({ cat: e.target.value })}>{categories.map(c => <option key={c.id} value={c.id}>{tx(c.name)}</option>)}</select></Field>
-                    <Field label={t('Ready in (working days after proof)', 'الجاهزية (أيام عمل بعد البروفة)')}><input className="inp num" type="number" min={1} value={p.turnaround} onChange={e => up({ turnaround: +e.target.value })} /></Field>
+                    {kind !== 'digital' && (<Field label={t('Ready in (working days after proof)', 'الجاهزية (أيام عمل بعد البروفة)')}><input className="inp num" type="number" min={1} value={p.turnaround} onChange={e => up({ turnaround: +e.target.value })} /></Field>)}
                   </div>
-                  <Toggle checked={p.designer} onChange={v => up({ designer: v })} label={t('Allow “Design online” (Prime Designer)', 'السماح بـ«صمّم أونلاين» (Prime Designer)')} />
-                  <Toggle checked={!!p.proof} onChange={v => up({ proof: v })} label={t('Send a proof for the customer to approve', 'إرسال بروفة لموافقة العميل')} sub={t('Optional. Off: we check the file and print. On: printing waits for the customer’s approval. You can still ask for a proof on any single order.', 'اختياري. إيقاف: نراجع الملف ونطبع. تشغيل: تنتظر الطباعة موافقة العميل. ويمكنك طلب بروفة لأي طلب منفرد.')} />
+                  {kind !== 'digital' && <Toggle checked={p.designer} onChange={v => up({ designer: v })} label={t('Allow “Design online” (Prime Designer)', 'السماح بـ«صمّم أونلاين» (Prime Designer)')} />}
+                  {kind !== 'digital' && <Toggle checked={!!p.proof} onChange={v => up({ proof: v })} label={t('Send a proof for the customer to approve', 'إرسال بروفة لموافقة العميل')} sub={t('Optional. Off: we check the file and print. On: printing waits for the customer’s approval. You can still ask for a proof on any single order.', 'اختياري. إيقاف: نراجع الملف ونطبع. تشغيل: تنتظر الطباعة موافقة العميل. ويمكنك طلب بروفة لأي طلب منفرد.')} />}
                   <Toggle checked={p.stock === 'in'} onChange={v => up({ stock: v ? 'in' : 'out' })} label={t('Available to order', 'متاح للطلب')} sub={t('Turn off to hide the Add to cart button', 'أوقفه لإخفاء زر الإضافة للسلة')} />
                 </Card>
                 <Card title={t('Photos', 'الصور')}>
@@ -247,6 +297,18 @@ export function ProductEditor({ id }: { id: string }) {
                     <label className="ph add"><ImagePlus size={22} /><span className="small">{t('Add photos', 'إضافة صور')}</span><input type="file" accept="image/*" hidden onChange={() => up({ images: [...p.images, 'gifts-printing.jpg'] })} /></label>
                   </div>
                 </Card>
+                {kind === 'digital' && (
+                  <Card title={t('Digital file', 'الملف الرقمي')}>
+                    <div className="form">
+                      <Field label={t('File the customer downloads', 'الملف الذي يحمّله العميل')} wide>
+                        <label className="btn ghost"><Download size={16} />{p.digital?.fileName ?? t('Choose a file', 'اختر ملفاً')}<input type="file" hidden onChange={e => { const f = e.target.files?.[0]; if (f) up({ digital: { downloadLimit: 5, expiryDays: 30, ...p.digital, fileName: f.name } }); }} /></label>
+                      </Field>
+                      <Field label={t('Downloads allowed', 'عدد مرات التحميل')}><input className="inp num" type="number" min={1} max={50} value={p.digital?.downloadLimit ?? 5} onChange={e => up({ digital: { expiryDays: 30, ...p.digital, downloadLimit: Math.max(1, +e.target.value || 1) } })} /></Field>
+                      <Field label={t('Link valid for (days)', 'صلاحية الرابط (أيام)')}><input className="inp num" type="number" min={1} max={365} value={p.digital?.expiryDays ?? 30} onChange={e => up({ digital: { downloadLimit: 5, ...p.digital, expiryDays: Math.max(1, +e.target.value || 1) } })} /></Field>
+                    </div>
+                    <p className="muted xs">{t('The download link is emailed right after payment. There is no artwork check, proof, printing or delivery for this product.', 'يصل رابط التحميل بالإيميل مباشرة بعد الدفع، ولا توجد مراجعة تصميم أو بروفة أو طباعة أو توصيل لهذا المنتج.')}</p>
+                  </Card>
+                )}
               </div>
               <ArabicPanel en={{ name: p.name.en, short: p.short.en }} ar={{ name: p.name.ar, short: p.short.ar }} status={p.arStatus}
                 onChange={(ar, status) => { setP(x => ({ ...x, name: { ...x.name, ar: ar.name }, short: { ...x.short, ar: ar.short }, arStatus: status })); setDirty(true); }} />
@@ -291,7 +353,17 @@ export function ProductEditor({ id }: { id: string }) {
             </div>
           )}
 
-          {tab === 'pricing' && (
+          {tab === 'pricing' && single && (
+            <div className="g-2-1 start">
+              <Card title={t('Price', 'السعر')}>
+                <div className="form"><Field label={t('Price (KWD)', 'السعر (د.ك)')} hint={t('Three decimals, for example 4.500. Customers choose the quantity in the cart.', 'ثلاث خانات عشرية مثل 4.500. يختار العميل الكمية في السلة.')}><input className="inp num" type="number" min={0} step={0.001} value={price} onChange={e => up({ price: Math.max(0, +e.target.value || 0) })} /></Field></div>
+              </Card>
+              <Card title={<span className="ar-title"><Sparkles size={17} />{t('Live preview', 'معاينة مباشرة')}</span>}>
+                <div className="pv-total"><span className="muted">{t('Customer pays', 'يدفع العميل')}</span><b className="num">{money(price)}</b></div>
+              </Card>
+            </div>
+          )}
+          {tab === 'pricing' && !single && (
             <div className="g-2-1 start">
               <div className="stack-g">
                 <Card title={t('Quantity tiers (base price)', 'شرائح الكمية (السعر الأساسي)')} action={<button type="button" className="btn ghost sm" onClick={() => up({ tiers: [...p.tiers, [p.tiers[p.tiers.length - 1][0] * 2, Math.round(p.tiers[p.tiers.length - 1][1] * 1.7 * 1000) / 1000]] })}><Plus size={14} />{t('Add tier', 'إضافة شريحة')}</button>}>

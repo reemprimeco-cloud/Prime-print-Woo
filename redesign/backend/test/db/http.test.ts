@@ -13,7 +13,7 @@ const skip = !url && 'DATABASE_URL not set (run npm run test:db)';
 const mails = new Map<string, string>();      // email → last code sent
 const mailer = { sendLoginCode: async (email: string, code: string) => { mails.set(email, code); } };
 const apple = { verify: async (t: string) => { const [k, sub, email] = t.split(':'); if (k !== 'good') throw new Error('bad token'); return { sub, email }; } };
-const config: AppConfig = { cookieSecure: true, allowedOrigins: ['https://primekw.net'], codePepper: 'test-pepper', sessionDays: 30, rateLimit: false, trustProxy: false };
+const config: AppConfig = { cookieSecure: true, allowedOrigins: ['https://primekw.net'], codePepper: 'test-pepper', sessionDays: 30, rateLimit: false, trustProxy: false, marketing: { siteUrl: 'https://primekw.net' } };
 let app: ReturnType<typeof buildApp>;
 
 type Res = { status: number; body: any; cookie?: string };   // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -255,4 +255,18 @@ test('the staff board carries what the back office needs, and only staff see it'
   assert.deepEqual([o.stage, o.contact.email, o.items[0].name.ar, o.payment.status, o.totals.total], ['new', 'board@example.com', 'بطاقات أعمال', 'pending', placed.total]);
   assert.ok(Array.isArray(b.body.drivers));
   assert.ok(!JSON.stringify(b.body).includes('password_hash'));
+});
+
+test('tracking is stored only with consent, the feed lists products, public config exposes only the pixel id', { skip }, async () => {
+  const r = await post('/orders', orderBody('trk@example.com', { tracking: { consent: true, fbp: 'fb.1.1.2', utm: { utm_source: 'meta' } } }));
+  assert.equal(r.status, 201);
+  const bad = await post('/orders', orderBody('trk2@example.com', { tracking: { consent: false } }));
+  assert.equal(bad.status, 400);                                   // consent can only be "true": without it the browser sends nothing
+  const cfg = await get('/config/public');
+  assert.deepEqual(Object.keys(cfg.body), ['metaPixelId']);
+  const feed = await app.request('/marketing/meta-feed.xml');
+  const xml = await feed.text();
+  assert.equal(feed.status, 200);
+  assert.ok(xml.startsWith('<?xml') && xml.includes('<rss') && xml.includes('Prime Printing Co.'));   // products without a photo are left out of the feed on purpose
+  assert.ok(!/pricing_config|cost|margin/i.test(xml));
 });

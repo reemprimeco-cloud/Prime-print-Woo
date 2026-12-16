@@ -10,7 +10,14 @@ export const img = (f: string) => `./img/${f}`;
 
 export type OptionValue = { id: string; label: string; mult?: number; add?: number };
 export type OptionGroup = { id: string; label: string; values: OptionValue[] };
+/** simple: one price, no choices. variable: choices (size, paper, finish…) and quantity tiers. digital: a file the customer downloads after paying; nothing is printed or delivered. */
+export type ProductKind = 'simple' | 'variable' | 'digital';
 export type Product = {
+  /** Missing means variable, which is how every product started. */
+  kind?: ProductKind;
+  /** The one price of a simple or digital product, in KWD. */
+  price?: number;
+  digital?: { fileName?: string; downloadLimit: number; expiryDays: number };
   id: number;
   slug: string;
   cat: string;

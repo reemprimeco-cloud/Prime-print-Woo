@@ -16,6 +16,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- ───────────── enums ─────────────
 CREATE TYPE ar_status        AS ENUM ('auto', 'reviewed', 'edited');
+CREATE TYPE product_kind    AS ENUM ('simple', 'variable', 'digital');   -- simple: one price. variable: options and tiers. digital: a download after payment, nothing printed or shipped
 CREATE TYPE pricing_model    AS ENUM ('tiered', 'area_formula', 'paper_bag', 'diecut_cards', 'paper_sticker', 'pp_sticker', 'uv_dtf');
 CREATE TYPE option_kind      AS ENUM ('choice', 'addon_text', 'addon_file');
 CREATE TYPE product_status   AS ENUM ('draft', 'published', 'archived');
@@ -73,6 +74,7 @@ CREATE TABLE products (
   ar_status       ar_status NOT NULL DEFAULT 'auto',
   badge_en        text,
   badge_ar        text,
+  kind            product_kind NOT NULL DEFAULT 'variable',
   pricing_model   pricing_model NOT NULL DEFAULT 'tiered',
   pricing_config  jsonb NOT NULL DEFAULT '{}'::jsonb,   -- calculator constants for non-tiered models (see DATA-MODEL.md)
   turnaround_days int  NOT NULL DEFAULT 2 CHECK (turnaround_days >= 0),  -- working days after file approval
@@ -356,6 +358,7 @@ CREATE TABLE orders (
   contact_name     text NOT NULL DEFAULT '',                 -- who to reach about this order (guests have no customer row)
   contact_phone    text CHECK (contact_phone IS NULL OR contact_phone ~ '^\+[1-9][0-9]{6,14}$'),
   access_token     text UNIQUE NOT NULL DEFAULT encode(gen_random_bytes(16), 'hex'),  -- guest tracking link, no sign-in needed
+  tracking         jsonb,                                      -- ad-tracking context, stored only when the visitor accepted tracking (browser ids, UTM, IP/user agent for Meta)
   idempotency_key  text UNIQUE,                                -- the browser sends one per checkout attempt, so a double click or retry never creates two orders
   ship_country     char(2) NOT NULL DEFAULT 'KW' REFERENCES countries(code),
   shipping_rate_id bigint REFERENCES shipping_rates(id) ON DELETE SET NULL,

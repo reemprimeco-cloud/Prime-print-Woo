@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { connected } from '../shared/api';
+import { track } from '../shared/track';
 import { products, type Address, type Product, type Selection, priceOf } from '../shared/data';
 
 /** `custom` carries a price calculated outside the option matrix (paper bags). */
@@ -64,7 +65,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const discount = coupon ? Math.round(subtotal * (COUPONS[coupon] ?? 0) * 1000) / 1000 : 0;
     return {
       cart, subtotal, coupon, setCoupon, discount, user, addresses, lastOrder, setLastOrder, toast, showToast,
-      add: (p, sel, artwork, custom) => setCart(c => [...c, { key: `${p.id}-${Date.now()}`, productId: p.id, sel: { ...sel }, artwork, custom }]),
+      add: (p, sel, artwork, custom) => { track('AddToCart', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: custom?.total ?? p.tiers[0]?.[1] ?? 0 }); setCart(c => [...c, { key: `${p.id}-${Date.now()}`, productId: p.id, sel: { ...sel }, artwork, custom }]); },
       remove: key => setCart(c => c.filter(l => l.key !== key)),
       clear: () => { setCart([]); setCoupon(null); },
       signIn: u => setUser(u),

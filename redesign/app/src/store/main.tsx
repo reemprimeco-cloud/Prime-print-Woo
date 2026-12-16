@@ -17,6 +17,8 @@ import AboutPage, { DesignerPage } from './pages/About';
 import TrackPage from './pages/Track';
 import { connected } from '../shared/api';
 import { hydrateCatalog } from './catalog';
+import { initTracking, trackPage } from '../shared/track';
+import { ConsentBanner } from './ui';
 
 function Router() {
   const r = useRoute();
@@ -25,6 +27,7 @@ function Router() {
   const chrome = r[0] === 'product' ? 'buybar' : r[0] === 'checkout' ? 'none' : 'tabs';
   useEffect(() => { document.body.dataset.chrome = chrome; return () => { delete document.body.dataset.chrome; }; }, [chrome]);
   useEffect(() => { document.title = 'Prime Printing Co.'; }, []);
+  useEffect(() => { if (r.length) trackPage(); }, [r.join('/')]);   // eslint-disable-line react-hooks/exhaustive-deps
   let page;
   switch (r[0]) {
     case 'shop': page = <ShopPage cat={r[1]} key={r[1] ?? 'all'} />; break;
@@ -56,6 +59,7 @@ function Router() {
 
 initRadioKeys();
 // Connected site: load the real catalogue first. If the server is unreachable, say so instead of showing sample data as if it were real.
+void initTracking();
 const boot = connected ? hydrateCatalog() : Promise.resolve();
 boot.then(() => start(), () => { document.getElementById('root')!.innerHTML = '<p style="font:16px system-ui;padding:32px">The store could not load. Please try again in a moment.</p>'; });
 function start() {
@@ -65,6 +69,7 @@ createRoot(document.getElementById('root')!).render(
       <LangProvider>
         <StoreProvider>
           <Router />
+          <ConsentBanner />
         </StoreProvider>
       </LangProvider>
     </MotionConfig>

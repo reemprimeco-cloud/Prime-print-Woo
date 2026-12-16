@@ -9,6 +9,8 @@ pg.types.setTypeParser(20, v => Number(v));
 
 const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`Missing ${k}`); return v; };
 const testMode = process.env.TEST_MODE === '1';
+const marketing = { metaPixelId: process.env.META_PIXEL_ID || undefined, metaCapiToken: process.env.META_CAPI_TOKEN || undefined, metaTestEventCode: process.env.META_TEST_EVENT_CODE || undefined, siteUrl: process.env.SITE_URL ?? '' };
+
 const logMail = process.env.MAIL_MODE === 'log' && testMode;   // codes in the log: allowed on the test site only
 
 const pool = new pg.Pool({
@@ -23,7 +25,7 @@ const apple: AppleVerifier = { verify: async () => { throw new Error('Sign in wi
 
 const app = buildApp({
   pool: pool as never, mailer, apple,
-  config: { cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode },
+  config: { cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode, marketing },
 });
 // Health check that also proves the database connection (the plain /health does not touch it).
 app.get('/health/db', async c => { const r = await pool.query('select current_user as u, count(*)::int as products from store.products'); return c.json({ ok: true, ...r.rows[0] }); });

@@ -8,6 +8,7 @@ import { plural } from '../../shared/plural';
 import { A, Arrow, Deema, Empty, WaLink } from '../ui';
 import { COUPONS, lineView, productById, useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
+import { track, trackingForOrder } from '../../shared/track';
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
 
 const DELIVERY_FEE = 2;
@@ -117,6 +118,7 @@ export function CheckoutPage() {
   const reduce = useReducedMotion();
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(x => ({ ...x, [k]: v }));
   useEffect(() => { if (!cart.length && !busy) go('cart'); }, [cart.length, busy]);
+  useEffect(() => { if (cart.length) track('InitiateCheckout', { content_ids: cart.map(l => String(l.productId)), content_type: 'product', num_items: cart.length, currency: 'KWD', value: localSub }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const gov = governorates.find(g => g.id === f.gov);
   const localDelivery = pickup ? 0 : DELIVERY_FEE;
@@ -137,6 +139,7 @@ export function CheckoutPage() {
         delivery: pickup || !address ? { method: 'pickup' } : { method: 'delivery', address: { governorateId: gi + 1, areaId: (gi + 1) * 100 + ai + 1, block: address.block, street: address.street, avenue: address.avenue || undefined, house: address.house || undefined, floor: address.floor || undefined, apartment: address.apartment || undefined, notes: address.notes || undefined, recipient: f.name.trim(), phone } },
         couponCode: coupon ?? undefined, paymentMethod: f.pay === 'deema' ? 'deema' : 'knet', whatsappOptin: f.whatsapp,
         company: f.company ? { name: f.companyName.trim(), taxNumber: f.crn.trim() || undefined } : undefined,
+        tracking: trackingForOrder(),
       }, { 'Idempotency-Key': attempt.current });
       if (!pickup && useSaved === 'new' && f.remember && address) saveAddress(address);
       setLastOrder({ number: order.number, total: order.total, method: f.pay as 'upayments' | 'deema', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken });
@@ -344,6 +347,7 @@ export function ConfirmationPage() {
   const { lastOrder } = useStore();
   const o = lastOrder ?? { number: 'PP-10499', total: 22.75, method: 'upayments' as const, lines: [], pickup: false, email: 'you@example.com' };
   const [paid, setPaid] = useState(false);
+  useEffect(() => { if (paid) track('Purchase', { value: o.total, currency: 'KWD', content_ids: o.lines.map(l => String(l.productId)), content_type: 'product', order_id: o.number }, `purchase-${o.number}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [payErr, setPayErr] = useState('');
   const testPay = async () => { try { await api.post(`/test/orders/${o.number}/pay?token=${o.accessToken}`); setPaid(true); } catch (e) { setPayErr(e instanceof ApiError ? e.message : 'Could not record the test payment'); } };
   const needsProof = o.lines.some(l => productById(l.productId).proof);

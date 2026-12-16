@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
 import { ArrowRight, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package, Search, ShoppingBag, User, X, MessageCircle, Instagram } from 'lucide-react';
 import { SHOP_EMAIL, waUrl } from '../shared/contact';
+import { getConsent, needsConsent, setConsent, subscribe, track } from '../shared/track';
 import { useLang, useMoney } from '../shared/i18n';
 import { go } from '../shared/router';
 import { plural } from '../shared/plural';
@@ -294,8 +295,25 @@ export function WaLink({ text, className = 'btn ghost block', icon, children }: 
   const { t } = useLang();
   const label = t('Ask us on WhatsApp', 'اسألنا عبر واتساب');
   return (
-    <a className={className + (icon ? ' wa-icon' : '')} href={waUrl(text)} target="_blank" rel="noreferrer" aria-label={icon ? label : undefined}>
+    <a className={className + (icon ? ' wa-icon' : '')} href={waUrl(text)} target="_blank" rel="noreferrer" onClick={() => track('Contact', { content_name: 'whatsapp' })} aria-label={icon ? label : undefined}>
       <MessageCircle size={icon ? 20 : 16} aria-hidden="true" />{!icon && (children ?? label)}
     </a>
+  );
+}
+
+/** Cookie choice for ads measurement. Shown only on the connected site and only when a Meta pixel is configured. */
+export function ConsentBanner() {
+  const { t } = useLang();
+  const [, tick] = useState(0);
+  useEffect(() => subscribe(() => tick(n => n + 1)), []);
+  if (!needsConsent() || getConsent() !== null) return null;
+  return (
+    <div className="consent" role="dialog" aria-label={t('Cookies', 'ملفات تعريف الارتباط')}>
+      <p>{t('We use cookies to measure our ads and improve the store. You choose.', 'نستخدم ملفات تعريف الارتباط لقياس إعلاناتنا وتحسين المتجر، والخيار لك.')}</p>
+      <div className="consent-b">
+        <button type="button" className="btn ghost sm" onClick={() => setConsent('denied')}>{t('No thanks', 'لا، شكراً')}</button>
+        <button type="button" className="btn primary sm" onClick={() => setConsent('granted')}>{t('Accept', 'موافق')}</button>
+      </div>
+    </div>
   );
 }

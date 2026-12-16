@@ -702,3 +702,8 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .track-steps li.now span { background: var(--navy); border-color: var(--navy); color: #fff; }
 .track-item { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .track-item small { grid-column: 1 / -1; }
+
+.consent { position: fixed; inset-inline: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 90; display: grid; gap: 10px; max-width: 520px; margin-inline: auto; padding: 14px 16px; border-radius: 14px; background: var(--surface, #fff); color: var(--ink, #10254A); border: 1px solid var(--line, #dde3ec); box-shadow: 0 10px 30px rgb(16 37 74 / .18); font-size: 14px; line-height: 1.5; }
+.consent p { margin: 0; }
+.consent-b { display: flex; gap: 8px; justify-content: flex-end; }
+@media (max-width: 900px) { .consent { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); } }

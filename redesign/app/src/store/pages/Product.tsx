@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { track } from '../../shared/track';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
 import { AlertCircle, Check, ChevronDown, Clock, FileCheck2, FileUp, PenTool, ShieldCheck, Truck, Upload } from 'lucide-react';
@@ -38,6 +39,7 @@ export default function ProductPage({ slug }: { slug: string }) {
   const p = products.find(x => x.slug === slug) ?? products[0];
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
   useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setErr(''); }, [p.id]);
+  useEffect(() => { track('ViewContent', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: p.tiers[0]?.[1] ?? 0 }); }, [p.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [openOpt, setOpenOpt] = useState<string | null>(null);
   const [moreQty, setMoreQty] = useState(false);
   useEffect(() => { setOpenOpt(null); setMoreQty(false); }, [p.id]);

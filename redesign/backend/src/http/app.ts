@@ -12,6 +12,7 @@ import { createOrder, OrderError } from '../orders.ts';
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard } from '../staffViews.ts';
+import { metaFeedXml, notifyPurchase, type MarketingConfig } from '../marketing/meta.ts';
 import { customerOrderView, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
 import { ALL_STAGES } from '../flow.ts';
 
@@ -24,6 +25,7 @@ export type AppConfig = {
   sessionDays: number;
   rateLimit: boolean;
   trustProxy: boolean;            // read the client IP from X-Forwarded-For (only behind your own proxy)
+  marketing?: MarketingConfig;    // Meta pixel / server events / catalogue feed; all optional
   testMode?: boolean;             // TEST SITE: enables the fake payment button. Must be off in production.
 };
 export type AppDeps = { pool: Pool; mailer: Mailer; apple: AppleVerifier; config: AppConfig };
@@ -51,6 +53,8 @@ const orderBody = z.object({
   delivery: z.discriminatedUnion('method', [z.object({ method: z.literal('delivery'), address }), z.object({ method: z.literal('pickup') })]),
   couponCode: z.string().max(40).optional(), paymentMethod: z.enum(['knet', 'card', 'deema']), proofRequested: z.boolean().optional(), whatsappOptin: z.boolean().optional(),
   customerNote: z.string().max(1000).optional(),
+  /** Only sent by the browser when the visitor accepted tracking. */
+  tracking: z.object({ consent: z.literal(true), fbp: z.string().max(120).optional(), fbc: z.string().max(200).optional(), url: z.string().max(500).optional(), utm: z.record(z.string().max(40), z.string().max(120)).optional() }).strict().optional(),
   company: z.object({ name: z.string().max(150), taxNumber: z.string().max(50).optional() }).optional(),
   gift: z.object({ name: z.string().max(100), phone: phone.optional(), note: z.string().max(300).optional() }).optional(),
 }).strict();
@@ -116,6 +120,14 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const attachGuestOrders = (db: { query: Pool['query'] }, id: number, mail: string) => db.query('UPDATE orders SET customer_id = $1, guest_email = NULL WHERE guest_email = $2 AND customer_id IS NULL', [id, mail]);
 
   app.get('/health', c => c.json({ ok: true }));
+  /** Public, non-secret settings the storefront needs. The pixel id is public by design; the access token never leaves the server. */
+  app.get('/config/public', c => c.json({ metaPixelId: config.marketing?.metaPixelId ?? null }));
+  app.get('/marketing/meta-feed.xml', async c => {
+    if (!config.marketing) return c.text('Not configured', 404);
+    c.header('content-type', 'application/xml; charset=utf-8'); c.header('cache-control', 'public, max-age=900');
+    return c.body(await metaFeedXml(pool, config.marketing, c.req.query('lang') === 'ar' ? 'ar' : 'en'));
+  });
+  const purchased = (orderId: number) => (config.marketing ? notifyPurchase(pool, config.marketing, orderId) : Promise.resolve());
 
   // ───────────── customer sign-in: email code, password, Apple ─────────────
   app.post('/auth/code/request', async c => {
@@ -228,7 +240,13 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const body = orderBody.parse(await c.req.json());
     const key = c.req.header('idempotency-key')?.slice(0, 100);
     const uid = await customerId(c);
-    const out = await withTx(pool, db => createOrder(db, { ...body, lines: body.lines as OrderLineInput[], customerId: uid, idempotencyKey: key }));
+    const { tracking, ...orderInput } = body;
+    const ip = config.trustProxy ? c.req.header('x-forwarded-for')?.split(',')[0].trim() : undefined;
+    const out = await withTx(pool, async db => {
+      const made = await createOrder(db, { ...orderInput, lines: orderInput.lines as OrderLineInput[], customerId: uid, idempotencyKey: key });
+      if (tracking && !made.duplicate) await db.query('UPDATE orders SET tracking = $2 WHERE number = $1', [made.number, JSON.stringify({ ...tracking, ip, ua: c.req.header('user-agent')?.slice(0, 300) })]);
+      return made;
+    });
     return c.json({ order: out }, out.duplicate ? 200 : 201);
   });
   /** A customer sees an order with the tracking token from their link, or when signed in as its owner. Anything else is "not found". */
@@ -318,6 +336,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { actor } = await requireStaff(c);
     const { note } = z.object({ note: z.string().max(300) }).parse(await c.req.json());
     await withTx(pool, db => markPaid(db, actor, Number(c.req.param('id')), note));
+    await purchased(Number(c.req.param('id')));
     return c.json({ ok: true });
   });
   app.post('/staff/orders/:id/notes', async c => {
@@ -333,6 +352,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     app.post('/test/orders/:number/pay', async c => {
       const { o } = await orderFor(c, c.req.param('number'), true);
       await withTx(pool, db => simulatePaid(db, o.id));
+      await purchased(o.id);
       return c.json({ ok: true });
     });
   }
