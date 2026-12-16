@@ -14,11 +14,11 @@ import { flipSound, setSoundEnabled, soundEnabled, unlockAudio } from './pageSou
  */
 type Page = { key: string; kind: 'cat'; to: string; img: string; label: { en: string; ar: string } } | { key: string; kind: 'link'; to: string; label: { en: string; ar: string } } | { key: string; kind: 'logo' };
 
-const N = 12;                                          // strips per moving page
+const N = 10;                                          // strips per moving page
 const ease = (t: number) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const BEND = .24;                                      // how far the free edge runs ahead of the spine while the page lifts
+const BEND = .14;                                      // how far the free edge runs ahead of the spine while the page lifts
 
-type Curl = { leaf: HTMLDivElement; root: HTMLDivElement; strips: HTMLDivElement[]; shades: HTMLDivElement[]; raf: number };
+type Curl = { leaf: HTMLDivElement; root: HTMLDivElement; strips: HTMLDivElement[]; fronts: HTMLDivElement[]; backs: HTMLDivElement[]; shades: HTMLDivElement[]; w: number; raf: number };
 
 export function CatalogBook() {
   const { t, tx, lang } = useLang();
@@ -60,42 +60,45 @@ export function CatalogBook() {
     const front = leaf.querySelector('.cb-front .cb-page')?.cloneNode(true) as HTMLElement | undefined, back = leaf.querySelector('.cb-back .cb-page')?.cloneNode(true) as HTMLElement | undefined;
     const root = document.createElement('div'); root.className = 'cs-root';
     root.style.width = `${W}px`; root.style.insetInlineStart = '50%';
-    const strips: HTMLDivElement[] = [], shades: HTMLDivElement[] = [];
-    let parent: HTMLElement = root;
+    const strips: HTMLDivElement[] = [], fronts: HTMLDivElement[] = [], backs: HTMLDivElement[] = [], shades: HTMLDivElement[] = [];
     for (let i = 0; i < N; i++) {
-      const st = document.createElement('div'); st.className = 'cs'; st.style.width = `${w + .6}px`;       // a hair of overlap hides seams
-      if (i === 0) { st.style[rtl ? 'right' : 'left'] = '0'; } else { st.style[rtl ? 'right' : 'left'] = `${w}px`; }
-      st.style.transformOrigin = rtl ? 'right center' : 'left center';
+      // every strip is a sibling placed by its own transform (no nesting: nested 3D layers break up on iPhones)
+      const st = document.createElement('div'); st.className = 'cs'; st.style.width = `${w + .8}px`;
+      st.style[rtl ? 'right' : 'left'] = '0'; st.style.transformOrigin = rtl ? 'right center' : 'left center';
+      const fromSpine = i * w;
       for (const side of ['f', 'b'] as const) {
         const face = document.createElement('div'); face.className = `cs-face cs-${side}`;
         const src = side === 'f' ? front : back; const inner = document.createElement('div'); inner.className = 'cs-in';
         // which part of the page this strip shows (a page seen from behind is read from the other end)
-        const fromSpine = i * w;
         const left = side === 'f' ? (rtl ? -(W - fromSpine - w) : -fromSpine) : (rtl ? -fromSpine : -(W - fromSpine - w));
         inner.style.width = `${W}px`; inner.style.left = `${left}px`;
         if (src) { const c = src.cloneNode(true) as HTMLElement; c.setAttribute('aria-hidden', 'true'); c.removeAttribute('href'); c.tabIndex = -1; inner.appendChild(c); }
         face.style.backgroundPosition = `${left}px 0`; face.style.backgroundSize = `${W}px 100%`;
         face.appendChild(inner);
         const sh = document.createElement('div'); sh.className = 'cs-sh'; face.appendChild(sh); if (side === 'f') shades.push(sh);
-        st.appendChild(face);
+        st.appendChild(face); (side === 'f' ? fronts : backs).push(face);
       }
-      parent.appendChild(st); strips.push(st); parent = st;
+      root.appendChild(st); strips.push(st);
     }
     host.appendChild(root); leaf.style.visibility = 'hidden';
-    const c: Curl = { leaf, root, strips, shades, raf: 0 }; curls.current.set(k, c); return c;
+    const c: Curl = { leaf, root, strips, fronts, backs, shades, w, raf: 0 }; curls.current.set(k, c); return c;
   };
   /** Draw the page at progress p (0 = flat on the right, 1 = flat on the left). dir says which way it is travelling. */
   const draw = (c: Curl, p: number, dir: 1 | -1) => {
-    let prev = 0;
+    const dx = rtl ? -1 : 1;
+    let x = 0, z = 0;
     for (let i = 0; i < N; i++) {
       const f = (i + .5) / N;
       const pi = Math.max(0, Math.min(1, p + dir * BEND * f * Math.sin(Math.PI * p)));
-      const ang = 180 * pi;
-      c.strips[i].style.transform = `rotateY(${s * (ang - prev)}deg)`;
-      const lit = Math.abs(Math.cos((ang * Math.PI) / 180));     // facing us: bright; edge-on: dark
-      c.shades[i].style.opacity = String((1 - lit) * .38);
-      prev = ang;
+      const ang = 180 * pi, phi = s * ang * Math.PI / 180;
+      c.strips[i].style.transform = `translate3d(${x.toFixed(2)}px, 0, ${z.toFixed(2)}px) rotateY(${(s * ang).toFixed(2)}deg)`;
+      const facing = Math.cos(phi) > 0;                         // which side of the paper looks at us
+      c.fronts[i].style.visibility = facing ? 'visible' : 'hidden'; c.backs[i].style.visibility = facing ? 'hidden' : 'visible';
+      c.shades[i].style.opacity = String((1 - Math.abs(Math.cos(phi))) * .3);   // bright when it faces us, darker when edge-on
+      x += c.w * dx * Math.cos(phi); z += -c.w * dx * Math.sin(phi);
     }
+    // the strips on the far side must also darken a little as they lift away
+    for (let i = 0; i < N; i++) c.backs[i].querySelector<HTMLElement>('.cs-sh')!.style.opacity = c.shades[i].style.opacity;
   };
   const settle = (k: number, flippedNow: boolean) => {
     const c = curls.current.get(k); if (c) { cancelAnimationFrame(c.raf); c.root.remove(); curls.current.delete(k); }
@@ -111,10 +114,10 @@ export function CatalogBook() {
     };
     c.raf = requestAnimationFrame(step);
   };
-  const turn = (dir: 'next' | 'prev', ms = reduce ? 1 : 820) => {
+  const turn = (dir: 'next' | 'prev', ms = reduce ? 1 : 820, quiet = false) => {
     lastTouch.current = Date.now();
-    if (dir === 'next' && pos.current < L) { const k = pos.current++; flipSound(.9); run(k, 0, 1, ms); }
-    else if (dir === 'prev' && pos.current > 0) { const k = --pos.current; flipSound(.9); run(k, 1, 0, ms); }
+    if (dir === 'next' && pos.current < L) { const k = pos.current++; if (!quiet) flipSound(.9); run(k, 0, 1, ms); }
+    else if (dir === 'prev' && pos.current > 0) { const k = --pos.current; if (!quiet) flipSound(.6); run(k, 1, 0, ms); }
   };
 
   // ---- by itself: slowly, and from the start again after the last page. A touch pauses it; it waits while off screen ----
@@ -130,7 +133,7 @@ export function CatalogBook() {
       const idle = Date.now() - lastTouch.current > 7000;
       if (idle && onScreen.current && !document.hidden && !drag.current) {
         if (pos.current < L) turn('next');
-        else for (let i = 0; i < L; i++) timers.push(window.setTimeout(() => { if (Date.now() - lastTouch.current > 7000) turn('prev', 560); }, i * 260));   // leaf back through the book
+        else for (let i = 0; i < L; i++) timers.push(window.setTimeout(() => { if (Date.now() - lastTouch.current > 7000) turn('prev', 560, i > 0); }, i * 260));   // leaf back through the book
       }
       timers.push(window.setTimeout(tick, pos.current >= L ? 3800 + L * 260 : 3600));
     };

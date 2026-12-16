@@ -21,32 +21,36 @@ export function unlockAudio() {
 }
 const buffer = (c: AudioContext) => {
   if (noise) return noise;
-  const n = Math.floor(c.sampleRate * 0.9), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
-  let last = 0;
-  for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; last = last * 0.55 + w * 0.45; d[i] = last * (Math.random() < 0.015 ? 1.8 : 1); }   // brown-ish noise with the odd paper crackle
+  // soft, rounded noise (more body than hiss), with a very faint fibre rustle. No sharp clicks.
+  const n = Math.floor(c.sampleRate * 1.1), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+  let a = 0, b2 = 0;
+  for (let i = 0; i < n; i++) {
+    const w = Math.random() * 2 - 1;
+    a = a * 0.86 + w * 0.14; b2 = b2 * 0.55 + w * 0.45;
+    const rustle = 0.5 + 0.5 * Math.sin(i / c.sampleRate * 2 * Math.PI * (9 + 6 * Math.sin(i / c.sampleRate * 3)));
+    d[i] = (a * 1.7 + b2 * 0.35) * (0.7 + 0.3 * rustle);
+  }
   return (noise = b);
 };
 
-/** `power` 0..1: how hard the page is turned. */
+/** `power` 0..1: how firmly the page is turned (0 is a whisper). Quiet on purpose. */
 export function flipSound(power = 1) {
   if (!on || !ctx || ctx.state !== 'running') return;
-  const c = ctx, t = c.currentTime, vol = 0.16 * Math.max(0.35, Math.min(1, power));
-  // 1) the swish: noise through a band that sweeps upward while the page lifts, then drops as it settles
-  const src = c.createBufferSource(); src.buffer = buffer(c); src.playbackRate.value = 0.9 + Math.random() * 0.25;
-  const band = c.createBiquadFilter(); band.type = 'bandpass'; band.Q.value = 0.7;
-  band.frequency.setValueAtTime(900, t); band.frequency.exponentialRampToValueAtTime(3600, t + 0.26); band.frequency.exponentialRampToValueAtTime(1500, t + 0.62);
-  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 420;
+  const c = ctx, t = c.currentTime, vol = 0.055 * Math.max(0.3, Math.min(1, power));
+  // a long, gentle "fsshh": noise through a wide, low band that rises a little as the page lifts and relaxes as it lands
+  const src = c.createBufferSource(); src.buffer = buffer(c); src.playbackRate.value = 0.85 + Math.random() * 0.2;
+  const band = c.createBiquadFilter(); band.type = 'bandpass'; band.Q.value = 0.45;
+  band.frequency.setValueAtTime(650, t); band.frequency.exponentialRampToValueAtTime(1700, t + 0.3); band.frequency.exponentialRampToValueAtTime(900, t + 0.72);
+  const soft = c.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 2600; soft.Q.value = 0.3;   // no bright hiss
+  const body = c.createBiquadFilter(); body.type = 'highpass'; body.frequency.value = 250;
   const g = c.createGain(); g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + 0.09); g.gain.setValueAtTime(vol * 0.85, t + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.66);
-  src.connect(band); band.connect(hp); hp.connect(g); g.connect(c.destination);
-  src.start(t, Math.random() * 0.2, 0.7); src.stop(t + 0.72);
-  // 2) the landing: a short, soft thud and a touch of paper slap
-  const at = t + 0.56;
-  const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(130, at); o.frequency.exponentialRampToValueAtTime(70, at + 0.09);
-  const og = c.createGain(); og.gain.setValueAtTime(0.0001, at); og.gain.exponentialRampToValueAtTime(vol * 0.75, at + 0.012); og.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
-  o.connect(og); og.connect(c.destination); o.start(at); o.stop(at + 0.16);
-  const slap = c.createBufferSource(); slap.buffer = buffer(c);
-  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
-  const sg = c.createGain(); sg.gain.setValueAtTime(vol * 0.55, at); sg.gain.exponentialRampToValueAtTime(0.0001, at + 0.07);
-  slap.connect(lp); lp.connect(sg); sg.connect(c.destination); slap.start(at, 0.1, 0.09);
+  g.gain.linearRampToValueAtTime(vol, t + 0.18); g.gain.linearRampToValueAtTime(vol * 0.9, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.78);
+  src.connect(band); band.connect(soft); soft.connect(body); body.connect(g); g.connect(c.destination);
+  src.start(t, Math.random() * 0.25, 0.85); src.stop(t + 0.86);
+  // the landing: only the faintest muffled pat of paper on paper
+  const at = t + 0.62;
+  const pat = c.createBufferSource(); pat.buffer = buffer(c);
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+  const pg = c.createGain(); pg.gain.setValueAtTime(0.0001, at); pg.gain.linearRampToValueAtTime(vol * 0.5, at + 0.02); pg.gain.exponentialRampToValueAtTime(0.0001, at + 0.13);
+  pat.connect(lp); lp.connect(pg); pg.connect(c.destination); pat.start(at, 0.2, 0.15);
 }
