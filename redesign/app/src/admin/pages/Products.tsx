@@ -34,6 +34,10 @@ export function ProductsPage() {
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<'all' | 'published' | 'draft'>('all');
   const list = products.filter(p => (tab === 'all' || p.status === tab) && (!q || p.name.en.toLowerCase().includes(q.toLowerCase()) || p.name.ar.includes(q)));
+  const known = categories.map(c => c.id) as string[];
+  const groups = [...categories.map(c => ({ id: c.id, name: c.name, img: c.img, items: list.filter(p => p.cat === c.id) })), { id: 'other', img: '', name: { en: 'Other', ar: 'أخرى' }, items: list.filter(p => !known.includes(p.cat)) }]
+    .filter(g => g.items.length)
+    .map(g => ({ ...g, items: [...g.items].sort((x, y) => x.name.en.localeCompare(y.name.en)) }));
   return (
     <>
       <PageHead title={t('Products', 'المنتجات')} sub={t('Write each product once, in English. Arabic is generated automatically.', 'اكتب المنتج مرة واحدة بالإنجليزي، والعربي يُولَّد تلقائياً.')}
@@ -42,21 +46,27 @@ export function ProductsPage() {
         <Tabs value={tab} onChange={setTab} items={[{ id: 'all', label: t('All', 'الكل'), n: products.length }, { id: 'published', label: t('Live', 'منشور'), n: products.filter(p => p.status === 'published').length }, { id: 'draft', label: t('Drafts', 'مسودات'), n: products.filter(p => p.status === 'draft').length }]} />
         <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Search products', 'ابحث عن منتج')} aria-label={t('Search products', 'ابحث عن منتج')} />
       </div>
-      <div className="pgrid">
-        {list.map(p => (
-          <A key={p.id} to={`products/${p.slug}`} className="pitem">
-            <img src={img(p.images[0])} alt="" />
-            <div className="pitem-b">
-              <div className="pitem-t"><b>{tx(p.name)}</b>{p.status === 'draft' ? <Pill tone="muted">{t('Draft', 'مسودة')}</Pill> : <Pill tone="ok">{t('Live', 'منشور')}</Pill>}</div>
-              <small className="muted">{tx(categories.find(c => c.id === p.cat)?.name ?? '')} · {t('from', 'من')} <span className="num">{money(p.tiers[0][1])}</span></small>
-              <div className="pitem-f">
-                <span className="muted small num">{p.sold.toLocaleString('en-US')} {t('sold', 'مبيع')}</span>
-                <span className={`ar-badge ${p.arStatus}`}><Languages size={13} />{p.arStatus === 'auto' ? t('Arabic: auto', 'العربي: تلقائي') : p.arStatus === 'edited' ? t('Arabic: edited', 'العربي: معدّل') : t('Arabic: reviewed', 'العربي: تمت مراجعته')}</span>
-              </div>
-            </div>
-          </A>
-        ))}
-      </div>
+      {groups.map(g => (
+        <section key={g.id} className="pgroup" aria-labelledby={`pg-${g.id}`}>
+          <h2 id={`pg-${g.id}`} className="pgroup-h">{g.img && <img src={img(g.img)} alt="" className="pgroup-img" />}{tx(g.name)} <span className="count num">{g.items.length}</span></h2>
+          <div className="pgrid">
+            {g.items.map(p => (
+      <A key={p.id} to={`products/${p.slug}`} className="pitem">
+        <img src={img(p.images[0])} alt="" />
+        <div className="pitem-b">
+          <div className="pitem-t"><b>{tx(p.name)}</b>{p.status === 'draft' ? <Pill tone="muted">{t('Draft', 'مسودة')}</Pill> : <Pill tone="ok">{t('Live', 'منشور')}</Pill>}</div>
+          <small className="muted">{t('from', 'من')} <span className="num">{money(p.tiers[0][1])}</span></small>
+          <div className="pitem-f">
+            <span className="muted small num">{p.sold.toLocaleString('en-US')} {t('sold', 'مبيع')}</span>
+            <span className={`ar-badge ${p.arStatus}`}><Languages size={13} />{p.arStatus === 'auto' ? t('Arabic: auto', 'العربي: تلقائي') : p.arStatus === 'edited' ? t('Arabic: edited', 'العربي: معدّل') : t('Arabic: reviewed', 'العربي: تمت مراجعته')}</span>
+          </div>
+        </div>
+      </A>
+            ))}
+          </div>
+        </section>
+      ))}
+      {!groups.length && <p className="muted">{t('No products match.', 'لا توجد منتجات مطابقة.')}</p>}
     </>
   );
 }
