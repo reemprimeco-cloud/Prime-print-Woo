@@ -6,7 +6,7 @@
  */
 import type { L10n } from './i18n';
 
-export const img = (f: string) => `./img/${f}`;
+export const img = (f: string) => (/^https?:/.test(f) ? f : `./img/${f}`);
 
 export type OptionValue = { id: string; label: string; mult?: number; add?: number };
 export type OptionGroup = { id: string; label: string; values: OptionValue[] };

@@ -54,6 +54,7 @@ CREATE TABLE media (
   alt_en      text,
   alt_ar      text,
   woo_id      bigint UNIQUE,                -- attachment ID in the old library
+  source_url  text,                         -- where the original still lives (the old site) until its file is copied to storage
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE categories ADD FOREIGN KEY (image_id) REFERENCES media(id) ON DELETE SET NULL;

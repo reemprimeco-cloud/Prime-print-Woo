@@ -46,3 +46,23 @@ The backup contains customer data and keys. It stays out of Git and is deleted a
 - Sum of order totals per month equals the WooCommerce report (KWD, 3 decimals).
 - Every product has an English name, an Arabic name and at least one image, or appears in `import_runs.warnings`.
 - No order has a missing customer and no guest email.
+
+## How the import runs (built 2026-12-16)
+Two steps, both safe to repeat. Everything it reads or writes about customers stays out of Git.
+
+1. **Fetch** the public catalogue (no password): `node --experimental-strip-types --no-warnings scripts/import-woo/fetch-public.ts <folder outside the repo>`
+   Reads, as any visitor would see it: categories, published products in English and Arabic (same product id, the Arabic comes from `lang=ar`), photos, and variation prices.
+2. **Load**: `node --experimental-strip-types --no-warnings scripts/import-woo/load.ts <folder> [--links=links.json]` prints a report and writes nothing. Add `--apply` with `IMPORT_DATABASE_URL` set (deliberately not `DATABASE_URL`) to write.
+
+Rules (`scripts/import-woo/map.ts`, pinned by `test/importMap.test.ts`):
+- simple product → `kind = simple`, one price. No price → **draft**.
+- variable product with a *Quantity* attribute → quantity tiers (each variation = a tier).
+- variable product with other attributes → option groups, **only when** every combination equals the cheapest price plus the sum of extras. Otherwise a **draft** that needs a pricing decision.
+- not purchasable on the old site → draft. Missing photo → noted.
+- categories: top level kept, sub-categories fold into their parent (the new catalogue is flat).
+- `--links`: `{"550":"business-cards"}` links an old product to one already modelled here (calculator products). It is linked, never overwritten.
+- Photos: the row keeps `source_url` (old site) and is served from there until the files are copied to our own storage. **That copy must be done before the WordPress plan ends.**
+
+First run on the live site (2026-12-16, dry run and a throwaway database): 163 products read → 142 published, 21 drafts (15 are calculator products with no fixed price, 5 priced per combination, 1 without variation prices); 293 photos; 19 categories; 32 products without an Arabic name; 39 option labels still in English. A second run changes nothing.
+
+Not covered yet (needs the private export or REST keys): customers and addresses, orders, coupons, reviews, redirects, Prime's custom pricing tables (`_prime_*` meta) for the 208 → 163 products, WCPA add-on forms.

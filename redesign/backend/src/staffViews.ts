@@ -14,7 +14,7 @@ export async function staffBoard(db: Db, limit = 300) {
   if (!ids.length) return { orders: [], drivers: (await drivers(db)) };
   const items = (await db.query<{ id: number; order_id: number; product_id: number | null; product_name_en: string; product_name_ar: string | null; qty: number; line_total: number; spec: unknown; artwork_kind: string; image: string | null }>(
     `SELECT i.id, i.order_id, i.product_id, i.product_name_en, i.product_name_ar, i.qty, i.line_total, i.spec, i.artwork_kind,
-            (SELECT m.storage_key FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = i.product_id ORDER BY pi.position LIMIT 1) AS image
+            (SELECT CASE WHEN m.storage_key LIKE 'woo/%' AND m.source_url IS NOT NULL THEN m.source_url ELSE m.storage_key END FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = i.product_id ORDER BY pi.position LIMIT 1) AS image
        FROM order_items i WHERE i.order_id = ANY($1) ORDER BY i.order_id, i.position`, [ids])).rows;
   const files = (await db.query<{ order_item_id: number; original_name: string; check_status: string }>('SELECT order_item_id, original_name, check_status FROM order_files WHERE order_item_id = ANY($1)', [items.map(i => i.id)])).rows;
   const pays = (await db.query<{ order_id: number; method: string; gateway: string | null; status: string; gateway_ref: string | null }>(

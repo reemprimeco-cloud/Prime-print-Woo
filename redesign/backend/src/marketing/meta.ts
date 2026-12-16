@@ -82,7 +82,7 @@ export async function metaFeedXml(db: Db, cfg: MarketingConfig, lang: 'en' | 'ar
       <g:title>${esc(title)}</g:title>
       <g:description>${esc(desc)}</g:description>
       <g:link>${esc(`${site}/#/product/${p.slug}`)}</g:link>
-      <g:image_link>${esc(`${site}/img/${p.images[0]}`)}</g:image_link>
+      <g:image_link>${esc(/^https?:/.test(p.images[0]) ? p.images[0] : `${site}/img/${p.images[0]}`)}</g:image_link>
       <g:availability>${p.inStock ? 'in stock' : 'out of stock'}</g:availability>
       <g:condition>new</g:condition>
       <g:price>${kwd(p.fromPrice!)}</g:price>
