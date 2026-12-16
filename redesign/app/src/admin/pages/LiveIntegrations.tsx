@@ -67,11 +67,14 @@ export function LiveIntegrationsPage() {
   const [clear, setClear] = useState<string[]>([]);
   const [show, setShow] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const [probe, setProbe] = useState<{ mode: string | null; results: { step: string; ok: boolean; status: number | null; message: string }[] } | null>(null);
+  const [probing, setProbing] = useState(false);
+  const runTest = async (id: string) => { setProbing(true); setProbe(null); try { setProbe(await api.post(`/staff/integrations/${id}/test`, {})); } catch (e) { notify(e instanceof ApiError ? e.message : t('Test failed', 'فشل الاختبار')); } setProbing(false); };
 
   const load = useCallback(async () => { try { setData(await api.get<Payload>('/staff/integrations')); setErr(''); } catch (e) { setErr(e instanceof ApiError ? e.message : 'Could not load'); } }, []);
   useEffect(() => { void load(); }, [load]);
 
-  const start = (p: Provider) => { setOpen(p); setClear([]); setShow({}); setVals(Object.fromEntries(p.fields.filter(f => !f.secret).map(f => [f.key, f.value ?? '']))); };
+  const start = (p: Provider) => { setProbe(null); setOpen(p); setClear([]); setShow({}); setVals(Object.fromEntries(p.fields.filter(f => !f.secret).map(f => [f.key, f.value ?? '']))); };
   const save = async () => {
     if (!open) return;
     setBusy(true);
@@ -108,7 +111,7 @@ export function LiveIntegrationsPage() {
         </section>
       ))}
       <Modal open={!!open} onClose={() => setOpen(null)} title={open?.name ?? ''}
-        footer={open && <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? t('Saving…', 'جارٍ الحفظ…') : t('Save', 'حفظ')}</button>}>
+        footer={open && <>{(open.id === 'upayments' || open.id === 'deema') && open.ready && <button type="button" className="btn ghost" disabled={probing} onClick={() => runTest(open.id)}>{probing ? t('Testing…', 'جارٍ الاختبار…') : t('Test connection', 'اختبار الاتصال')}</button>}<button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? t('Saving…', 'جارٍ الحفظ…') : t('Save', 'حفظ')}</button></>}>
         {open && (
           <div className="form one">
             <p className="muted small">{tx(open.purpose)}</p>
@@ -130,6 +133,7 @@ export function LiveIntegrationsPage() {
                 )}
               </Field>
             ))}
+            {probe && <div className="info-card" role="status"><div><b>{t('Test result', 'نتيجة الاختبار')}{probe.mode ? ` · ${probe.mode}` : ''}</b>{probe.results.map((r, i) => <p key={i} className="small" dir="ltr" style={{ margin: '4px 0' }}>{r.ok ? '✓' : '✗'} {r.step}: {r.status ?? '-'} {r.message}</p>)}<p className="xs muted">{t('“not found” means the keys were accepted. 401/403 means the key, secret or mode is rejected.', '«not found» تعني أن المفاتيح مقبولة. 401 أو 403 تعني أن المفتاح أو السر أو الوضع مرفوض.')}</p></div></div>}
             {open.id === 'upayments' && <p className="xs muted">{t('The confirmation address is sent with every payment, so there is nothing to set in the UPayments dashboard.', 'عنوان التأكيد يُرسل مع كل عملية دفع، فلا حاجة لضبط شيء في لوحة UPayments.')}</p>}
             {webhook && open.id === 'deema' && <Field label={t('Webhook URL (paste into the Deema merchant dashboard)', 'رابط الويب هوك (يُلصق في لوحة تاجر Deema)')}>
               <div className="inp-wrap"><input className="inp" dir="ltr" readOnly value={webhook} /><button type="button" className="ibtn" aria-label={t('Copy', 'نسخ')} onClick={() => copy(webhook)}><Copy size={15} /></button></div></Field>}

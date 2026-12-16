@@ -89,3 +89,31 @@ export async function deemaVerify(f: Fetcher, k: DeemaKeys, merchantOrderId: str
     amount: d.amount != null ? Number(d.amount) : undefined, reference: d.merchant_order_id, raw: { status, order_reference: d.order_reference },
   };
 }
+
+// ───────────── connection tests (admin "Test connection") ─────────────
+export type TestResult = { step: string; ok: boolean; status: number | null; message: string };
+/** Asks each gateway a harmless question about a payment that does not exist. A "not found" answer means the keys were accepted. */
+export async function testUpayments(f: Fetcher, k: UPaymentsKeys): Promise<TestResult[]> {
+  if (!k.api_key) return [{ step: 'keys', ok: false, status: null, message: 'No API key saved' }];
+  const out: TestResult[] = [];
+  const probe = async (step: string, keys: UPaymentsKeys) => {
+    try {
+      const path = 'get-payment-status/connection-test-0000';
+      const r = await f(`${upBase(keys)}/api/v1/${path}`, { method: 'GET', headers: upHeaders(keys, 'GET', path, '') });
+      const j = await r.json().catch(() => null);
+      const msg = String(j?.message ?? '').slice(0, 140);
+      out.push({ step, ok: r.status !== 401 && r.status !== 403, status: r.status, message: msg || `HTTP ${r.status}` });
+    } catch (e) { out.push({ step, ok: false, status: null, message: e instanceof Error ? e.message.slice(0, 140) : 'request failed' }); }
+  };
+  await probe(k.api_secret ? 'signed request' : 'request', k);
+  if (k.api_secret) await probe('without signature', { ...k, api_secret: undefined });
+  return out;
+}
+export async function testDeema(f: Fetcher, k: DeemaKeys): Promise<TestResult[]> {
+  if (!k.api_key) return [{ step: 'keys', ok: false, status: null, message: 'No API key saved' }];
+  try {
+    const r = await f(`${dBase(k)}/purchase/connection-test-0000/retrieve_by_merchant_id`, { method: 'GET', headers: dHeaders(k) });
+    const j = await r.json().catch(() => null);
+    return [{ step: 'request', ok: r.status !== 401 && r.status !== 403, status: r.status, message: String(j?.message ?? '').slice(0, 140) || `HTTP ${r.status}` }];
+  } catch (e) { return [{ step: 'request', ok: false, status: null, message: e instanceof Error ? e.message.slice(0, 140) : 'request failed' }]; }
+}

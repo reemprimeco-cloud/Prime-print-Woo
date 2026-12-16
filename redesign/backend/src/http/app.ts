@@ -20,7 +20,7 @@ import { customerOrderView, ORDER_COLUMNS, publicProducts, type OrderRow } from 
 import { ALL_STAGES } from '../flow.ts';
 import { providerDef, type Settings } from '../settings.ts';
 import { confirmPayment, startPayment, type PaymentsConfig } from '../payments/service.ts';
-import { GatewayError } from '../payments/gateways.ts';
+import { GatewayError, testDeema, testUpayments } from '../payments/gateways.ts';
 import { ARTWORK_EXT, MAX_FILES_PER_ITEM, purgeExpiredFiles, UPLOAD_STAGES } from '../orderFiles.ts';
 import { copyPhotos, photoStatus, type PhotoStore } from '../mediaCopy.ts';
 
@@ -609,6 +609,17 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (limited(c, 'photos', 60)) return tooMany(c);
     const b = z.object({ limit: z.number().int().min(1).max(10).default(6) }).parse(await c.req.json().catch(() => ({})));
     return c.json(await copyPhotos(pool, store, b.limit));
+  });
+
+  /** "Test connection": a harmless question to the gateway, so a wrong key, secret or mode is named instead of failing at checkout. */
+  app.post('/staff/integrations/:provider/test', async c => {
+    const { settings } = await needSettings(c);
+    if (limited(c, 'integrations', 30)) return tooMany(c);
+    const id = c.req.param('provider');
+    if (!config.payments || (id !== 'upayments' && id !== 'deema')) throw new FlowError('NOT_FOUND', 'No test for this integration');
+    const keys = await settings.values(id);
+    const results = id === 'upayments' ? await testUpayments(config.payments.fetch, keys) : await testDeema(config.payments.fetch, keys);
+    return c.json({ mode: keys.mode ?? null, results });
   });
 
   // ───────────── real payments (UPayments, Deema) ─────────────

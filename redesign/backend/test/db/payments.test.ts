@@ -182,3 +182,16 @@ test('product photos: copied from the shop\'s own host into our storage, a few a
   assert.equal((await photoStatus(pool!, store)).copied, before.copied + 1);
   assert.equal((await copyPhotos(pool!, store, 10)).batchCopied, 0);               // nothing is copied twice
 });
+
+test('Test connection: owner only, tries the signed and the unsigned request, never returns a key', { skip }, async () => {
+  const owner = await login('owner@example.com'), worker = await login('staff@example.com');
+  assert.equal((await app.request('/staff/integrations/upayments/test', json(worker, {}))).status, 403);
+  assert.equal((await app.request('/staff/integrations/resend/test', json(owner, {}))).status, 404);
+  await app.request('/staff/integrations/upayments', json(owner, { values: { api_key: SECRET, api_secret: 'hmac-secret-9999' } }));
+  const r = await app.request('/staff/integrations/upayments/test', json(owner, {}));
+  assert.equal(r.status, 200);
+  const text = await r.text();
+  assert.ok(!text.includes(SECRET) && !text.includes('hmac-secret-9999'));
+  const body = JSON.parse(text);
+  assert.deepEqual(body.results.map((x: { step: string }) => x.step), ['signed request', 'without signature']);
+});
