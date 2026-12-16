@@ -21,7 +21,7 @@ export async function hydrateCatalog() {
       name: a.name, short: a.short, images: a.images.length ? a.images : o?.images ?? [], badge: a.badge ?? undefined,
       tiers: a.tiers.length ? a.tiers.map(t => [t.qty, t.price] as [number, number]) : o?.tiers ?? [[1, 0]],
       kind: a.kind, price: a.kind && a.kind !== 'variable' ? a.tiers[0]?.price : undefined, digital: a.digital ?? undefined,
-      options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled, calc: CALC[a.pricingModel],
+      options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled, calc: CALC[a.pricingModel], bag: a.pricingModel === 'paper_bag' || undefined,
     };
   }));
   categories.splice(0, categories.length, ...cats.map(c => ({ id: c.id, name: c.name, img: c.img ?? '', count: c.count })));

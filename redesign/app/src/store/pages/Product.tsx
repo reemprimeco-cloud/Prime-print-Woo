@@ -36,7 +36,7 @@ export default function ProductPage({ slug }: { slug: string }) {
   const { t, tx } = useLang();
   const money = useMoney();
   const { add, showToast } = useStore();
-  const p = products.find(x => x.slug === slug) ?? products[0];
+  const p = products.find(x => x.slug === slug) ?? (slug === 'paper-bags' ? products.find(x => x.bag) : undefined) ?? products[0];
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
   useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setErr(''); }, [p.id]);
   useEffect(() => { track('ViewContent', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: p.tiers[0]?.[1] ?? 0 }); }, [p.id]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -47,7 +47,7 @@ export default function ProductPage({ slug }: { slug: string }) {
   const single = kind !== 'variable';          // simple and digital: one price, no options, no artwork
   const [qty1, setQty1] = useState(1);
   useEffect(() => { setQty1(1); }, [p.id]);
-  const isBag = p.slug === 'paper-bags';
+  const isBag = !!p.bag || p.slug === 'paper-bags';
   const [bag, setBag] = useState<BagResult | null>(null);
   const calc = p.calc;
   const [st, setSt] = useState<StickerResult | null>(null);
