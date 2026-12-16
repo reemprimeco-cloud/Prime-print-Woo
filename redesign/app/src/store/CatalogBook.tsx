@@ -9,13 +9,12 @@ import { A, Arrow } from './ui';
  * The home page's open catalogue. Each category is a spread: a photo on one page, its name and a button on the other.
  * Swipe a page, tap its half, or use the arrows. A page turns around the spine in the middle; in Arabic the book is mirrored.
  */
-const FALLBACK = ['stationery-printing.jpg', 'luxury-box.jpg', 'stickers.jpg', 'bags-printing.jpg', 'notebooks.jpg', 'occasions.jpg'];
 
 export function CatalogBook() {
   const { t, tx, lang } = useLang();
   const reduce = useReducedMotion();
   const rtl = lang === 'ar';
-  const spreads = useMemo(() => categories.slice(0, 6).map((c, i) => ({ id: c.id, name: c.name, count: c.count, img: c.img || FALLBACK[i % FALLBACK.length] })), [categories.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const spreads = useMemo(() => categories.filter(c => c.count > 0).slice(0, 6).map(c => ({ id: c.id, name: c.name, count: c.count, img: c.img || 'logo-navy.png' })), [categories.length]);   // eslint-disable-line react-hooks/exhaustive-deps
   const n = spreads.length;
   const [cur, setCur] = useState(0);                 // how many leaves have turned
   const leaves = useRef<(HTMLDivElement | null)[]>([]);
