@@ -5,7 +5,7 @@ export type Mail = { subject: string; html: string; text: string };
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const SHOP = { phone: '+965 6506 8000', email: 'sales@primekw.net' };
 
-function shell(lang: Lang, siteUrl: string, title: string, body: string, button?: { label: string; url: string }) {
+function shell(lang: Lang, _siteUrl: string, title: string, body: string, button?: { label: string; url: string }) {
   const rtl = lang === 'ar';
   const btn = button ? `<p style="margin:24px 0"><a href="${esc(button.url)}" style="display:inline-block;border:1.5px solid #0C1830;border-radius:8px;padding:11px 22px;color:#0C1830;text-decoration:none;font-weight:600">${esc(button.label)}</a></p>` : '';
   return `<!doctype html><html lang="${lang}" dir="${rtl ? 'rtl' : 'ltr'}"><body style="margin:0;background:#ffffff"><div style="max-width:560px;margin:0 auto;padding:28px 20px;font-family:-apple-system,Segoe UI,Tahoma,Arial,sans-serif;color:#0C1830;line-height:1.6;font-size:15px">
