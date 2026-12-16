@@ -18,7 +18,7 @@ const OPTION_LABEL: Record<string, { en: string; ar: string }> = {
   hosted: { en: 'UPayments page', ar: 'صفحة UPayments' }, whitelabel: { en: 'Our own buttons (white-label)', ar: 'أزرارنا (white-label)' },
 };
 
-type PhotoState = { total: number; copied: number; remaining: number; failed?: { id: number; reason: string }[] };
+type PhotoState = { total: number; copied: number; remaining: number; batchCopied?: number; failed?: { id: number; reason: string }[] };
 /** Product photos still point at the old WordPress site. This copies them into our own storage, a few at a time, and can be run again safely. */
 function PhotosCard() {
   const { t } = useLang();
@@ -26,13 +26,14 @@ function PhotosCard() {
   const [st, setSt] = useState<PhotoState | null>(null);
   const [run, setRun] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [why, setWhy] = useState('');
   useEffect(() => { api.get<PhotoState>('/staff/photos').then(setSt).catch(e => { if (e instanceof ApiError && e.status === 404) setMissing(true); }); }, []);
   const go = async () => {
     setRun(true);
     try {
       let guard = 0, last = -1;
       for (;;) {
-        const r = await api.post<PhotoState>('/staff/photos/copy', { limit: 6 }); setSt(r);
+        const r = await api.post<PhotoState>('/staff/photos/copy', { limit: 6 }); setSt(r); setWhy(r.failed?.[0] ? `#${r.failed[0].id}: ${r.failed[0].reason}` : '');
         if (r.remaining === 0 || r.remaining === last || ++guard > 200) { if (r.remaining > 0) notify(t(`${r.remaining} photos could not be copied.`, `تعذّر نسخ ${r.remaining} صورة.`)); else notify(t('All photos are now in your own storage.', 'كل الصور صارت في مخزنك الخاص.')); break; }
         last = r.remaining;
       }
@@ -49,6 +50,7 @@ function PhotosCard() {
           {st.remaining === 0 ? <Pill tone="ok">{t('Done', 'تم')}</Pill> : <Pill tone="warn">{t(`${st.remaining} left`, `متبقي ${st.remaining}`)}</Pill>}</div>
         <p className="muted small">{t(`${st.copied} of ${st.total} photos are in your own storage. The rest still load from the old WordPress site, which stops when its plan ends.`, `${st.copied} من ${st.total} صورة في مخزنك الخاص. الباقي ما زال يُحمَّل من موقع ووردبريس القديم، وسيتوقف مع انتهاء الاشتراك.`)}</p>
         <div style={{ height: 6, background: '#e6ebf1', borderRadius: 4 }} aria-hidden><div style={{ width: `${pct}%`, height: 6, background: '#10254A', borderRadius: 4 }} /></div>
+        {why && <p className="xs muted" dir="ltr">{t('Last problem', 'آخر مشكلة')}: {why}</p>}
         {st.remaining > 0 && <div className="btns"><button type="button" className="btn primary sm" disabled={run} onClick={go}>{run ? t('Copying…', 'جارٍ النسخ…') : t('Copy photos', 'نسخ الصور')}</button></div>}
       </article>
     </section>
