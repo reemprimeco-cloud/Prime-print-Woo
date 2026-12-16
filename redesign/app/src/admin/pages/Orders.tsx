@@ -1,3 +1,4 @@
+import { InvoiceDoc } from '../InvoiceDoc';
 import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Send, Truck, Upload, XCircle } from 'lucide-react';
@@ -291,13 +292,8 @@ function OrderView({ o }: { o: Order }) {
         </div>
       </Modal>
 
-      <Modal open={invoice} onClose={() => setInvoice(false)} title={t('Invoice', 'الفاتورة')} wide footer={<><button type="button" className="btn ghost" onClick={() => notify(t('Invoice emailed to customer', 'أُرسلت الفاتورة للعميل'))}><Send size={16} />{t('Email', 'إرسال بالإيميل')}</button><button type="button" className="btn primary" onClick={() => notify(t('PDF downloaded', 'تم تنزيل PDF'))}><Download size={16} />PDF</button></>}>
-        <div className="invoice" dir="ltr">
-          <div className="inv-h"><img src={img('logo-navy.png')} alt="" /><div><b>INVOICE · فاتورة</b><small className="num">{o.number.replace('PP', 'INV')}</small><small>{date(o.created)}</small></div></div>
-          <div className="inv-to"><small>Bill to · فاتورة إلى</small><b>{o.companyInvoice?.name ?? c.name}</b><span>{c.phone}</span></div>
-          <table className="tbl"><thead><tr><th>Item</th><th>Qty</th><th className="end">KWD</th></tr></thead><tbody>{o.items.map((it, i) => <tr key={i}><td>{it.name.en}<small className="muted block">{it.spec.map(s => tx(s)).join(' · ')}</small></td><td className="num">{it.qty}</td><td className="end num">{it.total.toFixed(3)}</td></tr>)}</tbody></table>
-          <dl className="sum"><div><dt>Subtotal</dt><dd className="num">{o.subtotal.toFixed(3)}</dd></div>{o.discount > 0 && <div><dt>Discount</dt><dd className="num">−{o.discount.toFixed(3)}</dd></div>}<div><dt>Delivery</dt><dd className="num">{o.delivery.toFixed(3)}</dd></div><div className="tot"><dt>Total KWD</dt><dd className="num">{o.total.toFixed(3)}</dd></div></dl>
-        </div>
+      <Modal open={invoice} onClose={() => setInvoice(false)} title={t('Invoice', 'الفاتورة')} wide footer={<><span className="xs muted">{t('In the print window choose “Save as PDF”.', 'من نافذة الطباعة اختر «حفظ بصيغة PDF».')}</span><button type="button" className="btn primary" onClick={() => window.print()}><Download size={16} />{t('Save as PDF', 'حفظ PDF')}</button></>}>
+        <InvoiceDoc o={o} c={c} />
       </Modal>
 
       <Modal open={cancel} onClose={() => setCancel(false)} title={t(`Cancel ${o.number}?`, `إلغاء ${o.number}؟`)} footer={<><button type="button" className="btn ghost" onClick={() => setCancel(false)}>{t('Keep order', 'إبقاء الطلب')}</button><button type="button" className="btn danger" disabled={live && !cancelReason.trim()} onClick={() => { void cancelOrder(o.id, cancelReason.trim() || 'Cancelled from the back office').then(ok => { if (ok) { setCancel(false); setCancelReason(''); notify(live ? t('Order cancelled.', 'تم إلغاء الطلب.') : t('Cancelled. Refund sent through the gateway.', 'تم الإلغاء وإرسال الاسترداد عبر بوابة الدفع.')); } }); }}>{live ? t('Cancel order', 'إلغاء الطلب') : <>{t('Cancel and refund', 'إلغاء واسترداد')} {money(o.total)}</>}</button></>}>

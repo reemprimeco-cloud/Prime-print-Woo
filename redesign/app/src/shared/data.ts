@@ -314,7 +314,9 @@ export const customers: Customer[] = [
   cust(12, 'Ghadeer Behbehani', 'غدير بهبهاني', '+965 5550 1212', 'capital', 'Dasma', 12, 533.6, '2023-07-15', 'Ghadeer Events'),
 ];
 
-export type OrderItem = { productId: number; name: L10n; img: string; qty: number; spec: (string | L10n)[]; total: number; artwork: 'uploaded' | 'designer' | 'missing'; file?: string };
+export type OrderItem = { productId: number; name: L10n; img: string; qty: number; spec: (string | L10n)[]; total: number; artwork: 'uploaded' | 'designer' | 'missing'; file?: string;
+  /** Connected store only: every choice the customer made, with its label, plus the uploaded files and a preview address when one exists. */
+  detail?: { group: L10n; value: L10n }[]; files?: { name: string; status: string }[]; previewUrl?: string };
 export type Order = {
   id: number; number: string; customerId: number; created: string; due: string; stage: Stage; items: OrderItem[];
   subtotal: number; delivery: number; discount: number; total: number;
@@ -323,6 +325,8 @@ export type Order = {
   proof: 'none' | 'sent' | 'approved' | 'changes';
   companyInvoice?: { name: string; crn?: string };
   late?: boolean; notes: { by: string; at: string; text: string }[];
+  /** Connected store only: what the invoice needs beyond the screens. */
+  extra?: { email?: string; phone?: string; customerNote?: string; address?: L10n; payGateway?: string; taxNumber?: string };
 };
 
 const p = (id: number) => products.find(x => x.id === id)!;
