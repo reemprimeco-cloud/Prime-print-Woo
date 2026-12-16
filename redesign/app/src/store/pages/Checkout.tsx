@@ -9,7 +9,7 @@ import { A, Arrow, Deema, Empty, WaLink } from '../ui';
 import { COUPONS, lineView, productById, useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
-import { payOnline, publicConfig, type PublicConfig } from '../../shared/config';
+import { forgetPublicConfig, payOnline, publicConfig, type PublicConfig } from '../../shared/config';
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
 
 const DELIVERY_FEE = 2;
@@ -149,6 +149,7 @@ export function CheckoutPage() {
       setLastOrder({ number: order.number, total: order.total, method: f.pay as 'upayments' | 'deema', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken });
       clear();
       // With keys saved, the customer pays on the gateway's page. Without (test site), the confirmation page offers the test button.
+      forgetPublicConfig();   // read fresh: keys may have been saved after this page was opened
       const cfg = await publicConfig();
       if (cfg.payments[f.pay === 'deema' ? 'deema' : 'upayments']) { try { await payOnline(order.number, order.accessToken); return; } catch { /* the confirmation page offers "Pay now" again */ } }
       go('order-received');
@@ -361,7 +362,7 @@ export function ConfirmationPage() {
   useEffect(() => { if (paid) track('Purchase', { value: o.total, currency: 'KWD', content_ids: o.lines.map(l => String(l.productId)), content_type: 'product', order_id: o.number }, `purchase-${o.number}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [payErr, setPayErr] = useState('');
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
-  useEffect(() => { void publicConfig().then(setCfg); }, []);
+  useEffect(() => { forgetPublicConfig(); void publicConfig().then(setCfg); }, []);
   const gatewayOn = !!cfg?.payments[o.method === 'deema' ? 'deema' : 'upayments'];
   const payNow = async () => { setPayErr(''); try { await payOnline(o.number, o.accessToken!); } catch (e) { setPayErr(e instanceof ApiError ? e.message : 'Could not start the payment'); } };
   const testPay = async () => { try { await api.post(`/test/orders/${o.number}/pay?token=${o.accessToken}`); setPaid(true); } catch (e) { setPayErr(e instanceof ApiError ? e.message : 'Could not record the test payment'); } };
