@@ -20,6 +20,7 @@ const testMode = process.env.TEST_MODE === '1';
 // Digital product files: a private Supabase Storage bucket when its URL and service key are set, otherwise a local folder (DIGITAL_DIR).
 const fileStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY ? supabaseStore({ url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_KEY, bucket: process.env.SUPABASE_BUCKET || 'digital-files' }) : undefined;
 const photoStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY ? { url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_KEY, bucket: process.env.PHOTO_BUCKET || 'product-images' } : undefined;
+const orderFileStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY ? supabaseStore({ url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_KEY, bucket: process.env.ORDER_FILES_BUCKET || 'order-files' }) : undefined;
 const marketing = { metaPixelId: process.env.META_PIXEL_ID || undefined, metaCapiToken: process.env.META_CAPI_TOKEN || undefined, metaTestEventCode: process.env.META_TEST_EVENT_CODE || undefined, siteUrl: process.env.SITE_URL ?? '' };
 
 if (prod && testMode) { console.error('TEST_MODE must not be on in production'); process.exit(1); }
@@ -37,7 +38,7 @@ const siteUrl = (process.env.SITE_URL ?? '').replace(/\/+$/, '');
 const payments = siteUrl ? { publicUrl: siteUrl, apiUrl: siteUrl, fetch: (u: string, i?: object) => fetch(u, { ...i, signal: AbortSignal.timeout(15000) }) as never } : undefined;
 const app = buildApp({
   pool, mailer, apple,
-  config: { cookieSecure: prod, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: pepper, sessionDays: 30, rateLimit: true, trustProxy: prod, testMode, marketing, photoStore, settings, payments, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
+  config: { cookieSecure: prod, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: pepper, sessionDays: 30, rateLimit: true, trustProxy: prod, testMode, marketing, photoStore, orderFileStore, fileRetentionDays: Number(process.env.FILE_RETENTION_DAYS) || 90, cronSecret: process.env.CRON_SECRET || undefined, settings, payments, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
 });
 
 // One server for the API and both sites, so the browser talks to its own origin.

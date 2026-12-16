@@ -56,3 +56,10 @@ Not real yet: customer notifications (no email/WhatsApp sender), refunds (cancel
 - The test site is behind Vercel sign-in, so providers cannot call webhooks there; payment is confirmed on the customer's return. On the real domain webhooks work.
 - Deema `authorized` is treated as paid; confirm with Deema whether captures are automatic.
 - Not done yet: refunds through the gateways, Resend sending.
+
+## Customer artwork and automatic deletion
+
+- Customers upload designs on the tracking page (`/orders/:n/items/:id/files/prepare|commit`, tracking link required). Files go straight to the private bucket `order-files` (Supabase) or to `DIGITAL_DIR` in development. Allowed: pdf, png, jpg, svg, ai, psd, eps, tif, zip; up to 200 MB; 10 files per item; only while the order is at new / artwork / proof.
+- Each file expires `FILE_RETENTION_DAYS` (default 90) after upload. A daily Vercel Cron call to `/internal/purge-files` (needs env `CRON_SECRET`) deletes expired files, but **only for orders already delivered or cancelled**. The database row stays, marked purged.
+- Original artwork on the old WordPress site is not migrated, by decision.
+- Not done: previews of uploaded files (admin, invoice), virus scan, staff download of customer files.

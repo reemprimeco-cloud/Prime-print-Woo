@@ -1,3 +1,4 @@
+import { UPLOAD_STAGES } from './orderFiles.ts';
 import type { Db } from './db/types.ts';
 import { flowFor, type Stage } from './flow.ts';
 
@@ -51,8 +52,9 @@ const CUSTOMER_EVENTS = ['created', 'stage_changed', 'proof_sent', 'proof_approv
 
 /** The customer's view of an order: no staff names, no internal notes, no driver details. */
 export async function customerOrderView(db: Db, o: OrderRow) {
-  const items = (await db.query<{ product_name_en: string; product_name_ar: string | null; qty: number; unit_price: number; line_total: number; spec: unknown; artwork_kind: string }>(
-    'SELECT product_name_en, product_name_ar, qty, unit_price, line_total, spec, artwork_kind FROM order_items WHERE order_id = $1 ORDER BY position', [o.id])).rows;
+  const items = (await db.query<{ id: number; kind: string | null; product_name_en: string; product_name_ar: string | null; qty: number; unit_price: number; line_total: number; spec: unknown; artwork_kind: string }>(
+    'SELECT i.id, p.kind::text AS kind, i.product_name_en, i.product_name_ar, i.qty, i.unit_price, i.line_total, i.spec, i.artwork_kind FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY i.position', [o.id])).rows;
+  const files = (await db.query<{ order_item_id: number; original_name: string; expires_at: Date; purged_at: Date | null }>('SELECT f.order_item_id, f.original_name, f.expires_at, f.purged_at FROM order_files f JOIN order_items i ON i.id = f.order_item_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows;
   const pay = (await db.query<{ method: string; status: string; amount: number }>('SELECT method, status, amount FROM payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1', [o.id])).rows[0];
   const dl = pay?.status === 'paid' ? (await db.query<{ name_en: string; name_ar: string | null; token: string; left: number; expires_at: Date; file: string | null }>(
     `SELECT i.product_name_en AS name_en, i.product_name_ar AS name_ar, d.token, d.max_downloads - d.used AS left, d.expires_at, p.digital->>'fileName' AS file
@@ -63,7 +65,7 @@ export async function customerOrderView(db: Db, o: OrderRow) {
     deliveryMethod: o.delivery_method, address: o.address_snapshot, proof: { required: o.proof_required, status: o.proof_status },
     totals: { subtotal: o.subtotal, discount: o.discount, delivery: o.delivery_fee, total: o.total }, placedAt: o.placed_at, eta: o.eta,
     payment: pay ? { method: pay.method, status: pay.status } : null,
-    items: items.map(i => ({ name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, unitPrice: i.unit_price, total: i.line_total, spec: i.spec, artwork: i.artwork_kind })),
+    items: items.map(i => ({ id: i.id, canUpload: i.kind !== 'digital' && UPLOAD_STAGES.includes(o.stage), files: files.filter(f => f.order_item_id === i.id).map(f => ({ name: f.original_name, expired: !!f.purged_at, expiresAt: f.expires_at })), name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, unitPrice: i.unit_price, total: i.line_total, spec: i.spec, artwork: i.artwork_kind })),
     downloads: dl.map(d => ({ name: { en: d.name_en, ar: d.name_ar ?? d.name_en }, file: d.file, url: `/downloads/${d.token}`, remaining: Math.max(0, d.left), expiresAt: d.expires_at, expired: d.expires_at.getTime() < Date.now() })),
     timeline: events.map(e => ({ at: e.at, kind: e.kind, stage: e.to_stage })),
   };

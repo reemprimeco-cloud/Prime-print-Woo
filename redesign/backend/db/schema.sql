@@ -427,7 +427,9 @@ CREATE TABLE order_files (
   bytes         bigint CHECK (bytes IS NULL OR bytes <= 200 * 1024 * 1024),
   check_status  text NOT NULL DEFAULT 'pending' CHECK (check_status IN ('pending', 'ok', 'needs_fix')),
   check_note    text,                                      -- what to fix, shown to the customer
-  uploaded_at   timestamptz NOT NULL DEFAULT now()
+  uploaded_at   timestamptz NOT NULL DEFAULT now(),
+  expires_at    timestamptz NOT NULL DEFAULT now() + interval '90 days',   -- customer artwork is kept for a limited time, then deleted to save space
+  purged_at     timestamptz                                -- set when the file itself was deleted; the row stays so the order still shows what was sent
 );
 
 CREATE TABLE order_events (                                 -- timeline + audit of every change

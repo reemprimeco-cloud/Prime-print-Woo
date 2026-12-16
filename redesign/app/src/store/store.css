@@ -715,3 +715,5 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 
 .ocard-w { display: grid; gap: 8px; }
 .ocard-w > .btn { justify-self: start; }
+.art-box { grid-column: 1 / -1; display: grid; gap: 6px; justify-items: start; margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--line, #d9e0e8); }
+.art-box p { margin: 0; display: flex; gap: 6px; align-items: center; }

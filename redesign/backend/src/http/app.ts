@@ -21,6 +21,7 @@ import { ALL_STAGES } from '../flow.ts';
 import { providerDef, type Settings } from '../settings.ts';
 import { confirmPayment, startPayment, type PaymentsConfig } from '../payments/service.ts';
 import { GatewayError } from '../payments/gateways.ts';
+import { ARTWORK_EXT, MAX_FILES_PER_ITEM, purgeExpiredFiles, UPLOAD_STAGES } from '../orderFiles.ts';
 import { copyPhotos, photoStatus, type PhotoStore } from '../mediaCopy.ts';
 
 export type Mailer = { sendLoginCode(email: string, code: string, lang: 'ar' | 'en'): Promise<void> };
@@ -35,6 +36,9 @@ export type AppConfig = {
   fileStore?: FileStore;          // where digital product files live (private Supabase bucket in production)
   digitalDir?: string;            // development: a folder on disk, used when no fileStore is given
   marketing?: MarketingConfig;    // Meta pixel / server events / catalogue feed; all optional
+  orderFileStore?: FileStore;     // private bucket for customer artwork
+  fileRetentionDays?: number;     // how long artwork is kept after upload (default 90)
+  cronSecret?: string;            // lets the scheduler call /internal/purge-files
   photoStore?: PhotoStore;        // public bucket for product photos (copied from the old site)
   settings?: Settings;            // keys entered in the admin page (encrypted in the database)
   payments?: PaymentsConfig;      // real payment gateways; absent = only the test button / staff-recorded payments
@@ -85,7 +89,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       const sameOrigin = (() => { try { return !!origin && new URL(origin).host === c.req.header('host'); } catch { return false; } })();   // site and API served together
       if (origin && !sameOrigin && !config.allowedOrigins.includes(origin)) return c.json({ error: 'BAD_ORIGIN', message: 'Request not allowed from this origin' }, 403);
       const ct = c.req.header('content-type') ?? '';
-      const rawUpload = c.req.method === 'PUT' && /^\/staff\/products\/\d+\/digital-file\/content$/.test(c.req.path) && c.req.header('x-prime-upload') === '1';   // a custom header cannot be sent cross-site without a CORS preflight, so this is as safe as JSON-only
+      const rawUpload = c.req.method === 'PUT' && (/^\/staff\/products\/\d+\/digital-file\/content$/.test(c.req.path) || /^\/orders\/[\w-]+\/items\/\d+\/files\/content$/.test(c.req.path)) && c.req.header('x-prime-upload') === '1';   // a custom header cannot be sent cross-site without a CORS preflight, so this is as safe as JSON-only
       if (!rawUpload && !ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
     }
     await next();
@@ -353,7 +357,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await requireStaff(c);
     const o = (await pool.query<OrderRow & { contact_phone: string | null; customer_note: string | null }>(`SELECT ${ORDER_COLUMNS}, contact_phone, customer_note FROM orders WHERE id = $1`, [Number(c.req.param('id'))])).rows[0];
     if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
-    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, i.id AS item_id FROM order_files f JOIN order_items i ON i.id = f.order_item_id WHERE i.order_id = $1', [o.id])).rows;
+    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id FROM order_files f JOIN order_items i ON i.id = f.order_item_id WHERE i.order_id = $1', [o.id])).rows;
     const events = (await pool.query('SELECT e.at, e.kind, e.from_stage, e.to_stage, e.note, e.data, s.name AS staff FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = $1 ORDER BY e.at, e.id', [o.id])).rows;
     const shipment = (await pool.query('SELECT s.status, d.name AS driver, d.phone AS driver_phone FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id WHERE s.order_id = $1 ORDER BY s.id LIMIT 1', [o.id])).rows[0] ?? null;
     return c.json({ order: { ...(await customerOrderView(pool, o)), id: o.id, contact: { name: o.contact_name, phone: o.contact_phone, email: o.guest_email }, customerNote: o.customer_note, files, events, shipment } });
@@ -495,6 +499,63 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const b = z.object({ downloadLimit: z.number().int().min(1).max(50), expiryDays: z.number().int().min(1).max(365) }).parse(await c.req.json());
     await pool.query('UPDATE products SET digital = $2 WHERE id = $1', [id, JSON.stringify({ ...(p.digital ?? {}), ...b })]);
     return c.json({ ok: true });
+  });
+
+  // ───────────── customer artwork: upload to the order, kept for a limited time ─────────────
+  const ofStore: FileStore | null = config.orderFileStore ?? (config.digitalDir ? localStore(config.digitalDir) : null);
+  const retention = config.fileRetentionDays ?? 90;
+  const itemForUpload = async (c: Context, number: string, itemId: number) => {
+    const { o } = await orderFor(c, number, true);
+    if (!ofStore) throw new FlowError('BAD_TRANSITION', 'File upload is not set up on this server');
+    if (!UPLOAD_STAGES.includes(o.stage)) throw new FlowError('BAD_TRANSITION', 'Printing has started, so files can no longer be added here. Contact us.');
+    const item = (await pool.query<{ id: number; kind: string | null; n: number }>(
+      `SELECT i.id, p.kind::text AS kind, (SELECT count(*)::int FROM order_files f WHERE f.order_item_id = i.id AND f.purged_at IS NULL) AS n FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.id = $1 AND i.order_id = $2`, [itemId, o.id])).rows[0];
+    if (!item) throw new FlowError('NOT_FOUND', 'Item not found');
+    if (item.kind === 'digital') throw new FlowError('BAD_TRANSITION', 'Downloads need no artwork');
+    return { o, item, store: ofStore };
+  };
+  app.post('/orders/:number/items/:itemId/files/prepare', async c => {
+    if (limited(c, 'upload', 30)) return tooMany(c);
+    const itemId = Number(c.req.param('itemId'));
+    const { o, item, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
+    if (item.n >= MAX_FILES_PER_ITEM) throw new FlowError('BAD_TRANSITION', `You can add up to ${MAX_FILES_PER_ITEM} files to one item`);
+    const b = z.object({ fileName: z.string().min(1).max(200), size: z.number().int().positive(), contentType: z.string().max(100).default('application/octet-stream') }).parse(await c.req.json());
+    const ext = b.fileName.split('.').pop()?.toLowerCase() ?? '';
+    if (!ARTWORK_EXT.includes(ext)) throw new FlowError('BAD_TRANSITION', `.${ext} files are not accepted. Send: ${ARTWORK_EXT.join(', ')}`);
+    if (b.size > MAX_BYTES) throw new FlowError('BAD_TRANSITION', `The file is larger than ${MAX_BYTES / 1048576} MB`);
+    const key = `orders/${o.id}/${itemId}/${randomBytes(6).toString('hex')}-${safeName(b.fileName)}`;
+    const tokenQ = c.req.query('token') ? `&token=${encodeURIComponent(c.req.query('token')!)}` : '';
+    const upload = await st.prepareUpload(key, { contentType: b.contentType, size: b.size, localUrl: `/orders/${o.number}/items/${itemId}/files/content?key=${encodeURIComponent(key)}${tokenQ}` });
+    return c.json({ key, upload });
+  });
+  app.put('/orders/:number/items/:itemId/files/content', async c => {
+    const itemId = Number(c.req.param('itemId'));
+    const { o, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
+    const key = c.req.query('key') ?? '';
+    if (!st.save || !key.startsWith(`orders/${o.id}/${itemId}/`) || key.includes('..')) throw new FlowError('BAD_TRANSITION', 'Upload not allowed here');
+    if (Number(c.req.header('content-length') ?? 0) > MAX_BYTES) throw new FlowError('BAD_TRANSITION', `The file is larger than ${MAX_BYTES / 1048576} MB`);
+    return c.json({ ok: true, size: await st.save(key, c.req.raw.body) });
+  });
+  app.post('/orders/:number/items/:itemId/files/commit', async c => {
+    const itemId = Number(c.req.param('itemId'));
+    const { o, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
+    const b = z.object({ key: z.string().min(1).max(300), fileName: z.string().min(1).max(200) }).parse(await c.req.json());
+    if (!b.key.startsWith(`orders/${o.id}/${itemId}/`) || b.key.includes('..')) throw new FlowError('BAD_TRANSITION', 'Unknown file');
+    const info = await st.info(b.key);
+    if (!info || info.size < 1) throw new FlowError('NOT_FOUND', 'The upload did not arrive. Try again.');
+    await withTx(pool, async db => {
+      const days = Math.max(1, Math.floor(retention));
+      await db.query(`INSERT INTO order_files (order_item_id, storage_key, original_name, mime, bytes, expires_at) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6)) ON CONFLICT (storage_key) DO NOTHING`, [itemId, b.key, safeName(b.fileName), null, info.size, days]);
+      await db.query("UPDATE order_items SET artwork_kind = 'uploaded' WHERE id = $1", [itemId]);
+      await db.query("INSERT INTO order_events (order_id, actor_customer, kind, note) VALUES ($1, NULL, 'file_uploaded', $2)", [o.id, safeName(b.fileName)]);
+    });
+    return c.json({ ok: true, keptDays: retention });
+  });
+  /** Called daily by the scheduler (Vercel Cron sends the secret as a bearer token). Deletes expired artwork of finished orders. */
+  app.get('/internal/purge-files', async c => {
+    if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
+    if (!ofStore) return c.json({ removed: 0 });
+    return c.json(await purgeExpiredFiles(pool, ofStore));
   });
 
   // ───────────── integrations: keys entered by the owner (never returned to the browser) ─────────────

@@ -15,6 +15,7 @@ const testMode = process.env.TEST_MODE === '1';
 // Digital product files: a private Supabase Storage bucket when its URL and service key are set, otherwise a local folder (DIGITAL_DIR).
 const fileStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY ? supabaseStore({ url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_KEY, bucket: process.env.SUPABASE_BUCKET || 'digital-files' }) : undefined;
 const photoStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY ? { url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_KEY, bucket: process.env.PHOTO_BUCKET || 'product-images' } : undefined;
+const orderFileStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY ? supabaseStore({ url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_KEY, bucket: process.env.ORDER_FILES_BUCKET || 'order-files' }) : undefined;
 const marketing = { metaPixelId: process.env.META_PIXEL_ID || undefined, metaCapiToken: process.env.META_CAPI_TOKEN || undefined, metaTestEventCode: process.env.META_TEST_EVENT_CODE || undefined, siteUrl: process.env.SITE_URL ?? '' };
 
 const logMail = process.env.MAIL_MODE === 'log' && testMode;   // codes in the log: allowed on the test site only
@@ -34,7 +35,7 @@ const siteUrl = (process.env.SITE_URL ?? '').replace(/\/+$/, '');
 const payments = siteUrl ? { publicUrl: siteUrl, apiUrl: siteUrl, fetch: (u: string, i?: object) => fetch(u, { ...i, signal: AbortSignal.timeout(15000) }) as never } : undefined;
 const app = buildApp({
   pool: pool as never, mailer, apple,
-  config: { cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode, marketing, photoStore, settings, payments, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
+  config: { cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode, marketing, photoStore, orderFileStore, fileRetentionDays: Number(process.env.FILE_RETENTION_DAYS) || 90, cronSecret: process.env.CRON_SECRET || undefined, settings, payments, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
 });
 // Health check that also proves the database connection (the plain /health does not touch it).
 app.get('/health/db', async c => { const r = await pool.query('select current_user as u, count(*)::int as products from store.products'); return c.json({ ok: true, ...r.rows[0] }); });

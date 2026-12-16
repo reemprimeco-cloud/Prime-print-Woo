@@ -10,13 +10,45 @@ type View = {
   number: string; stage: string; flow: string[]; deliveryMethod: 'delivery' | 'pickup' | 'digital'; proof: { required: boolean; status: string };
   totals: { subtotal: number; discount: number; delivery: number; total: number }; payment: { method: string; status: string } | null;
   downloads?: DownloadItem[];
-  items: { name: { en: string; ar: string }; qty: number; total: number; spec: { group: { en: string; ar: string }; value: { en: string; ar: string } }[] }[];
+  items: { id: number; canUpload: boolean; files: { name: string; expired: boolean; expiresAt: string }[]; name: { en: string; ar: string }; qty: number; total: number; spec: { group: { en: string; ar: string }; value: { en: string; ar: string } }[] }[];
 };
 const LABEL: Record<string, { en: string; ar: string }> = {
   new: { en: 'Order received', ar: 'استلمنا الطلب' }, artwork: { en: 'Artwork check', ar: 'مراجعة الملف' }, proof: { en: 'Proof for your approval', ar: 'بروفة لموافقتك' },
   approved: { en: 'Proof approved', ar: 'تم اعتماد البروفة' }, production: { en: 'Printing', ar: 'الطباعة' }, ready: { en: 'Ready', ar: 'جاهز' },
   delivery: { en: 'Out for delivery', ar: 'خرج للتوصيل' }, delivered: { en: 'Delivered', ar: 'تم التسليم' }, cancelled: { en: 'Cancelled', ar: 'ملغي' },
 };
+
+const ACCEPT = '.pdf,.png,.jpg,.jpeg,.svg,.psd,.ai,.eps,.tif,.tiff,.zip';
+/** Customer artwork for one item. The file goes straight to storage; we keep it for a limited time and then delete it. */
+function ArtworkBox({ number, token, item, onDone }: { number: string; token: string; item: View['items'][number]; onDone: () => void }) {
+  const { t, lang } = useLang();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const base = `/orders/${encodeURIComponent(number)}/items/${item.id}/files`, q = `?token=${encodeURIComponent(token)}`;
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true); setMsg('');
+    try {
+      const plan = await api.post<{ key: string; upload: { url: string; headers: Record<string, string> } }>(`${base}/prepare${q}`, { fileName: f.name, size: f.size, contentType: f.type || 'application/octet-stream' });
+      const put = await fetch(plan.upload.url, { method: 'PUT', headers: plan.upload.headers, body: f });
+      if (!put.ok) throw new Error('upload');
+      await api.post(`${base}/commit${q}`, { key: plan.key, fileName: f.name });
+      onDone();
+    } catch (e) { setMsg(e instanceof ApiError ? e.message : t('The upload did not finish. Try again.', 'لم يكتمل الرفع. حاول مرة أخرى.')); }
+    setBusy(false);
+  };
+  const date = (d: string) => new Date(d).toLocaleDateString(lang === 'ar' ? 'ar-KW' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return (
+    <div className="art-box">
+      {item.files.map((f, i) => <p key={i} className="small"><Check size={13} /> <span dir="ltr">{f.name}</span> <span className="muted">{f.expired ? t('· removed to save space', '· حُذف لتوفير المساحة') : t(`· kept until ${date(f.expiresAt)}`, `· محفوظ حتى ${date(f.expiresAt)}`)}</span></p>)}
+      {item.canUpload && <>
+        <label className="btn ghost sm"><input type="file" accept={ACCEPT} hidden disabled={busy} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />{busy ? t('Uploading…', 'جارٍ الرفع…') : item.files.some(f => !f.expired) ? t('Add another file', 'إضافة ملف آخر') : t('Upload your design', 'ارفع تصميمك')}</label>
+        <small className="muted">{t('PDF, PNG, JPG, SVG, AI, PSD, EPS, TIFF or ZIP, up to 200 MB. We keep your file for 3 months after you send it, then delete it.', 'PDF أو PNG أو JPG أو SVG أو AI أو PSD أو EPS أو TIFF أو ZIP حتى 200 ميغابايت. نحتفظ بملفك 3 أشهر بعد رفعه ثم نحذفه.')}</small>
+      </>}
+      {msg && <p className="field-err" role="alert"><AlertCircle size={14} />{msg}</p>}
+    </div>
+  );
+}
 
 /** Follow an order with the link from the confirmation: no account needed. */
 export default function TrackPage({ number, token }: { number: string; token: string }) {
@@ -51,7 +83,8 @@ export default function TrackPage({ number, token }: { number: string; token: st
       <section className="co-sec">
         {v.items.map((i, k) => (
           <div key={k} className="track-item"><b>{lang === 'ar' ? i.name.ar : i.name.en}</b> <span className="muted num">× {i.qty}</span><span className="num">{money(i.total)}</span>
-            <small className="muted">{i.spec.map(s => `${lang === 'ar' ? s.value.ar : s.value.en}`).join(' · ')}</small></div>
+            <small className="muted">{i.spec.map(s => `${lang === 'ar' ? s.value.ar : s.value.en}`).join(' · ')}</small>
+            {(i.canUpload || i.files.length > 0) && <ArtworkBox number={number} token={token} item={i} onDone={() => { void load(); }} />}</div>
         ))}
         <dl className="totals">
           <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(v.totals.subtotal)}</dd></div>
