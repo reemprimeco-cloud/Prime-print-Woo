@@ -53,6 +53,39 @@ if (drafts.length) { console.log('\nDrafts (not shown in the store until priced 
 console.log('\nCategories (top level are kept, sub-categories fold into their parent):');
 for (const c of cats.filter(c => !c.parentWooId)) console.log(`  ${c.slug}  ← ${cats.filter(x => topOf.get(x.wooId) === c.wooId).map(x => x.slug).join(', ')}`);
 
+
+// ───────────── --sql=<file>: the same import as a plain SQL script (for a database this machine cannot reach) ─────────────
+const sqlFile = process.argv.find(a => a.startsWith('--sql='))?.slice(6);
+if (sqlFile) {
+  const { writeFileSync } = await import('node:fs');
+  const q = (v: string | number | boolean | null | undefined) => (v == null ? 'NULL' : typeof v === 'number' ? String(v) : typeof v === 'boolean' ? String(v) : `'${v.replace(/'/g, "''")}'`);
+  const T = (n: string) => (schema ? `${schema}.${n}` : n);
+  const mime2 = (u: string) => (/\.png/i.test(u) ? 'image/png' : /\.webp/i.test(u) ? 'image/webp' : /\.gif/i.test(u) ? 'image/gif' : 'image/jpeg');
+  const base2 = (u: string) => decodeURIComponent(new URL(u).pathname.split('/').pop() ?? 'image.jpg');
+  const out: string[] = [];
+  const top = cats.filter(c => !c.parentWooId);
+  const cap = Number(process.argv.find(a => a.startsWith('--desc-cap='))?.slice(11) ?? 100000);   // shorter descriptions make a smaller script
+  const cut = (t: string | null) => (cap === 0 ? null : t && t.length > cap ? t.slice(0, cap).replace(/\s+\S*$/, '') + '…' : t);
+  out.push(`INSERT INTO ${T('categories')}(slug,name_en,name_ar,position,woo_id) VALUES ${top.map(c => `(${q(c.slug)},${q(c.nameEn)},${q(c.nameAr)},${c.position},${c.wooId})`).join(',')} ON CONFLICT (slug) DO UPDATE SET woo_id = COALESCE(${T('categories')}.woo_id, EXCLUDED.woo_id);`);
+  for (const p of linked) out.push(`UPDATE ${T('products')} SET woo_id = ${p.wooId} WHERE slug_en = ${q(p.slug)} AND woo_id IS NULL;`);
+  const list = fresh as PlannedProduct[];
+  const imgs = new Map<number, { src: string; alt?: string }>();
+  for (const p of list) for (const img of p.images) imgs.set(img.id, img);
+  const common = (() => { const srcs = [...imgs.values()].map(i => i.src); let pre = srcs[0] ?? ''; for (const x of srcs) while (!x.startsWith(pre)) pre = pre.slice(0, -1); return pre.replace(/[^/]*$/, ''); })();
+  out.push(`INSERT INTO ${T('media')}(storage_key,mime,woo_id,source_url) SELECT 'woo/'||v.id||'/'||regexp_replace(v.rest,'^.*/',''), CASE WHEN v.rest ~* '\\.png' THEN 'image/png' WHEN v.rest ~* '\\.webp' THEN 'image/webp' WHEN v.rest ~* '\\.gif' THEN 'image/gif' ELSE 'image/jpeg' END, v.id, ${q(common)}||v.rest FROM (VALUES ${[...imgs.entries()].map(([id, i]) => `(${id},${q(i.src.slice(common.length).replace(/\?.*$/, ''))})`).join(',')}) AS v(id,rest) ON CONFLICT (woo_id) DO NOTHING;`);
+  for (let at = 0; at < list.length; at += 28) out.push(`INSERT INTO ${T('products')}(slug_en,slug_ar,category_id,status,in_stock,name_en,name_ar,short_en,short_ar,description_en,description_ar,ar_status,kind,turnaround_days,woo_id,position) SELECT v.slug,v.slug_ar,(SELECT id FROM ${T('categories')} WHERE woo_id = v.cat),v.st::${T('product_status')},v.stock,v.ne,v.na,v.se,v.sa,v.de,v.da,v.ar::${T('ar_status')},v.kind::${T('product_kind')},3,v.id,v.pos FROM (VALUES ${list.slice(at, at + 28).map((p, j) => { const i = at + j; return `(${q(p.slug)},${q(p.slugAr)},${p.categoryWooId == null ? 'NULL::bigint' : topOf.get(p.categoryWooId) ?? p.categoryWooId},${q(p.status)},${q(p.inStock)},${q(p.nameEn)},${q(p.nameAr)},${q(p.shortEn || null)},${q(p.shortAr)},${q(cut(p.descEn || null))},${q(cut(p.descAr))},${q(p.arStatus)},${q(p.kind)},${p.wooId},${100 + i})`; }).join(',')}) AS v(slug,slug_ar,cat,st,stock,ne,na,se,sa,de,da,ar,kind,id,pos) ON CONFLICT (woo_id) DO NOTHING;`);
+  out.push(`INSERT INTO ${T('price_tiers')}(product_id,qty,base_price) SELECT p.id,v.qty,v.price FROM (VALUES ${list.flatMap(p => p.tiers.map(t => `(${p.wooId},${t.qty},${t.price})`)).join(',')}) AS v(woo,qty,price) JOIN ${T('products')} p ON p.woo_id = v.woo ON CONFLICT DO NOTHING;`);
+  const groups = list.flatMap(p => p.groups.map((g, gi) => ({ p, g, gi })));
+  if (groups.length) {
+    out.push(`INSERT INTO ${T('option_groups')}(product_id,key,label_en,label_ar,position) SELECT p.id,v.k,v.l,v.l,v.pos FROM (VALUES ${groups.map(({ p, g, gi }) => `(${p.wooId},${q(g.key)},${q(g.labelEn)},${gi})`).join(',')}) AS v(woo,k,l,pos) JOIN ${T('products')} p ON p.woo_id = v.woo ON CONFLICT (product_id,key) DO NOTHING;`);
+    out.push(`INSERT INTO ${T('option_values')}(group_id,key,label_en,label_ar,add_price,is_default,position) SELECT g.id,v.k,v.l,v.l,v.add,v.def,v.pos FROM (VALUES ${groups.flatMap(({ p, g }) => g.values.map((x, vi) => `(${p.wooId},${q(g.key)},${q(x.key)},${q(x.labelEn)},${x.add},${x.add === 0 && vi === 0},${vi})`)).join(',')}) AS v(woo,gk,k,l,add,def,pos) JOIN ${T('products')} p ON p.woo_id = v.woo JOIN ${T('option_groups')} g ON g.product_id = p.id AND g.key = v.gk ON CONFLICT DO NOTHING;`);
+  }
+  out.push(`INSERT INTO ${T('product_images')}(product_id,media_id,position) SELECT p.id,m.id,v.pos FROM (VALUES ${list.flatMap(p => p.images.map((img, i) => `(${p.wooId},${img.id},${i})`)).join(',')}) AS v(woo,img,pos) JOIN ${T('products')} p ON p.woo_id = v.woo JOIN ${T('media')} m ON m.woo_id = v.img ON CONFLICT DO NOTHING;`);
+  writeFileSync(sqlFile, out.join('\n') + '\n');
+  if (process.argv.includes('--parts')) out.forEach((st, i) => writeFileSync(`${sqlFile}.part${String(i + 1).padStart(2, '0')}`, st + '\n'));
+  console.log(`\nWrote ${out.length} statements (${Math.round(out.join('\n').length / 1024)} KB) to ${sqlFile}. Nothing was run.`);
+  await pool?.end(); process.exit(0);
+}
 if (!apply) { console.log('\nDry run: nothing was written. Add --apply to import.'); await pool?.end(); process.exit(0); }
 
 // ───────────── write ─────────────
