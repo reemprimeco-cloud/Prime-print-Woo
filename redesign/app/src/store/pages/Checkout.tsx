@@ -9,6 +9,7 @@ import { A, Arrow, Deema, Empty, WaLink } from '../ui';
 import { COUPONS, lineView, productById, useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
+import { payOnline, publicConfig, type PublicConfig } from '../../shared/config';
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
 
 const DELIVERY_FEE = 2;
@@ -147,6 +148,9 @@ export function CheckoutPage() {
       if (!pickup && useSaved === 'new' && f.remember && address) saveAddress(address);
       setLastOrder({ number: order.number, total: order.total, method: f.pay as 'upayments' | 'deema', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken });
       clear();
+      // With keys saved, the customer pays on the gateway's page. Without (test site), the confirmation page offers the test button.
+      const cfg = await publicConfig();
+      if (cfg.payments[f.pay === 'deema' ? 'deema' : 'upayments']) { try { await payOnline(order.number, order.accessToken); return; } catch { /* the confirmation page offers "Pay now" again */ } }
       go('order-received');
     } catch (e) {
       setBusy(false);
@@ -356,6 +360,10 @@ export function ConfirmationPage() {
   useEffect(() => { if (connected && paid && digitalOrder && o.accessToken) go(`downloads/${o.number}/${o.accessToken}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (paid) track('Purchase', { value: o.total, currency: 'KWD', content_ids: o.lines.map(l => String(l.productId)), content_type: 'product', order_id: o.number }, `purchase-${o.number}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [payErr, setPayErr] = useState('');
+  const [cfg, setCfg] = useState<PublicConfig | null>(null);
+  useEffect(() => { void publicConfig().then(setCfg); }, []);
+  const gatewayOn = !!cfg?.payments[o.method === 'deema' ? 'deema' : 'upayments'];
+  const payNow = async () => { setPayErr(''); try { await payOnline(o.number, o.accessToken!); } catch (e) { setPayErr(e instanceof ApiError ? e.message : 'Could not start the payment'); } };
   const testPay = async () => { try { await api.post(`/test/orders/${o.number}/pay?token=${o.accessToken}`); setPaid(true); } catch (e) { setPayErr(e instanceof ApiError ? e.message : 'Could not record the test payment'); } };
   const needsProof = o.lines.some(l => productById(l.productId).proof);
   const steps = useMemo(() => digitalOrder ? [
@@ -374,7 +382,16 @@ export function ConfirmationPage() {
       <div className="confirm">
         <motion.div className="tick" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}><Check size={36} strokeWidth={2.5} /></motion.div>
         <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .15 }}>{t('Thank you! Your order is in.', 'شكراً لك! استلمنا طلبك.')}</motion.h1>
-        {connected && o.accessToken && (
+        {connected && o.accessToken && gatewayOn && !paid && (
+          <div className="test-box" role="note">
+            <b>{t('One step left: pay', 'بقيت خطوة: الدفع')}</b>
+            <p>{t('Your order is saved. It starts as soon as the payment is confirmed.', 'طلبك محفوظ، ويبدأ العمل عليه فور تأكيد الدفع.')}</p>
+            <button type="button" className="btn primary" onClick={payNow}>{t('Pay now', 'ادفع الآن')}</button>
+            {payErr && <p className="field-err" role="alert"><AlertCircle size={14} />{payErr}</p>}
+            <A to={`track/${o.number}/${o.accessToken}`} className="btn ghost">{t('Track this order', 'تتبّع هذا الطلب')}</A>
+          </div>
+        )}
+        {connected && o.accessToken && cfg?.testMode && !gatewayOn && (
           <div className="test-box" role="note">
             <b>{t('Test site', 'موقع تجريبي')}</b>
             <p>{t('This order is saved for real, but no payment was taken.', 'هذا الطلب محفوظ فعلاً، لكن لم يُؤخذ أي مبلغ.')}</p>

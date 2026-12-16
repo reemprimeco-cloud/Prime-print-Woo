@@ -46,3 +46,13 @@ Not real yet: customer notifications (no email/WhatsApp sender), refunds (cancel
 - Upload (owner only): admin → Products → "Digital product files". The browser asks the server for a one-time upload address (`POST /staff/products/:id/digital-file/prepare`), uploads straight to the bucket (so the 4.5 MB serverless body limit does not apply), then confirms (`/commit`). Allowed types: pdf, zip, images, psd/ai/eps, mp4/mov, mp3/wav, office files, txt/csv. Replacing a file deletes the old one.
 - Server settings: `SUPABASE_URL` (public) and **`SUPABASE_SERVICE_KEY` (secret, service_role)**, optional `SUPABASE_BUCKET`. Without them the server falls back to `DIGITAL_DIR` (a local folder) or reports storage as missing.
 - Still open: virus scanning of uploads, signed upload for staff-only proof/customer artwork files (same driver can serve them), emailing the download link.
+
+## Integrations keys and real payments (UPayments, Deema)
+
+- Admin → Integrations (owner only) saves keys into `integration_settings`, encrypted with AES-256-GCM (key derived from `SETTINGS_KEY`, or `CODE_PEPPER` if unset; **do not change it afterwards or saved keys become unreadable**). The browser only ever receives "saved" plus the last 4 characters. Changes are written to `audit_log` (field names only).
+- Needs env `SITE_URL` (public address of the site, no trailing slash); without it online payment stays off.
+- Flow: checkout creates the order, then `POST /orders/:n/pay` creates the gateway checkout and the browser is redirected. The return page and the webhook only say where to look: the server asks the gateway (UPayments `get-payment-status`, Deema order lookup by merchant id), checks our reference and the exact amount, then marks paid (`settleFromGateway`, idempotent). A late payment on a cancelled order is recorded and flagged "refund due".
+- UPayments sends our webhook address with every charge; Deema's webhook URL must be pasted in the Deema merchant dashboard (shown in the admin page).
+- The test site is behind Vercel sign-in, so providers cannot call webhooks there; payment is confirmed on the customer's return. On the real domain webhooks work.
+- Deema `authorized` is treated as paid; confirm with Deema whether captures are automatic.
+- Not done yet: refunds through the gateways, Resend sending.

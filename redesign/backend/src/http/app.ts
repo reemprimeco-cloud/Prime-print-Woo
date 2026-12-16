@@ -138,7 +138,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const v = config.settings ? await config.settings.values('meta') : {};
     return { ...(config.marketing ?? { siteUrl: '' }), metaPixelId: v.pixel_id || config.marketing?.metaPixelId, metaCapiToken: v.capi_token || config.marketing?.metaCapiToken, metaTestEventCode: v.test_event_code || config.marketing?.metaTestEventCode };
   };
-  app.get('/config/public', async c => c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null }));
+  /** Public, harmless facts the storefront needs: the pixel id, whether the test button exists, and which gateways have keys (never the keys). */
+  app.get('/config/public', async c => {
+    const ready = async (id: string) => !!(config.payments && config.settings && (await config.settings.get(id, 'api_key')));
+    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, testMode: !!config.testMode, payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
+  });
   app.get('/marketing/meta-feed.xml', async c => {
     const m = await marketingNow();
     if (!m) return c.text('Not configured', 404);
