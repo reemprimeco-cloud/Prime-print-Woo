@@ -3,7 +3,7 @@ import { categories, products, type OptionGroup, type Product } from '../shared/
 
 type ApiProduct = {
   id: number; slug: string; category: string | null; name: { en: string; ar: string }; short: { en: string; ar: string }; badge: { en: string; ar: string } | null;
-  pricingModel: string; turnaroundDays: number; requiresProof: boolean; designerEnabled: boolean; inStock: boolean; fromPrice: number | null;
+  kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; designerEnabled: boolean; inStock: boolean; fromPrice: number | null;
   tiers: { qty: number; price: number }[]; images: string[];
   options: { key: string; kind: string; label: { en: string }; values: { key: string; label: { en: string }; mult: number; add: number }[] }[];
 };
@@ -20,6 +20,7 @@ export async function hydrateCatalog() {
       id: a.id, slug: a.slug, cat: a.category ?? '', status: 'published', stock: a.inStock ? 'in' : 'out', sold: o?.sold ?? 0, arStatus: 'reviewed',
       name: a.name, short: a.short, images: a.images.length ? a.images : o?.images ?? [], badge: a.badge ?? undefined,
       tiers: a.tiers.length ? a.tiers.map(t => [t.qty, t.price] as [number, number]) : o?.tiers ?? [[1, 0]],
+      kind: a.kind, price: a.kind && a.kind !== 'variable' ? a.tiers[0]?.price : undefined, digital: a.digital ?? undefined,
       options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled, calc: CALC[a.pricingModel],
     };
   }));

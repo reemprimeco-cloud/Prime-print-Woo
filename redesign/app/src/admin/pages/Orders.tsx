@@ -7,7 +7,7 @@ import { go } from '../../shared/router';
 import { A, Card, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
 
 const PAY: Record<Order['payment']['method'], { en: string; ar: string }> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema', ar: 'ديما' } };
-const nextStage = (o: Order): Stage | null => { const f = flowFor(o).filter(s => o.shipping.method !== 'pickup' || s !== 'delivery'); const i = f.indexOf(o.stage); return i >= 0 && i < f.length - 1 ? f[i + 1] : null; };
+const nextStage = (o: Order): Stage | null => { if (o.shipping.method === 'digital') return null; const f = flowFor(o).filter(s => o.shipping.method !== 'pickup' || s !== 'delivery'); const i = f.indexOf(o.stage); return i >= 0 && i < f.length - 1 ? f[i + 1] : null; };
 
 /* ============================== PIPELINE ============================== */
 export function OrdersPage() {
@@ -261,8 +261,8 @@ function OrderView({ o }: { o: Order }) {
             )}
           </Card>
 
-          <Card title={o.shipping.method === 'pickup' ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}>
-            {o.shipping.method === 'pickup' ? <p className="muted small">{t('Customer collects from the shop. Mark Ready to send them a message.', 'يستلم العميل من المحل. حوّله إلى «جاهز» لإرسال رسالة له.')}</p>
+          <Card title={o.shipping.method === 'digital' ? t('Download', 'التحميل') : o.shipping.method === 'pickup' ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}>
+            {o.shipping.method === 'digital' ? <p className="muted small">{t('Downloads only: no printing or delivery. The link is issued automatically when the payment is confirmed, and the order closes itself.', 'تحميلات فقط: بلا طباعة أو توصيل. يصدر الرابط تلقائياً عند تأكيد الدفع ويُغلق الطلب وحده.')}</p> : o.shipping.method === 'pickup' ? <p className="muted small">{t('Customer collects from the shop. Mark Ready to send them a message.', 'يستلم العميل من المحل. حوّله إلى «جاهز» لإرسال رسالة له.')}</p>
               : o.shipping.tracking || o.shipping.driver ? (
                 <>
                   <div className="mini-map" aria-hidden><svg viewBox="0 0 300 110"><rect width="300" height="110" fill="var(--soft)" /><path d="M0 80 Q80 40 150 70 T300 40" stroke="var(--surface)" strokeWidth="10" fill="none" /><path d="M20 88 Q90 50 150 72 T270 44" stroke="var(--series-1)" strokeWidth="2.5" strokeDasharray="5 5" fill="none" /><circle cx="270" cy="44" r="6" fill="var(--ink)" /><circle r="6" fill="var(--series-1)"><animateMotion dur="8s" repeatCount="indefinite" path="M20 88 Q90 50 150 72 T270 44" /></circle></svg></div>

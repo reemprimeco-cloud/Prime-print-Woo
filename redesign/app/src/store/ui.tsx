@@ -317,3 +317,24 @@ export function ConsentBanner() {
     </div>
   );
 }
+
+export type DownloadItem = { name: { en: string; ar: string }; file: string | null; url: string; remaining: number; expiresAt: string; expired: boolean };
+/** Download links of paid digital products. The link itself is the credential, so it is shown only on the order page of the buyer. */
+export function DownloadList({ items }: { items: DownloadItem[] }) {
+  const { t, lang } = useLang();
+  return (
+    <section className="co-sec dl" aria-label={t('Your downloads', 'تحميلاتك')}>
+      <h2>{t('Your downloads', 'تحميلاتك')}</h2>
+      {items.map(d => {
+        const dead = d.expired || d.remaining < 1;
+        return (
+          <div key={d.url} className="dl-row">
+            <span><b>{lang === 'ar' ? d.name.ar : d.name.en}</b>
+              <small className="muted">{dead ? t('This link has ended. Contact us on WhatsApp and we will renew it.', 'انتهى هذا الرابط. راسلنا على واتساب لنجدّده.') : t(`${d.remaining} downloads left · until ${new Date(d.expiresAt).toLocaleDateString('en-GB')}`, `متبقي ${d.remaining} تحميلات · حتى ${new Date(d.expiresAt).toLocaleDateString('en-GB')}`)}</small></span>
+            {dead ? null : <a className="btn primary" href={d.url} download>{t('Download', 'تحميل')}</a>}
+          </div>
+        );
+      })}
+    </section>
+  );
+}

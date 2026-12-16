@@ -15,7 +15,7 @@ export type CreateOrderInput = {
   customerId?: number | null;                    // from the session; null for a guest
   contact: { email: string; name: string; phone: string };
   lines: OrderLineInput[];
-  delivery: { method: 'delivery'; address: KuwaitAddress } | { method: 'pickup' };
+  delivery: { method: 'delivery'; address: KuwaitAddress } | { method: 'pickup' } | { method: 'digital' };
   couponCode?: string;
   paymentMethod: 'knet' | 'card' | 'deema';
   proofRequested?: boolean;
@@ -50,6 +50,12 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
   if (!KW_PHONE.test(phone)) throw new OrderError('BAD_CONTACT', 'Enter a Kuwait mobile number starting with +965', 'phone');
   if (!['knet', 'card', 'deema'].includes(input.paymentMethod)) throw new OrderError('BAD_PAYMENT', 'Choose a payment method', 'pay');
 
+  // Downloads need no address and no delivery. A cart of only downloads is a "digital" order whatever the browser sent; a mixed cart still needs a real delivery choice.
+  const kinds = (await db.query<{ id: number; kind: string }>('SELECT id, kind FROM products WHERE id = ANY($1)', [[...new Set(input.lines.map(l => l.productId))]])).rows;
+  const allDigital = input.lines.length > 0 && input.lines.every(l => kinds.find(k => k.id === l.productId)?.kind === 'digital');
+  if (allDigital) input = { ...input, delivery: { method: 'digital' } };
+  else if (input.delivery.method === 'digital') throw new OrderError('BAD_DELIVERY', 'Choose delivery or pickup for the printed items', 'delivery');
+
   let addressSnapshot: Record<string, unknown> | null = null;
   if (input.delivery.method === 'delivery') {
     const a = input.delivery.address;
@@ -60,17 +66,17 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
     if (!area) throw new OrderError('BAD_ADDRESS', 'Choose the governorate and area', 'area');
     addressSnapshot = { country: 'KW', governorate: { en: area.gov_en, ar: area.gov_ar }, area: { en: area.area_en, ar: area.area_ar },
       block: clean(a.block), street: clean(a.street), avenue: clean(a.avenue), house: clean(a.house), building: clean(a.building), floor: clean(a.floor), apartment: clean(a.apartment), notes: clean(a.notes), recipient: clean(a.recipient), phone: clean(a.phone).replace(/[\s-]/g, '') };
-  } else if (input.delivery.method !== 'pickup') throw new OrderError('BAD_DELIVERY', 'Choose delivery or pickup', 'delivery');
+  } else if (input.delivery.method !== 'pickup' && input.delivery.method !== 'digital') throw new OrderError('BAD_DELIVERY', 'Choose delivery or pickup', 'delivery');
 
   // 2. catalogue and price, from the database, never from the browser
   const catalog = await loadCatalog(db, [...new Set(input.lines.map(l => l.productId))]);
-  const rate = input.delivery.method === 'pickup' ? 'pickup' as const : await deliveryRate(db);
+  const rate = input.delivery.method === 'pickup' || input.delivery.method === 'digital' ? 'pickup' as const : await deliveryRate(db);
   const coupon = await loadCoupon(db, clean(input.couponCode), input.customerId ?? null, email);
   const priced = priceCart(catalog, input.lines, { coupon, delivery: rate, now });
 
   // 3. proof is optional: required by the product, by the customer's request, or by a store-wide setting
   const setting = (await db.query<{ value: { proof_on_every_order?: boolean } }>("SELECT value FROM settings WHERE key = 'orders'")).rows[0]?.value;
-  const proofRequired = !!input.proofRequested || !!setting?.proof_on_every_order || input.lines.some(l => catalog.get(l.productId)?.requiresProof);
+  const proofRequired = !allDigital && (!!input.proofRequested || !!setting?.proof_on_every_order || input.lines.some(l => catalog.get(l.productId)?.requiresProof));
 
   // 4. write the order as a snapshot
   const o = (await db.query<{ id: number; number: string; access_token: string }>(

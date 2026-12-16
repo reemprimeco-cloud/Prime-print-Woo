@@ -25,7 +25,7 @@ const apple: AppleVerifier = { verify: async () => { throw new Error('Sign in wi
 
 const app = buildApp({
   pool: pool as never, mailer, apple,
-  config: { cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode, marketing },
+  config: { cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode, marketing, digitalDir: process.env.DIGITAL_DIR || undefined },
 });
 // Health check that also proves the database connection (the plain /health does not touch it).
 app.get('/health/db', async c => { const r = await pool.query('select current_user as u, count(*)::int as products from store.products'); return c.json({ ok: true, ...r.rows[0] }); });

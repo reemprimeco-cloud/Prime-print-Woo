@@ -3,7 +3,7 @@ import type { Customer, Order, OrderItem, Stage } from '../shared/data';
 
 type L = { en: string; ar: string };
 type BoardOrder = {
-  id: number; number: string; stage: string; placedAt: string; dueAt: string | null; eta: string | null; deliveryMethod: 'delivery' | 'pickup'; proofRequired: boolean; proofStatus: string;
+  id: number; number: string; stage: string; placedAt: string; dueAt: string | null; eta: string | null; deliveryMethod: 'delivery' | 'pickup' | 'digital'; proofRequired: boolean; proofStatus: string;
   totals: { subtotal: number; discount: number; delivery: number; total: number };
   contact: { name: string; phone: string | null; email: string | null; whatsapp: boolean }; customerNote: string | null;
   company: { name: string; taxNumber: string | null } | null;

@@ -5,6 +5,9 @@ export async function ensureSeed(pool: Pool) {
   await q("INSERT INTO governorates VALUES (1,'Hawalli','حولي'),(2,'Jahra','الجهراء') ON CONFLICT DO NOTHING");
   await q("INSERT INTO areas(id, governorate_id, name_en, name_ar) VALUES (1,1,'Salmiya','السالمية'),(2,2,'Naseem','النسيم') ON CONFLICT DO NOTHING");
   await q("INSERT INTO products(id, slug_en, name_en, name_ar, status) VALUES (1,'cards','Business cards','بطاقات أعمال','published'),(2,'bags','Paper bags','أكياس ورقية','published'),(3,'uv','UV DTF transfers','ملصقات UV DTF','published'),(4,'draft','Draft','مسودة','draft') ON CONFLICT DO NOTHING");
+  await q("INSERT INTO products(id, slug_en, name_en, name_ar, status, kind) VALUES (5,'guide','Print guide (PDF)','دليل الطباعة (PDF)','published','digital'),(6,'pen','Prime pen','قلم برايم','published','simple') ON CONFLICT DO NOTHING");
+  await q(`UPDATE products SET digital = '{"storageKey":"guide.pdf","fileName":"print-guide.pdf","downloadLimit":2,"expiryDays":30}' WHERE id = 5`);
+  await q("INSERT INTO price_tiers VALUES (5,1,3.5),(6,1,2.25) ON CONFLICT DO NOTHING");
   await q("UPDATE products SET pricing_model='paper_bag', requires_proof=true WHERE id=2");
   await q("UPDATE products SET pricing_model='uv_dtf' WHERE id=3");
   await q("INSERT INTO price_tiers VALUES (1,100,7),(1,250,12),(4,100,5) ON CONFLICT DO NOTHING");

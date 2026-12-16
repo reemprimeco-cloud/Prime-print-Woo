@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { AlertCircle, Building2, Check, CheckCircle2, FileText, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck } from 'lucide-react';
+import { AlertCircle, Building2, Check, CheckCircle2, FileDown, FileText, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { governorates, img, type Address } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -9,6 +9,7 @@ import { A, Arrow, Deema, Empty, WaLink } from '../ui';
 import { COUPONS, lineView, productById, useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
+import { DownloadList, type DownloadItem } from '../ui';
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
 
 const DELIVERY_FEE = 2;
@@ -105,7 +106,10 @@ export function CheckoutPage() {
   const attempt = useRef(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now()));
   const saved = addresses.find(a => a.isDefault) ?? addresses[0];
   const [useSaved, setUseSaved] = useState<string>(saved ? saved.id : 'new');
-  const [pickup, setPickup] = useState(false);
+  const [pickupChoice, setPickup] = useState(false);
+  /** A cart of downloads only: no address, no delivery, nothing to collect. */
+  const digitalOnly = cart.length > 0 && cart.every(l => productById(l.productId).kind === 'digital');
+  const pickup = digitalOnly || pickupChoice;
   const [f, setF] = useState<Form>({
     name: user?.name ?? '', email: user?.email ?? '', phone: user?.phone ?? '',
     gov: '', area: '', block: '', street: '', avenue: '', house: '', floor: '', apt: '', notes: '',
@@ -122,7 +126,7 @@ export function CheckoutPage() {
 
   const gov = governorates.find(g => g.id === f.gov);
   const localDelivery = pickup ? 0 : DELIVERY_FEE;
-  const { subtotal, discount, delivery, total } = useDisplayTotals(cart, coupon, pickup ? 'pickup' : 'delivery', { subtotal: localSub, discount: localDisc, delivery: localDelivery });
+  const { subtotal, discount, delivery, total } = useDisplayTotals(cart, coupon, digitalOnly ? 'digital' : pickup ? 'pickup' : 'delivery', { subtotal: localSub, discount: localDisc, delivery: localDelivery });
 
   /** Connected site: the order is created on the server, which prices it again from the catalogue. */
   const placeOrder = async () => {
@@ -136,7 +140,7 @@ export function CheckoutPage() {
       const { order } = await api.post('/orders', {
         contact: { email: f.email.trim(), name: f.name.trim(), phone },
         lines: cart.map(toOrderLine),
-        delivery: pickup || !address ? { method: 'pickup' } : { method: 'delivery', address: { governorateId: gi + 1, areaId: (gi + 1) * 100 + ai + 1, block: address.block, street: address.street, avenue: address.avenue || undefined, house: address.house || undefined, floor: address.floor || undefined, apartment: address.apartment || undefined, notes: address.notes || undefined, recipient: f.name.trim(), phone } },
+        delivery: digitalOnly ? { method: 'digital' } : pickup || !address ? { method: 'pickup' } : { method: 'delivery', address: { governorateId: gi + 1, areaId: (gi + 1) * 100 + ai + 1, block: address.block, street: address.street, avenue: address.avenue || undefined, house: address.house || undefined, floor: address.floor || undefined, apartment: address.apartment || undefined, notes: address.notes || undefined, recipient: f.name.trim(), phone } },
         couponCode: coupon ?? undefined, paymentMethod: f.pay === 'deema' ? 'deema' : 'knet', whatsappOptin: f.whatsapp,
         company: f.company ? { name: f.companyName.trim(), taxNumber: f.crn.trim() || undefined } : undefined,
         tracking: trackingForOrder(),
@@ -234,11 +238,12 @@ export function CheckoutPage() {
           </section>
 
           <section className="co-sec">
-            <h2><span className="co-n num">2</span>{t('Delivery', 'التوصيل')}</h2>
-            <div className="ship-opts" role="radiogroup" aria-label={t('Delivery method', 'طريقة الاستلام')}>
+            <h2><span className="co-n num">2</span>{digitalOnly ? t('Download', 'التحميل') : t('Delivery', 'التوصيل')}</h2>
+            {digitalOnly && <div className="info-card"><FileDown size={20} /><div><b>{t('No delivery needed', 'لا حاجة للتوصيل')}</b><p className="muted small">{t('Your download link appears on the order page as soon as the payment is confirmed.', 'يظهر رابط التحميل في صفحة الطلب فور تأكيد الدفع.')}</p></div></div>}
+            {!digitalOnly && <div className="ship-opts" role="radiogroup" aria-label={t('Delivery method', 'طريقة الاستلام')}>
               <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Delivery', 'التوصيل')}</b><small className="muted">{t('Anywhere in Kuwait, live tracking', 'لكل مناطق الكويت، مع تتبّع مباشر')}</small></span><b className="num">{money(DELIVERY_FEE)}</b></button>
               <button type="button" role="radio" aria-checked={pickup} className={pickup ? 'on' : ''} onClick={() => setPickup(true)}><Store size={20} /><span><b>{t('Pick up from Prime', 'الاستلام من برايم')}</b><small className="muted">{t('We message you when it is ready', 'نراسلك عندما يجهز الطلب')}</small></span><b>{t('Free', 'مجاناً')}</b></button>
-            </div>
+            </div>}
 
             {!pickup && (
               <>
@@ -314,7 +319,7 @@ export function CheckoutPage() {
             </div>
             {errors.pay && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.pay}</p>}
             {f.pay === 'deema' && <Deema total={total} />}
-            <label className={`check ${errors.terms ? 'has-err' : ''}`}><input id="f-terms" type="checkbox" checked={f.terms} onChange={e => set('terms', e.target.checked)} aria-invalid={!!errors.terms} /><span>{t('I agree to the terms and confirm my artwork is mine to print.', 'أوافق على الشروط وأؤكد أن لدي حق طباعة التصميم.')}</span></label>
+            <label className={`check ${errors.terms ? 'has-err' : ''}`}><input id="f-terms" type="checkbox" checked={f.terms} onChange={e => set('terms', e.target.checked)} aria-invalid={!!errors.terms} /><span>{digitalOnly ? t('I agree to the terms.', 'أوافق على الشروط.') : t('I agree to the terms and confirm my artwork is mine to print.', 'أوافق على الشروط وأؤكد أن لدي حق طباعة التصميم.')}</span></label>
             {errors.terms && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.terms}</p>}
             {!connected && <label className="demo-toggle"><input type="checkbox" checked={payFail} onChange={e => setPayFail(e.target.checked)} /> {t('Prototype: simulate a declined payment', 'للنموذج: محاكاة رفض الدفع')}</label>}
           </section>
@@ -326,7 +331,7 @@ export function CheckoutPage() {
           <dl className="totals">
             <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(subtotal)}</dd></div>
             {discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(discount)}</dd></div>}
-            <div><dt>{pickup ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{delivery ? money(delivery) : t('Free', 'مجاناً')}</dd></div>
+            <div><dt>{digitalOnly ? t('Download', 'التحميل') : pickup ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{delivery ? money(delivery) : t('Free', 'مجاناً')}</dd></div>
             <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(total)}</dd></div>
           </dl>
           <button type="submit" className="btn primary block lg" disabled={busy}>
@@ -347,18 +352,24 @@ export function ConfirmationPage() {
   const { lastOrder } = useStore();
   const o = lastOrder ?? { number: 'PP-10499', total: 22.75, method: 'upayments' as const, lines: [], pickup: false, email: 'you@example.com' };
   const [paid, setPaid] = useState(false);
+  const digitalOrder = o.lines.length > 0 && o.lines.every(l => productById(l.productId).kind === 'digital');
+  const [downloads, setDownloads] = useState<DownloadItem[]>([]);
+  useEffect(() => { if (connected && paid && o.accessToken) api.get<{ order: { downloads: DownloadItem[] } }>(`/orders/${encodeURIComponent(o.number)}?token=${encodeURIComponent(o.accessToken)}`).then(r => setDownloads(r.order.downloads)).catch(() => { /* the order page shows them too */ }); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (paid) track('Purchase', { value: o.total, currency: 'KWD', content_ids: o.lines.map(l => String(l.productId)), content_type: 'product', order_id: o.number }, `purchase-${o.number}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [payErr, setPayErr] = useState('');
   const testPay = async () => { try { await api.post(`/test/orders/${o.number}/pay?token=${o.accessToken}`); setPaid(true); } catch (e) { setPayErr(e instanceof ApiError ? e.message : 'Could not record the test payment'); } };
   const needsProof = o.lines.some(l => productById(l.productId).proof);
-  const steps = useMemo(() => [
+  const steps = useMemo(() => digitalOrder ? [
+    { h: t('Order received', 'استلمنا طلبك'), p: connected && !paid ? t('Waiting for payment (test site).', 'بانتظار الدفع (موقع تجريبي).') : t('Paid and confirmed.', 'تم الدفع والتأكيد.') },
+    { h: t('Download', 'التحميل'), p: t('Your link appears here and on the order page right after payment.', 'يظهر الرابط هنا وفي صفحة الطلب فور الدفع.') },
+  ] : [
 
     { h: t('Order received', 'استلمنا طلبك'), p: connected && !paid ? t('Waiting for payment (test site).', 'بانتظار الدفع (موقع تجريبي).') : t('Paid and confirmed.', 'تم الدفع والتأكيد.'), done: true },
     { h: t('Artwork check', 'مراجعة الملف'), p: t('Our team checks the size, margins and colours.', 'نراجع المقاس والهوامش والألوان.') },
     ...(needsProof ? [{ h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('Sent to your email and WhatsApp, usually the same day.', 'تصلك على الإيميل وواتساب، غالباً في نفس اليوم.') }] : []),
     { h: t('Printing', 'الطباعة'), p: needsProof ? t('Starts as soon as you approve.', 'تبدأ فور موافقتك.') : t('Starts as soon as we have checked your file.', 'تبدأ فور مراجعتنا لملفك.') },
     { h: o.pickup ? t('Ready for pick up', 'جاهز للاستلام') : t('Out for delivery', 'خرج للتوصيل'), p: o.pickup ? t('We will message you.', 'سنراسلك.') : t('Track the driver live from your account.', 'تابع المندوب مباشرة من حسابك.') },
-  ], [t, o.pickup, needsProof, paid]);
+  ], [t, o.pickup, needsProof, paid, digitalOrder]);
   return (
     <div className="wrap page narrow">
       <div className="confirm">
@@ -373,6 +384,7 @@ export function ConfirmationPage() {
             <A to={`track/${o.number}/${o.accessToken}`} className="btn primary">{t('Track this order', 'تتبّع هذا الطلب')}</A>
           </div>
         )}
+        {downloads.length > 0 && <DownloadList items={downloads} />}
         <p className="muted">{t(`Order ${o.number} · a receipt is on its way to ${o.email}`, `الطلب ${o.number} · أرسلنا الفاتورة إلى ${o.email}`)}</p>
         <div className="confirm-total"><span>{connected && !paid ? t('Amount due', 'المبلغ المستحق') : o.method === 'deema' ? t('Paid today with Deema', 'المدفوع اليوم عبر ديما') : t('Paid with UPayments', 'المدفوع عبر UPayments')}</span><b className="num">{money(o.method === 'deema' ? o.total / 4 : o.total)}</b></div>
       </div>

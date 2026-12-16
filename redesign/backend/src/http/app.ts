@@ -9,6 +9,10 @@ import { createSession, destroySession, findSession } from '../auth/sessions.ts'
 import { can, type Role } from '../auth/permissions.ts';
 import { loadCatalog } from '../catalog.ts';
 import { createOrder, OrderError } from '../orders.ts';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { Readable } from 'node:stream';
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard } from '../staffViews.ts';
@@ -25,6 +29,7 @@ export type AppConfig = {
   sessionDays: number;
   rateLimit: boolean;
   trustProxy: boolean;            // read the client IP from X-Forwarded-For (only behind your own proxy)
+  digitalDir?: string;            // folder holding the files of digital products (file storage comes later; until then this is the only source)
   marketing?: MarketingConfig;    // Meta pixel / server events / catalogue feed; all optional
   testMode?: boolean;             // TEST SITE: enables the fake payment button. Must be off in production.
 };
@@ -50,7 +55,7 @@ const address = z.object({
 const orderBody = z.object({
   contact: z.object({ email, name: z.string().trim().max(100), phone }),
   lines: z.array(line).min(1).max(50),
-  delivery: z.discriminatedUnion('method', [z.object({ method: z.literal('delivery'), address }), z.object({ method: z.literal('pickup') })]),
+  delivery: z.discriminatedUnion('method', [z.object({ method: z.literal('delivery'), address }), z.object({ method: z.literal('pickup') }), z.object({ method: z.literal('digital') })]),
   couponCode: z.string().max(40).optional(), paymentMethod: z.enum(['knet', 'card', 'deema']), proofRequested: z.boolean().optional(), whatsappOptin: z.boolean().optional(),
   customerNote: z.string().max(1000).optional(),
   /** Only sent by the browser when the visitor accepted tracking. */
@@ -217,11 +222,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   app.post('/price', async c => {
     if (limited(c, 'price', 120)) return tooMany(c);
-    const b = z.object({ lines: z.array(line).min(1).max(50), couponCode: z.string().max(40).optional(), delivery: z.enum(['delivery', 'pickup']).default('delivery') }).parse(await c.req.json());
+    const b = z.object({ lines: z.array(line).min(1).max(50), couponCode: z.string().max(40).optional(), delivery: z.enum(['delivery', 'pickup', 'digital']).default('delivery') }).parse(await c.req.json());
     const catalog = await loadCatalog(pool, [...new Set(b.lines.map(l => l.productId))]);
     const lines = b.lines.map(l => { try { const { productId: _p, ...r } = priceLine(catalog.get(l.productId), l); return { ok: true as const, ...r }; } catch (e) { if (e instanceof PricingError) return { ok: false as const, error: { code: e.code, message: e.message, field: e.field } }; throw e; } });
     if (lines.some(l => !l.ok || l.quote)) return c.json({ lines, totals: null });
-    const rate = b.delivery === 'pickup' ? ('pickup' as const) : await pool.query<{ flat_price: number; free_over: number | null }>(
+    const rate = b.delivery === 'pickup' || b.delivery === 'digital' ? ('pickup' as const) : await pool.query<{ flat_price: number; free_over: number | null }>(
       `SELECT r.flat_price, r.free_over FROM shipping_rates r JOIN carriers c ON c.id = r.carrier_id JOIN shipping_zone_countries z ON z.zone_id = r.zone_id
         WHERE z.country_code = 'KW' AND c.key = 'own_drivers' AND c.enabled AND r.enabled AND r.mode = 'flat' LIMIT 1`).then(r => r.rows[0] ? { flat: r.rows[0].flat_price, freeOver: r.rows[0].free_over } : undefined);
     let coupon;
@@ -248,6 +253,27 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       return made;
     });
     return c.json({ order: out }, out.duplicate ? 200 : 201);
+  });
+  /** Download of a paid digital product. The long random token in the link is the credential; it expires and has a download limit. */
+  app.get('/downloads/:token', async c => {
+    if (limited(c, 'downloads', 60)) return tooMany(c);
+    const token = c.req.param('token');
+    if (!/^[0-9a-f]{48}$/.test(token)) return c.json({ error: 'NOT_FOUND', message: 'This download link is not valid' }, 404);
+    const d = (await pool.query<{ id: number; used: number; max_downloads: number; expires_at: Date; key: string | null; name: string | null; stage: string }>(
+      `SELECT d.id, d.used, d.max_downloads, d.expires_at, p.digital->>'storageKey' AS key, p.digital->>'fileName' AS name, o.stage
+         FROM downloads d JOIN order_items i ON i.id = d.order_item_id JOIN orders o ON o.id = i.order_id JOIN products p ON p.id = i.product_id WHERE d.token = $1`, [token])).rows[0];
+    if (!d || d.stage === 'cancelled') return c.json({ error: 'NOT_FOUND', message: 'This download link is not valid' }, 404);
+    if (d.expires_at.getTime() < Date.now()) return c.json({ error: 'EXPIRED', message: 'This download link has expired. Contact us and we will send a new one.' }, 410);
+    if (d.used >= d.max_downloads) return c.json({ error: 'LIMIT_REACHED', message: 'The download limit for this link is used up. Contact us and we will reset it.' }, 410);
+    const root = config.digitalDir ? resolve(config.digitalDir) : null;
+    const file = root && d.key ? resolve(root, d.key) : null;
+    if (!root || !file || !file.startsWith(root + sep)) return c.json({ error: 'FILE_UNAVAILABLE', message: 'The file is not available yet. Contact us on WhatsApp.' }, 503);
+    const info = await stat(file).catch(() => null);
+    if (!info?.isFile()) return c.json({ error: 'FILE_UNAVAILABLE', message: 'The file is not available yet. Contact us on WhatsApp.' }, 503);
+    const took = await pool.query('UPDATE downloads SET used = used + 1 WHERE id = $1 AND used < max_downloads AND expires_at > now() RETURNING id', [d.id]);
+    if (!took.rows[0]) return c.json({ error: 'LIMIT_REACHED', message: 'The download limit for this link is used up.' }, 410);
+    const name = (d.name ?? d.key ?? 'download').replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+    return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(info.size), 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
   });
   /** A customer sees an order with the tracking token from their link, or when signed in as its owner. Anything else is "not found". */
   const orderFor = async (c: Context, number: string, forWrite = false) => {

@@ -27,7 +27,7 @@ const apple: AppleVerifier = { verify: async () => { throw new Error('Sign in wi
 
 const app = buildApp({
   pool: createPool(need('DATABASE_URL')), mailer, apple,
-  config: { cookieSecure: prod, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: pepper, sessionDays: 30, rateLimit: true, trustProxy: prod, testMode, marketing },
+  config: { cookieSecure: prod, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: pepper, sessionDays: 30, rateLimit: true, trustProxy: prod, testMode, marketing, digitalDir: process.env.DIGITAL_DIR || undefined },
 });
 
 // One server for the API and both sites, so the browser talks to its own origin.

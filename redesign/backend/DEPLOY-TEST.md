@@ -33,3 +33,10 @@ The connected admin (`/admin/`) now asks staff to sign in (`POST /staff/login`, 
 Connected: **Home and Orders**: stage moves (server guards shown as messages), notes, driver assignment and send-out, proof (file name only, no upload yet), cancel with a required reason (owner), "record payment received" with a reason (owner).
 Still sample data (a banner says so): Products, Customers, Offers, Reports, Integrations, Settings. Customers in the connected admin are derived from order contacts until the import creates real customer records.
 Not real yet: customer notifications (no email/WhatsApp sender), refunds (cancel only marks the order; refund by hand in the gateway), proof/file storage.
+
+## Digital and simple products (2026-12-16)
+- `products.kind` = simple | variable | digital. Simple: one price (first tier) × quantity 1–1000, no options. Digital: one price, quantity 1, no artwork, no address, no delivery.
+- A cart of only downloads becomes an order with `delivery_method = 'digital'` (flow: new → delivered). When it is paid (gateway, test button or owner's "record payment"), the order closes itself and one download link per item is issued (`downloads` table: random 48-hex token, download limit, expiry; defaults 5 downloads / 30 days from `products.digital`).
+- Mixed carts (digital + printed) keep the normal flow and still need delivery or pickup; digital items never block the artwork check.
+- `GET /downloads/:token` streams the file (404 bad token, 410 expired or limit reached, 503 file not available). Files are read from `DIGITAL_DIR` (the file `products.digital.storageKey` inside it). **Real file storage is not built**, so on Vercel the link answers 503 until storage exists. Links show on the confirmation page and the order tracking page; no email yet (no mail sender).
+- Admin editor already has the type selector; saving products to the API is not wired yet (the products section is sample data), so digital products are created in the database for now.

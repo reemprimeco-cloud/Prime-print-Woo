@@ -9,7 +9,7 @@ export class FlowError extends Error {
 }
 export type Actor = { kind: 'staff'; id: number; role: Role } | { kind: 'customer'; id?: number | null; accessToken?: string };
 
-type OrderRow = { id: number; number: string; stage: Stage; customer_id: number | null; access_token: string; proof_required: boolean; proof_status: string; delivery_method: 'delivery' | 'pickup'; total: number; whatsapp_optin: boolean };
+type OrderRow = { id: number; number: string; stage: Stage; customer_id: number | null; access_token: string; proof_required: boolean; proof_status: string; delivery_method: 'delivery' | 'pickup' | 'digital'; total: number; whatsapp_optin: boolean };
 const lock = async (db: Db, orderId: number) => {
   const o = (await db.query<OrderRow>('SELECT id, number, stage, customer_id, access_token, proof_required, proof_status, delivery_method, total, whatsapp_optin FROM orders WHERE id = $1 FOR UPDATE', [orderId])).rows[0];
   if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
@@ -31,7 +31,7 @@ const STAGE_MESSAGE: Partial<Record<Stage, string>> = { ready: 'order_ready', de
 
 async function artworkReady(db: Db, orderId: number) {
   const items = (await db.query<{ id: number; artwork_kind: string; ok: number }>(
-    `SELECT i.id, i.artwork_kind, (SELECT count(*)::int FROM order_files f WHERE f.order_item_id = i.id AND f.check_status = 'ok') AS ok FROM order_items i WHERE i.order_id = $1`, [orderId])).rows;
+    `SELECT i.id, i.artwork_kind, (SELECT count(*)::int FROM order_files f WHERE f.order_item_id = i.id AND f.check_status = 'ok') AS ok FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND coalesce(p.kind::text, '') <> 'digital'`, [orderId])).rows;   // downloads need no artwork
   return items.every(i => i.ok > 0 || i.artwork_kind === 'designer');
 }
 const isPaid = async (db: Db, o: OrderRow) =>
@@ -140,6 +140,16 @@ async function settle(db: Db, o: OrderRow, a: Actor, kind: string, note: string 
   const r = await db.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1 AND status = 'pending'", [o.id]);
   if (!r.rowCount) throw new FlowError('BAD_TRANSITION', 'There is no pending payment on this order');
   await event(db, o, a, kind, { note: note ?? undefined });
+  // Paid downloads get their links now. An order of downloads only is complete as soon as it is paid.
+  await db.query(
+    `INSERT INTO downloads (order_item_id, max_downloads, expires_at)
+     SELECT i.id, coalesce((p.digital->>'downloadLimit')::int, 5), now() + make_interval(days => coalesce((p.digital->>'expiryDays')::int, 30))
+       FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND p.kind = 'digital'
+     ON CONFLICT (order_item_id) DO NOTHING`, [o.id]);
+  if (o.delivery_method === 'digital' && o.stage === 'new') {
+    await db.query("UPDATE orders SET stage = 'delivered' WHERE id = $1", [o.id]);
+    await event(db, o, a, 'stage_changed', { from: o.stage, to: 'delivered', note: 'Download links issued' });
+  }
 }
 
 /** The owner records a payment received outside the gateway (cash, bank transfer, or a gateway fix). A reason is required. */

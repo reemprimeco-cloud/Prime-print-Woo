@@ -16,7 +16,7 @@ export type Totals = { subtotal: number; discount: number; delivery: number; tot
  * The numbers the customer will be charged, from the server (the preview computes them locally). While the server answers,
  * or when it cannot, the local figures are shown, so the page never goes blank. The order itself is always priced on the server.
  */
-export function useDisplayTotals(cart: CartLine[], coupon: string | null, method: 'delivery' | 'pickup', local: { subtotal: number; discount: number; delivery: number }) {
+export function useDisplayTotals(cart: CartLine[], coupon: string | null, method: 'delivery' | 'pickup' | 'digital', local: { subtotal: number; discount: number; delivery: number }) {
   const [srv, setSrv] = useState<Totals | null>(null);
   const [error, setError] = useState<string | null>(null);
   const body = useMemo(() => JSON.stringify({ lines: cart.map(toOrderLine), couponCode: coupon ?? undefined, delivery: method }), [cart, coupon, method]);

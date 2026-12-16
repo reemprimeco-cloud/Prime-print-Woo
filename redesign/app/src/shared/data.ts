@@ -314,7 +314,7 @@ export type Order = {
   id: number; number: string; customerId: number; created: string; due: string; stage: Stage; items: OrderItem[];
   subtotal: number; delivery: number; discount: number; total: number;
   payment: { method: 'knet' | 'card' | 'deema'; status: 'paid' | 'pending' | 'failed' | 'refunded'; ref: string; instalmentsPaid?: number };
-  shipping: { method: 'delivery' | 'pickup'; tracking?: string; driver?: string; eta?: string };
+  shipping: { method: 'delivery' | 'pickup' | 'digital'; tracking?: string; driver?: string; eta?: string };
   proof: 'none' | 'sent' | 'approved' | 'changes';
   companyInvoice?: { name: string; crn?: string };
   late?: boolean; notes: { by: string; at: string; text: string }[];

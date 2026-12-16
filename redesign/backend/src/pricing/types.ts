@@ -8,6 +8,8 @@ export type CatalogProduct = {
   id: number;
   status: 'draft' | 'published' | 'archived';
   inStock: boolean;
+  /** simple and digital products have one price; variable ones use options and quantity tiers. */
+  kind?: 'simple' | 'variable' | 'digital';
   pricingModel: PricingModel;
   pricingConfig: Record<string, unknown>;
   minOrderTotal?: number | null;

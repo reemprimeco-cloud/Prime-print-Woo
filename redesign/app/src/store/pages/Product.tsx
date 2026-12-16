@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { track } from '../../shared/track';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
-import { AlertCircle, Check, ChevronDown, Clock, FileCheck2, FileUp, PenTool, ShieldCheck, Truck, Upload } from 'lucide-react';
+import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, ShieldCheck, Truck, Upload } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -43,11 +43,16 @@ export default function ProductPage({ slug }: { slug: string }) {
   const [openOpt, setOpenOpt] = useState<string | null>(null);
   const [moreQty, setMoreQty] = useState(false);
   useEffect(() => { setOpenOpt(null); setMoreQty(false); }, [p.id]);
+  const kind = p.kind ?? 'variable';
+  const single = kind !== 'variable';          // simple and digital: one price, no options, no artwork
+  const [qty1, setQty1] = useState(1);
+  useEffect(() => { setQty1(1); }, [p.id]);
   const isBag = p.slug === 'paper-bags';
   const [bag, setBag] = useState<BagResult | null>(null);
   const calc = p.calc;
   const [st, setSt] = useState<StickerResult | null>(null);
   const price = useMemo(() => {
+    if (single) { const u = p.price ?? p.tiers[0]?.[1] ?? 0; return { base: u, total: Math.round(u * qty1 * 1000) / 1000, unit: u, qty: qty1, lines: [] as { label: string; value: string; delta: number }[] }; }
     if (calc && st) return { base: st.total, total: st.total, unit: st.unit, qty: st.qty, lines: st.spec.map(v => ({ label: '', value: v, delta: 0 })) };
     if (!isBag || !bag) return priceOf(p, sel);
     const { w, h, d } = bag.input;
@@ -56,7 +61,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       { label: 'Paper', value: bag.paper.label.en, delta: 0 },
       { label: 'Handle', value: bag.handle.label.en, delta: 0 },
     ] };
-  }, [p, sel, isBag, bag, calc, st]);
+  }, [p, sel, isBag, bag, calc, st, single, qty1]);
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
   const [file, setFile] = useState<{ name: string; size: number; progress: number } | null>(null);
@@ -76,8 +81,9 @@ export default function ProductPage({ slug }: { slug: string }) {
     const id = window.setInterval(() => { pr = Math.min(100, pr + 12 + Math.random() * 18); setFile(x => (x ? { ...x, progress: pr } : x)); if (pr >= 100) window.clearInterval(id); }, 160);
   };
 
-  const canAdd = art !== 'upload' || (file && file.progress >= 100);
+  const canAdd = single || art !== 'upload' || (file && file.progress >= 100);
   const onAdd = () => {
+    if (single) { add(p, sel, { kind: 'later' }, { total: price.total, qty: qty1, spec: [], api: {} }); showToast(t('Added to cart', 'أُضيف إلى السلة')); return; }
     if (calc && st && !st.valid) { setErr(st.error); return; }
     if (isBag && bag && !bag.valid) { setErr(t('Check the bag size: it is outside the limits.', 'راجع مقاس الكيس، فهو خارج الحدود المسموحة.')); return; }
     if (!canAdd) {
@@ -107,12 +113,15 @@ export default function ProductPage({ slug }: { slug: string }) {
           <h1>{tx(p.name)}</h1>
           <p className="lead muted">{tx(p.short)}</p>
           <ul className="pdp-meta">
-            <li><Clock size={16} />{p.proof ? t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`) : t(`Ready ${p.turnaround} working days after we check your file`, `جاهز خلال ${p.turnaround} أيام عمل من مراجعة ملفك`)}</li>
-            <li><Truck size={16} />{t('Delivery anywhere in Kuwait, or pick up', 'توصيل لكل مناطق الكويت، أو استلام من المحل')}</li>
+            {kind !== 'digital' && <li><Clock size={16} />{p.proof ? t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`) : t(`Ready ${p.turnaround} working days after we check your file`, `جاهز خلال ${p.turnaround} أيام عمل من مراجعة ملفك`)}</li>}
+            {kind === 'digital' ? <li><FileDown size={16} />{t('Download right after payment', 'تحميل مباشرة بعد الدفع')}</li> : <li><Truck size={16} />{t('Delivery anywhere in Kuwait, or pick up', 'توصيل لكل مناطق الكويت، أو استلام من المحل')}</li>}
           </ul>
 
           <div className="opts">
-            {calc ? <StickerCalculator key={p.id} model={calc} onChange={setSt} /> : isBag ? <BagCalculator onChange={setBag} /> : <>
+            {single ? (kind === 'digital'
+              ? <div className="info-card"><FileDown size={20} /><div><b>{t('Instant download', 'تحميل فوري')}</b><p className="muted small">{t(`You get the download link on the order page right after payment. Valid for ${p.digital?.expiryDays ?? 30} days, up to ${p.digital?.downloadLimit ?? 5} downloads. Nothing is printed or delivered.`, `يظهر رابط التحميل في صفحة الطلب مباشرة بعد الدفع، وهو صالح ${p.digital?.expiryDays ?? 30} يوماً وحتى ${p.digital?.downloadLimit ?? 5} مرات تحميل. لا طباعة ولا توصيل.`)}</p></div></div>
+              : <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div><div className="stepper-q" role="group" aria-label={t('Quantity', 'الكمية')}><button type="button" className="btn ghost sm" aria-label={t('Less', 'أقل')} disabled={qty1 <= 1} onClick={() => setQty1(q => Math.max(1, q - 1))}>−</button><b className="num" aria-live="polite">{qty1}</b><button type="button" className="btn ghost sm" aria-label={t('More', 'أكثر')} disabled={qty1 >= 99} onClick={() => setQty1(q => Math.min(99, q + 1))}>+</button></div></div>)
+            : calc ? <StickerCalculator key={p.id} model={calc} onChange={setSt} /> : isBag ? <BagCalculator onChange={setBag} /> : <>
             <div className="cfg" role="list">
               {p.options.map(o => {
                 const cur = tx(o.values.find(v => v.id === sel[o.id])?.label ?? '');
@@ -162,7 +171,7 @@ export default function ProductPage({ slug }: { slug: string }) {
             </div>
             </>}
 
-            <div className="opt" id="artwork">
+            {!single && <div className="opt" id="artwork">
               <div className="opt-h"><span>{t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}</span></div>
               <div className="art-tabs" role="radiogroup" aria-label={t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}>
                 <button type="button" role="radio" aria-checked={art === 'upload'} className={art === 'upload' ? 'on' : ''} onClick={() => setArt('upload')}><FileUp size={20} /><b>{t('Upload my file', 'ارفع ملفي')}</b><small>{t('PDF, AI or image', 'PDF أو AI أو صورة')}</small></button>
@@ -212,7 +221,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                 )}
               </AnimatePresence>
               {err && <p className="field-err" role="alert"><AlertCircle size={15} />{err}</p>}
-            </div>
+            </div>}
           </div>
 
         </div>
@@ -220,7 +229,7 @@ export default function ProductPage({ slug }: { slug: string }) {
         <aside className="pdp-buy">
           <div className="buy-card">
             <div className="buy-total"><span className="muted">{t('Total', 'الإجمالي')}</span><Price value={price.total} className="big" /></div>
-            <div className="buy-unit muted"><span className="num">{money(price.unit)}</span> {t('per piece', 'للقطعة')} · <span className="num">{price.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</div>
+            {kind === 'digital' ? <div className="buy-unit muted">{t('One download link, sent right after payment', 'رابط تحميل واحد، يصلك فور الدفع')}</div> : <div className="buy-unit muted"><span className="num">{money(price.unit)}</span> {t('per piece', 'للقطعة')} · <span className="num">{price.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</div>}
             <ul className="buy-lines">
               {calc && st ? <>
                 {st.rows.map(r => <li key={r.l}><span>{r.l}</span><span className="num">{r.v}</span></li>)}
@@ -239,9 +248,9 @@ export default function ProductPage({ slug }: { slug: string }) {
               </>}
             <div className="help-row">
               <WaLink text={waAsk} className="btn quiet block" />
-              {!quoteMode && <a className="linkbtn" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Large run or custom size? Request a quote', 'كمية كبيرة أو مقاس خاص؟ اطلب عرض سعر')}</a>}
+              {!quoteMode && !single && <a className="linkbtn" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Large run or custom size? Request a quote', 'كمية كبيرة أو مقاس خاص؟ اطلب عرض سعر')}</a>}
             </div>
-            <ul className="trust"><li><ShieldCheck size={16} />{p.proof ? t('Proof for your approval before printing', 'بروفة لموافقتك قبل الطباعة') : t('We check your file before printing', 'نراجع ملفك قبل الطباعة')}</li><li><Check size={16} />{t('KNET, cards, Apple Pay or Deema', 'كي نت أو البطاقات أو Apple Pay أو ديما')}</li></ul>
+            <ul className="trust"><li><ShieldCheck size={16} />{single ? (kind === 'digital' ? t('Secure payment, instant access', 'دفع آمن ووصول فوري') : t('Ready to ship, delivered in Kuwait', 'جاهز للشحن ويصل داخل الكويت')) : p.proof ? t('Proof for your approval before printing', 'بروفة لموافقتك قبل الطباعة') : t('We check your file before printing', 'نراجع ملفك قبل الطباعة')}</li><li><Check size={16} />{t('KNET, cards, Apple Pay or Deema', 'كي نت أو البطاقات أو Apple Pay أو ديما')}</li></ul>
           </div>
         </aside>
       </div>

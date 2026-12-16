@@ -27,7 +27,7 @@ CREATE TYPE proof_status     AS ENUM ('none', 'sent', 'approved', 'changes');
 CREATE TYPE artwork_kind     AS ENUM ('uploaded', 'designer', 'later');
 CREATE TYPE staff_role       AS ENUM ('owner', 'employee');
 CREATE TYPE discount_kind    AS ENUM ('percent', 'fixed');
-CREATE TYPE delivery_method  AS ENUM ('delivery', 'pickup');
+CREATE TYPE delivery_method  AS ENUM ('delivery', 'pickup', 'digital');   -- digital: an order of downloads only, no address, nothing shipped
 CREATE TYPE carrier_kind     AS ENUM ('own_drivers', 'carrier_api', 'manual_carrier', 'pickup');
 CREATE TYPE rate_mode        AS ENUM ('flat', 'weight_table', 'carrier_api');
 CREATE TYPE shipment_status  AS ENUM ('pending', 'label_created', 'in_transit', 'delivered', 'exception', 'returned');
@@ -75,6 +75,8 @@ CREATE TABLE products (
   badge_en        text,
   badge_ar        text,
   kind            product_kind NOT NULL DEFAULT 'variable',
+  digital         jsonb,                                       -- digital products: {storageKey, fileName, downloadLimit, expiryDays}. storageKey never leaves the server
+
   pricing_model   pricing_model NOT NULL DEFAULT 'tiered',
   pricing_config  jsonb NOT NULL DEFAULT '{}'::jsonb,   -- calculator constants for non-tiered models (see DATA-MODEL.md)
   turnaround_days int  NOT NULL DEFAULT 2 CHECK (turnaround_days >= 0),  -- working days after file approval
@@ -597,3 +599,15 @@ CREATE TRIGGER orders_fill_charge BEFORE INSERT ON orders FOR EACH ROW EXECUTE F
 CREATE TRIGGER products_touch BEFORE UPDATE ON products FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 
 COMMIT;
+
+-- Digital products: one row per purchased download. The token in the link is the only credential; it expires and has a download limit.
+CREATE TABLE downloads (
+  id             bigserial PRIMARY KEY,
+  order_item_id  bigint NOT NULL REFERENCES order_items(id) ON DELETE CASCADE,
+  token          text UNIQUE NOT NULL DEFAULT encode(gen_random_bytes(24), 'hex'),
+  max_downloads  int NOT NULL CHECK (max_downloads > 0),
+  used           int NOT NULL DEFAULT 0,
+  expires_at     timestamptz NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (order_item_id)
+);

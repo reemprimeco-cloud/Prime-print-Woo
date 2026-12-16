@@ -3,7 +3,7 @@ import type { Db } from './db/types.ts';
 /** Everything the back office needs about recent orders, in a few queries. Staff only: includes contact details and internal notes. */
 export async function staffBoard(db: Db, limit = 300) {
   const orders = (await db.query<{
-    id: number; number: string; stage: string; placed_at: Date; due_at: Date | null; eta: Date | null; delivery_method: 'delivery' | 'pickup'; proof_required: boolean; proof_status: string;
+    id: number; number: string; stage: string; placed_at: Date; due_at: Date | null; eta: Date | null; delivery_method: 'delivery' | 'pickup' | 'digital'; proof_required: boolean; proof_status: string;
     subtotal: number; discount: number; delivery_fee: number; total: number; contact_name: string; contact_phone: string | null; guest_email: string | null; customer_id: number | null;
     company_name: string | null; tax_number: string | null; whatsapp_optin: boolean; customer_note: string | null; address_snapshot: unknown; customer_email: string | null;
   }>(

@@ -6,6 +6,7 @@ import { pricePaperSticker, pricePpSticker, priceUvDtf } from './stickers.ts';
 
 export function priceLine(p: CatalogProduct | undefined, input: LineInput): PricedLine {
   if (!p || p.status !== 'published' || !p.inStock) throw new PricingError('PRODUCT_UNAVAILABLE', 'This product is not available');
+  if (p.kind === 'simple' || p.kind === 'digital') return priceSingle(p, input);
   switch (p.pricingModel) {
     case 'tiered': return priceTiered(p, input);
     case 'paper_bag': return priceBag(p, input);
@@ -15,6 +16,15 @@ export function priceLine(p: CatalogProduct | undefined, input: LineInput): Pric
     case 'diecut_cards': return priceDiecut(p, input);
     default: throw new PricingError('MODEL_NOT_SUPPORTED', `Pricing model "${p.pricingModel}" is not built yet`);
   }
+}
+
+/** One price, any quantity (digital: exactly one). The price is the product's first tier. */
+function priceSingle(p: CatalogProduct, input: LineInput): PricedLine {
+  const unit = p.tiers[0]?.base;
+  if (unit == null) throw new PricingError('PRODUCT_UNAVAILABLE', 'This product has no price yet');
+  if (!Number.isInteger(input.qty) || input.qty < 1 || input.qty > (p.kind === 'digital' ? 1 : 1000)) throw new PricingError('BAD_QTY', p.kind === 'digital' ? 'A digital product is bought once per order' : 'Choose a quantity between 1 and 1000', 'qty');
+  if (input.options && Object.keys(input.options).length) throw new PricingError('UNKNOWN_OPTION', 'This product has no options', Object.keys(input.options)[0]);
+  return { productId: input.productId, qty: input.qty, unit: kwd(unit), total: kwd(unit * input.qty), base: kwd(unit), lines: [] };
 }
 
 export type CouponRow = {

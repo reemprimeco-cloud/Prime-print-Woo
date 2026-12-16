@@ -3,11 +3,12 @@ import { AlertCircle, Check } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { ApiError, api } from '../../shared/api';
 import { go } from '../../shared/router';
-import { A } from '../ui';
+import { A, DownloadList, type DownloadItem } from '../ui';
 
 type View = {
-  number: string; stage: string; flow: string[]; deliveryMethod: 'delivery' | 'pickup'; proof: { required: boolean; status: string };
+  number: string; stage: string; flow: string[]; deliveryMethod: 'delivery' | 'pickup' | 'digital'; proof: { required: boolean; status: string };
   totals: { subtotal: number; discount: number; delivery: number; total: number }; payment: { method: string; status: string } | null;
+  downloads?: DownloadItem[];
   items: { name: { en: string; ar: string }; qty: number; total: number; spec: { group: { en: string; ar: string }; value: { en: string; ar: string } }[] }[];
 };
 const LABEL: Record<string, { en: string; ar: string }> = {
@@ -44,6 +45,7 @@ export default function TrackPage({ number, token }: { number: string; token: st
           <button type="button" className="btn primary" disabled={busy} onClick={() => act('proof', { decision: 'approved' })}>{t('Approve proof', 'اعتماد البروفة')}</button>
         </div>
       )}
+      {v.downloads && v.downloads.length > 0 && <DownloadList items={v.downloads} />}
       <section className="co-sec">
         {v.items.map((i, k) => (
           <div key={k} className="track-item"><b>{lang === 'ar' ? i.name.ar : i.name.en}</b> <span className="muted num">× {i.qty}</span><span className="num">{money(i.total)}</span>
@@ -52,7 +54,7 @@ export default function TrackPage({ number, token }: { number: string; token: st
         <dl className="totals">
           <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(v.totals.subtotal)}</dd></div>
           {v.totals.discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(v.totals.discount)}</dd></div>}
-          <div><dt>{v.deliveryMethod === 'pickup' ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{v.totals.delivery ? money(v.totals.delivery) : t('Free', 'مجاناً')}</dd></div>
+          <div><dt>{v.deliveryMethod === 'digital' ? t('Download', 'التحميل') : v.deliveryMethod === 'pickup' ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{v.totals.delivery ? money(v.totals.delivery) : t('Free', 'مجاناً')}</dd></div>
           <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(v.totals.total)}</dd></div>
         </dl>
       </section>
