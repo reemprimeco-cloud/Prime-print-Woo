@@ -27,7 +27,8 @@ export function LiveSettingsPage() {
     catch (e) { msg(e, t('Could not change the password', 'تعذّر تغيير كلمة المرور')); }
     setBusy(false);
   };
-  const remove = async (m: Member) => { if (!window.confirm(t(`Delete ${m.name} (${m.email})? This cannot be undone.`, `حذف ${m.name} (${m.email})؟ لا يمكن التراجع.`))) return; try { await api.del(`/staff/team/${m.id}`); notify(t('Account deleted.', 'تم حذف الحساب.')); await load(); } catch (e) { msg(e, t('Could not delete', 'تعذّر الحذف')); } };
+  const [toDelete, setToDelete] = useState<Member | null>(null);
+  const remove = async (m: Member) => { setToDelete(null); try { await api.del(`/staff/team/${m.id}`); notify(t('Account deleted.', 'تم حذف الحساب.')); await load(); } catch (e) { msg(e, t('Could not delete', 'تعذّر الحذف')); } };
   const update = async (id: number, body: object, ok: string) => { try { await api.post(`/staff/team/${id}`, body); notify(ok); await load(); } catch (e) { msg(e, t('Could not save', 'تعذّر الحفظ')); } };
   const create = async () => {
     try { await api.post('/staff/team', form); setAdd(false); setForm({ name: '', email: '', role: 'employee', password: '' }); notify(t('Account created. Give them the password in person.', 'تم إنشاء الحساب. أعطه كلمة المرور مباشرة.')); await load(); }
@@ -59,7 +60,7 @@ export function LiveSettingsPage() {
                 <div className="btns">
                   <button type="button" className="btn ghost sm" onClick={() => { setReset(m); setResetPw(gen()); }}>{t('New password', 'كلمة مرور جديدة')}</button>
                   {!m.self && <button type="button" className="btn ghost sm" onClick={() => update(m.id, { active: !m.active }, m.active ? t('Account switched off and signed out.', 'تم إيقاف الحساب.') : t('Account switched on.', 'تم تفعيل الحساب.'))}>{m.active ? t('Switch off', 'إيقاف') : t('Switch on', 'تفعيل')}</button>}
-                  {!m.self && <button type="button" className="btn danger-ghost sm" onClick={() => remove(m)}>{t('Delete', 'حذف')}</button>}
+                  {!m.self && <button type="button" className="btn danger-ghost sm" onClick={() => setToDelete(m)}>{t('Delete', 'حذف')}</button>}
                 </div>
               </li>))}
           </ul>
@@ -67,6 +68,9 @@ export function LiveSettingsPage() {
         </Card>
       )}
 
+      <Modal open={!!toDelete} onClose={() => setToDelete(null)} title={t('Delete this account?', 'حذف هذا الحساب؟')} footer={<><button type="button" className="btn ghost" onClick={() => setToDelete(null)}>{t('Keep', 'إبقاء')}</button><button type="button" className="btn danger" onClick={() => toDelete && remove(toDelete)}>{t('Delete', 'حذف')}</button></>}>
+        {toDelete && <p>{toDelete.name} <span dir="ltr">({toDelete.email})</span>. {t('This cannot be undone. Their past actions stay in the order history without their name.', 'لا يمكن التراجع. تبقى أفعاله السابقة في سجل الطلبات دون اسمه.')}</p>}
+      </Modal>
       <Modal open={add} onClose={() => setAdd(false)} title={t('Add person', 'إضافة موظف')} footer={<button type="button" className="btn primary" disabled={!form.name.trim() || !form.email.includes('@') || form.password.length < MIN} onClick={create}>{t('Create account', 'إنشاء الحساب')}</button>}>
         <div className="form one">
           <Field label={t('Name', 'الاسم')}><input className="inp" autoComplete="off" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></Field>

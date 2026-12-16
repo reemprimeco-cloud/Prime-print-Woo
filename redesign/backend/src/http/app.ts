@@ -22,6 +22,7 @@ import { providerDef, type Settings } from '../settings.ts';
 import { confirmPayment, startPayment, type PaymentsConfig } from '../payments/service.ts';
 import { GatewayError, testDeema, testUpayments } from '../payments/gateways.ts';
 import { ARTWORK_EXT, MAX_FILES_PER_ITEM, purgeExpiredFiles, UPLOAD_STAGES } from '../orderFiles.ts';
+import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../deletion.ts';
 import { copyPhotos, photoStatus, type PhotoStore } from '../mediaCopy.ts';
 
 export type Mailer = { sendLoginCode(email: string, code: string, lang: 'ar' | 'en'): Promise<void> };
@@ -114,6 +115,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       const status = e.code === 'NOT_FOUND' ? 404 : e.code === 'FORBIDDEN' ? 403 : ['STALE_STAGE', 'ALREADY_FINAL', 'BAD_TRANSITION'].includes(e.code) ? 409 : 422;
       return c.json({ error: e.code, message: e.message }, status);
     }
+    if (e instanceof DeleteError) return c.json({ error: e.code, message: e.message }, e.code === 'NOT_FOUND' ? 404 : 409);
     if (e instanceof AuthError) return c.json({ error: e.code, message: e.message }, e.code === 'RATE_LIMIT' ? 429 : 401);
     console.error(e);   // never leak internals to the client
     return c.json({ error: 'INTERNAL', message: 'Something went wrong' }, 500);
@@ -629,6 +631,33 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
     if (!ofStore) return c.json({ removed: 0 });
     return c.json(await purgeExpiredFiles(pool, ofStore));
+  });
+
+  // ───────────── deleting (owner only): products, orders, customer data ─────────────
+  const needOwner = async (c: Context, perm: Parameters<typeof can>[1]) => { const { actor } = await requireStaff(c); if (!can(actor.role, perm)) throw new FlowError('FORBIDDEN', 'Only the owner can delete'); return actor; };
+  const auditDelete = (staffId: number, entity: string, id: string, after: unknown) => pool.query('INSERT INTO audit_log (staff_id, action, entity, entity_id, after) VALUES ($1,$2,$3,$4,$5)', [staffId, `${entity}.delete`, entity, id, JSON.stringify(after)]);
+  app.post('/staff/products/delete', async c => {
+    const actor = await needOwner(c, 'products.edit');
+    if (limited(c, 'delete', 30)) return tooMany(c);
+    const b = z.object({ ids: z.array(z.number().int().positive()).min(1).max(500) }).strict().parse(await c.req.json());
+    const r = await deleteProducts(pool, b.ids, { photos: config.photoStore, productFiles: store });
+    await auditDelete(actor.id, 'product', b.ids.slice(0, 20).join(','), { count: r.deleted });
+    return c.json(r);
+  });
+  app.delete('/staff/orders/:id', async c => {
+    const actor = await needOwner(c, 'orders.override');
+    const id = Number(c.req.param('id'));
+    const r = await deleteOrder(pool, id, { testMode: !!config.testMode, orderFiles: ofStore });
+    await auditDelete(actor.id, 'order', r.number, { number: r.number });
+    return c.json({ ok: true });
+  });
+  app.post('/staff/customers/erase', async c => {
+    const actor = await needOwner(c, 'customers');
+    if (limited(c, 'delete', 30)) return tooMany(c);
+    const b = z.object({ email }).strict().parse(await c.req.json());
+    const r = await eraseCustomer(pool, b.email, { orderFiles: ofStore });
+    await auditDelete(actor.id, 'customer', 'erased', r);   // the email itself is not kept
+    return c.json(r);
   });
 
   // ───────────── integrations: keys entered by the owner (never returned to the browser) ─────────────

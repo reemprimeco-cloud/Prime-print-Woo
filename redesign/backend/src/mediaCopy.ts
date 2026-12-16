@@ -49,3 +49,14 @@ export async function copyPhotos(pool: Pool, s: PhotoStore, limit: number) {
   const st = await photoStatus(pool, s);
   return { ...st, batchCopied: copied, failed };
 }
+
+/** Deletes a copied photo from our bucket when nothing uses it any more. Addresses that are not ours are ignored. Best effort. */
+export async function removePhotoObject(s: PhotoStore, address: string): Promise<void> {
+  const marker = `/storage/v1/object/public/${s.bucket}/`;
+  const at = address.indexOf(marker);
+  if (at < 0 || !address.startsWith(base(s))) return;
+  const key = decodeURIComponent(address.slice(at + marker.length));
+  if (!key || key.includes('..')) return;
+  const auth: Record<string, string> = s.serviceKey.startsWith('sb_secret_') ? { apikey: s.serviceKey } : { authorization: `Bearer ${s.serviceKey}`, apikey: s.serviceKey };
+  await (s.fetchImpl ?? fetch)(`${base(s)}/storage/v1/object/${s.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`, { method: 'DELETE', headers: auth }).catch(() => undefined);
+}
