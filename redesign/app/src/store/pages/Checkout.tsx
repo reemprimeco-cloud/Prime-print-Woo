@@ -9,7 +9,6 @@ import { A, Arrow, Deema, Empty, WaLink } from '../ui';
 import { COUPONS, lineView, productById, useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
-import { DownloadList, type DownloadItem } from '../ui';
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
 
 const DELIVERY_FEE = 2;
@@ -353,8 +352,8 @@ export function ConfirmationPage() {
   const o = lastOrder ?? { number: 'PP-10499', total: 22.75, method: 'upayments' as const, lines: [], pickup: false, email: 'you@example.com' };
   const [paid, setPaid] = useState(false);
   const digitalOrder = o.lines.length > 0 && o.lines.every(l => productById(l.productId).kind === 'digital');
-  const [downloads, setDownloads] = useState<DownloadItem[]>([]);
-  useEffect(() => { if (connected && paid && o.accessToken) api.get<{ order: { downloads: DownloadItem[] } }>(`/orders/${encodeURIComponent(o.number)}?token=${encodeURIComponent(o.accessToken)}`).then(r => setDownloads(r.order.downloads)).catch(() => { /* the order page shows them too */ }); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // A paid order of downloads goes straight to its own downloads page.
+  useEffect(() => { if (connected && paid && digitalOrder && o.accessToken) go(`downloads/${o.number}/${o.accessToken}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (paid) track('Purchase', { value: o.total, currency: 'KWD', content_ids: o.lines.map(l => String(l.productId)), content_type: 'product', order_id: o.number }, `purchase-${o.number}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [payErr, setPayErr] = useState('');
   const testPay = async () => { try { await api.post(`/test/orders/${o.number}/pay?token=${o.accessToken}`); setPaid(true); } catch (e) { setPayErr(e instanceof ApiError ? e.message : 'Could not record the test payment'); } };
@@ -384,7 +383,7 @@ export function ConfirmationPage() {
             <A to={`track/${o.number}/${o.accessToken}`} className="btn primary">{t('Track this order', 'تتبّع هذا الطلب')}</A>
           </div>
         )}
-        {downloads.length > 0 && <DownloadList items={downloads} />}
+        {digitalOrder && paid && o.accessToken && <A to={`downloads/${o.number}/${o.accessToken}`} className="btn primary lg">{t('Open your downloads page', 'افتح صفحة تحميلاتك')}</A>}
         <p className="muted">{t(`Order ${o.number} · a receipt is on its way to ${o.email}`, `الطلب ${o.number} · أرسلنا الفاتورة إلى ${o.email}`)}</p>
         <div className="confirm-total"><span>{connected && !paid ? t('Amount due', 'المبلغ المستحق') : o.method === 'deema' ? t('Paid today with Deema', 'المدفوع اليوم عبر ديما') : t('Paid with UPayments', 'المدفوع عبر UPayments')}</span><b className="num">{money(o.method === 'deema' ? o.total / 4 : o.total)}</b></div>
       </div>

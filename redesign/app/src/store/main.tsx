@@ -17,6 +17,7 @@ import AboutPage, { DesignerPage } from './pages/About';
 import TrackPage from './pages/Track';
 import { connected } from '../shared/api';
 import { hydrateCatalog } from './catalog';
+import DownloadsPage from './pages/Downloads';
 import { initTracking, trackPage } from '../shared/track';
 import { ConsentBanner } from './ui';
 
@@ -35,6 +36,7 @@ function Router() {
     case 'cart': page = <CartPage />; break;
     case 'checkout': page = <CheckoutPage />; break;
     case 'order-received': page = <ConfirmationPage />; break;
+    case 'downloads': page = <DownloadsPage number={r[1]} token={r[2]} key={r[1]} />; break;
     case 'track': page = <TrackPage number={r[1]} token={r[2]} key={r[1]} />; break;
     case 'account': page = <AccountPage tab={r[1]} id={r[2]} />; break;
     case 'about': page = <AboutPage />; break;
