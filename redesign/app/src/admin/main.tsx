@@ -144,3 +144,7 @@ createRoot(document.getElementById('root')!).render(
     </MotionConfig>
   </StrictMode>,
 );
+
+// Same no-zoom behaviour as the store on phones.
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault());
+document.addEventListener('touchmove', e => { if ((e as TouchEvent & { scale?: number }).scale && (e as TouchEvent & { scale?: number }).scale !== 1) e.preventDefault(); }, { passive: false });

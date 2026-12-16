@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import '../shared/tokens.css';
 import './store.css';
+import './ios.css';
 import { LangProvider } from '../shared/i18n';
 import { useRoute } from '../shared/router';
 import { initRadioKeys } from '../shared/radioKeys';
@@ -80,3 +81,7 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 }
+
+// No pinch or double-tap zoom: the page behaves like an app screen. (Safari ignores the viewport flag for pinch, so it is stopped here too.)
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault());
+document.addEventListener('touchmove', e => { if ((e as TouchEvent & { scale?: number }).scale && (e as TouchEvent & { scale?: number }).scale !== 1) e.preventDefault(); }, { passive: false });

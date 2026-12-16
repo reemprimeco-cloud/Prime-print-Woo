@@ -172,7 +172,8 @@ export function Header({ route }: { route: string[] }) {
     <>
       <header className={`hdr ${scrolled ? 'scrolled' : ''}`}>
         <div className="wrap hdr-in">
-          <button type="button" className="icon-btn only-m" onClick={() => setOpen(true)} aria-label={t('Menu', 'القائمة')} aria-expanded={open}><Menu size={20} /></button>
+          {['', 'shop', 'cart', 'account', 'account/orders', 'about'].includes(cur) ? <button type="button" className="icon-btn only-m" onClick={() => setOpen(true)} aria-label={t('Menu', 'القائمة')} aria-expanded={open}><Menu size={20} /></button>
+            : <button type="button" className="icon-btn only-m hdr-back" onClick={() => { if (window.history.length > 1) window.history.back(); else location.hash = '#/'; }} aria-label={t('Back', 'رجوع')}><ChevronLeft size={26} className="flip" /></button>}
           <A to="" className="hdr-logo" aria-label="Prime Printing Co."><Logo /></A>
           <nav className="hdr-nav only-d" aria-label={t('Main', 'الرئيسية')}>
             {nav.map(n => <A key={n.to} to={n.to} className={cur === n.to ? 'on' : ''}>{n.l}</A>)}
