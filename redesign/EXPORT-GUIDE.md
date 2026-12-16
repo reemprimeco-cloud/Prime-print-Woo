@@ -2,12 +2,16 @@
 
 الهدف: أخذ نسخة من بيانات المتجر الحالي لنقلها إلى الموقع الجديد. **لا شيء في هذا الدليل يغيّر موقعك الحالي أو يوقفه.** كلها عمليات نسخ وقراءة.
 
-> أسماء الأزرار في Cloudways قد تختلف قليلاً بين النسخ. إن لم تجدي زراً بالاسم نفسه فأرسلي لقطة شاشة للصفحة وأدلّك.
+> **تصحيح مهم:** موقعك الحالي (primekw.net) مستضاف على **WordPress.com** (خطة Business)، وليس Cloudways. لا حاجة لحساب جديد: حساب WordPress.com الذي تدخلين به هو المطلوب. (انتقال Cloudways كان مؤجلاً.)
+> أسماء الأزرار قد تختلف قليلاً. إن لم تجدي زراً بالاسم نفسه فأرسلي لقطة شاشة للصفحة وأدلّك.
+
+## عاجل: تاريخ انتهاء الخطة
+سجلّات المستودع تذكر أن خطة Business كان متبقياً عليها نحو 4 أشهر في سبتمبر 2026، أي أنها قد تنتهي قرب **يناير 2027**. افتحي WordPress.com ← **Upgrades** ← **Purchases** وانظري تاريخ التجديد. إن كان قبل إطلاق الموقع الجديد فجدّديها شهراً إضافياً على الأقل: عند انتهائها قد تفقدين الإضافات والوصول إلى قاعدة البيانات.
 
 ## قبل أي شيء: نسخة احتياطية كاملة (للأمان)
-1. ادخلي إلى لوحة **Cloudways** ← **Applications** ← اختاري تطبيق الموقع.
-2. من القائمة الجانبية: **Backup and Restore** ← **Take Backup Now**.
-3. انتظري حتى تظهر النسخة في القائمة (وقتها 5–20 دقيقة حسب الحجم).
+1. ادخلي إلى **WordPress.com** ← اختاري موقع primekw.net.
+2. **Backup** (من إضافة Jetpack) ← تأكدي أن آخر نسخة حديثة، أو اضغطي **Create backup / نسخة احتياطية الآن** إن وُجد الزر. (الإضافة WPvivid مفعّلة أيضاً عندك.)
+3. انتظري اكتمالها.
 هذه نسختك للرجوع إليها. لا نحتاج إرسالها لي.
 
 ## المرحلة 1: ما أحتاج إرساله (بدون مفاتيح أو كلمات مرور)
@@ -16,20 +20,23 @@
 فيها المنتجات والخيارات والأسعار والعملاء والطلبات والكوبونات والصفحات.
 
 **الطريقة السهلة (بدون أوامر):**
-1. في Cloudways: التطبيق ← **Access Details** ← **Database Access** ← **Launch Database Manager** (يفتح phpMyAdmin).
+1. WordPress.com ← موقعك ← **Settings** ← **Hosting Configuration** ← قسم **Database access** ← **Open phpMyAdmin in new tab** (يفتح phpMyAdmin بدون كلمة مرور إضافية).
 2. اختاري قاعدة البيانات من القائمة اليسرى، ثم تبويب **Export** في الأعلى.
 3. اختاري **Custom** (وليس Quick) وحدّدي هذه الجداول فقط. **إذا كانت بادئة جداولك ليست `wp_`** فاستبدلي البادئة باسمك. لا تنسي أن بعض الجداول قد لا تكون موجودة عندك، وهذا طبيعي:
    - المنتجات والصفحات والتصنيفات: `wp_posts`, `wp_postmeta`, `wp_terms`, `wp_termmeta`, `wp_term_taxonomy`, `wp_term_relationships`
    - العملاء: `wp_users`, `wp_usermeta`
    - الطلبات (النظام القديم): داخل `wp_posts` و`wp_postmeta` (أخذناهما) و`wp_woocommerce_order_items`, `wp_woocommerce_order_itemmeta`
-   - الطلبات (النظام الجديد HPOS، إن كان مفعّلاً): `wp_wc_orders`, `wp_wc_orders_meta`, `wp_wc_order_addresses`, `wp_wc_order_operational_data`, `wp_wc_order_product_lookup`
+   - **الطلبات عندك على النظام القديم (posts)**، فجداول `wp_wc_orders*` غير مطلوبة.
+   - التقييمات: `wp_comments`, `wp_commentmeta`
+   - قواعد الخصم حسب الكمية (إضافة Discount Rules): `wp_wdr_rules` (وأي جدول يبدأ بـ `wp_wdr_`)
+   - سمات المنتجات: `wp_woocommerce_attribute_taxonomies`
    - العملاء في ووكومرس: `wp_wc_customer_lookup`
    - مناطق الشحن: `wp_woocommerce_shipping_zones`, `wp_woocommerce_shipping_zone_locations`, `wp_woocommerce_shipping_zone_methods`
    - **لا تختاري `wp_options`**: فيه إعدادات ومفاتيح بوابات الدفع. نحتاج منه بنوداً قليلة سنأخذها بشكل آمن في المرحلة 3.
 4. الصيغة **SQL**، والضغط (**Compression**) **gzipped**، ثم **Go**. يُنزَّل ملف باسم مثل `database.sql.gz`.
 
 **طريقة SSH (للقواعد الكبيرة، اختيارية):**
-من Cloudways: **Server Management** ← **Master Credentials** ← بيانات SSH. ثم:
+من WordPress.com: **Settings** ← **Hosting Configuration** ← **SFTP/SSH**، وفعّلي الوصول وخذي البيانات. ثم:
 ```
 mysqldump -u اسم_المستخدم -p اسم_القاعدة wp_posts wp_postmeta wp_terms wp_termmeta wp_term_taxonomy wp_term_relationships wp_users wp_usermeta wp_woocommerce_order_items wp_woocommerce_order_itemmeta wp_wc_orders wp_wc_orders_meta wp_wc_order_addresses wp_wc_order_operational_data wp_wc_order_product_lookup wp_wc_customer_lookup wp_woocommerce_shipping_zones wp_woocommerce_shipping_zone_locations wp_woocommerce_shipping_zone_methods | gzip > prime-export.sql.gz
 ```
