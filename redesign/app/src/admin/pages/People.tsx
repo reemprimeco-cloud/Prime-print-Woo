@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Copy, MessageCircle, Plus, Tag } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
-import { customers, governorates } from '../../shared/data';
+import { governorates } from '../../shared/data';
 import { go } from '../../shared/router';
 import { A, Card, Field, Modal, PageHead, Pill, StagePill, Toggle, useAdmin, waLink } from '../ui';
 
@@ -9,6 +9,7 @@ export function CustomersPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
+  const { customers, live } = useAdmin();
   const [q, setQ] = useState('');
   const list = customers.filter(c => !q || c.name.toLowerCase().includes(q.toLowerCase()) || c.nameAr.includes(q) || c.phone.includes(q) || (c.company ?? '').toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.spent - a.spent);
@@ -31,6 +32,7 @@ export function CustomersPage() {
               </tr>
             ))}</tbody>
           </table>
+          {!list.length && <p className="muted center" style={{ padding: 24 }}>{live ? t('No customers yet. They appear here when they place an order.', 'لا يوجد عملاء بعد. يظهرون هنا عند أول طلب.') : t('No customers match.', 'لا يوجد عملاء مطابقون.')}</p>}
         </div>
       </Card>
     </>
@@ -41,8 +43,9 @@ export function CustomerProfile({ id }: { id: number }) {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { orders } = useAdmin();
+  const { orders, customers } = useAdmin();
   const c = customers.find(x => x.id === id) ?? customers[0];
+  if (!c) return <><button type="button" className="back" onClick={() => go('customers')}><ArrowLeft size={16} className="flip" />{t('Customers', 'العملاء')}</button><p className="muted">{t('Customer not found.', 'لم يُعثر على العميل.')}</p></>;
   const mine = orders.filter(o => o.customerId === c.id);
   return (
     <>
