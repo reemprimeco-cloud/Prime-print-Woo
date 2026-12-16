@@ -2,6 +2,7 @@
 // this wraps the same app as a serverless function. Configuration comes from environment variables set in the Vercel project.
 import { getRequestListener } from '@hono/node-server';
 import pg from 'pg';
+import { supabaseStore } from './storage.ts';
 import { buildApp, type AppleVerifier, type Mailer } from './http/app.ts';
 
 pg.types.setTypeParser(1700, v => Number(v));
@@ -9,6 +10,8 @@ pg.types.setTypeParser(20, v => Number(v));
 
 const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`Missing ${k}`); return v; };
 const testMode = process.env.TEST_MODE === '1';
+// Digital product files: a private Supabase Storage bucket when its URL and service key are set, otherwise a local folder (DIGITAL_DIR).
+const fileStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY ? supabaseStore({ url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_KEY, bucket: process.env.SUPABASE_BUCKET || 'digital-files' }) : undefined;
 const marketing = { metaPixelId: process.env.META_PIXEL_ID || undefined, metaCapiToken: process.env.META_CAPI_TOKEN || undefined, metaTestEventCode: process.env.META_TEST_EVENT_CODE || undefined, siteUrl: process.env.SITE_URL ?? '' };
 
 const logMail = process.env.MAIL_MODE === 'log' && testMode;   // codes in the log: allowed on the test site only
@@ -25,7 +28,7 @@ const apple: AppleVerifier = { verify: async () => { throw new Error('Sign in wi
 
 const app = buildApp({
   pool: pool as never, mailer, apple,
-  config: { cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode, marketing, digitalDir: process.env.DIGITAL_DIR || undefined },
+  config: { cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode, marketing, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
 });
 // Health check that also proves the database connection (the plain /health does not touch it).
 app.get('/health/db', async c => { const r = await pool.query('select current_user as u, count(*)::int as products from store.products'); return c.json({ ok: true, ...r.rows[0] }); });

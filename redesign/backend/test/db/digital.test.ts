@@ -8,6 +8,7 @@ import { createPool, withTx } from '../../src/db/pool.ts';
 import { createOrder } from '../../src/orders.ts';
 import { simulatePaid } from '../../src/orderFlow.ts';
 import { buildApp } from '../../src/http/app.ts';
+import { hashPassword } from '../../src/auth/password.ts';
 import { ensureSeed } from './seed.ts';
 
 const url = process.env.DATABASE_URL;
@@ -22,6 +23,7 @@ before(async () => {
   if (!pool) return;
   await ensureSeed(pool);
   writeFileSync(join(dir, 'guide.pdf'), 'PDFDATA');
+  await pool.query('UPDATE staff SET password_hash = $1 WHERE id IN (1, 2)', [await hashPassword('a-long-password')]);
   app = buildApp({ pool, mailer: { sendLoginCode: async () => {} }, apple: { verify: async () => { throw new Error('no'); } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'p', sessionDays: 30, rateLimit: false, trustProxy: false, digitalDir: dir } });
 });
 after(async () => { await pool?.end(); });
@@ -73,4 +75,44 @@ test('downloads are bought once, simple products take a quantity, options are re
   const mixed = await tx(db => createOrder(db, { contact, paymentMethod: 'knet', lines: [{ productId: 5, qty: 1 }, { productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }], delivery: { method: 'delivery', address } }));
   assert.equal(mixed.delivery, 2);
   assert.equal((await pool!.query('SELECT delivery_method FROM orders WHERE id = $1', [mixed.orderId])).rows[0].delivery_method, 'delivery');
+});
+
+async function login(email: string) {
+  const r = await app.request('/staff/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'a-long-password' }) });
+  return r.headers.get('set-cookie')!.split(';')[0];
+}
+const json = (cookie: string, body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
+
+test('the owner uploads a digital file, customers then download that file; employees and bad uploads are refused', { skip }, async () => {
+  const owner = await login('owner@example.com'), worker = await login('staff@example.com');
+  assert.equal((await app.request('/staff/digital-products')).status, 401);
+  assert.equal((await app.request('/staff/digital-products', { headers: { cookie: worker } })).status, 403);
+  const list = await (await app.request('/staff/digital-products', { headers: { cookie: owner } })).json();
+  assert.equal(list.storage, 'ready');
+  assert.ok(list.products.some((x: { id: number }) => x.id === 5));
+
+  const bad = await app.request('/staff/products/5/digital-file/prepare', json(owner, { fileName: 'virus.exe', size: 10 }));
+  assert.ok(bad.status >= 400 && bad.status < 500);
+  assert.ok((await app.request('/staff/products/5/digital-file/prepare', json(owner, { fileName: 'big.pdf', size: 999_999_999 }))).status >= 400);
+  assert.ok((await app.request('/staff/products/1/digital-file/prepare', json(owner, { fileName: 'a.pdf', size: 10 }))).status >= 400);   // not a digital product
+
+  const prep = await (await app.request('/staff/products/5/digital-file/prepare', json(owner, { fileName: 'New Guide.pdf', size: 8 }))).json();
+  assert.ok(prep.key.startsWith('digital/5/') && prep.upload.url.includes('/digital-file/content'));
+  const noHeader = await app.request(prep.upload.url, { method: 'PUT', headers: { cookie: owner, 'content-type': 'application/octet-stream' }, body: 'NEWBYTES' });
+  assert.equal(noHeader.status, 415);                                                     // the raw upload needs the custom header
+  const put = await app.request(prep.upload.url, { method: 'PUT', headers: { cookie: owner, 'content-type': 'application/octet-stream', 'x-prime-upload': '1' }, body: 'NEWBYTES' });
+  assert.equal(put.status, 200);
+  const evil = await app.request('/staff/products/5/digital-file/commit', json(owner, { key: 'digital/6/x.pdf', fileName: 'x.pdf' }));
+  assert.ok(evil.status >= 400);                                                           // a key of another product
+  const done = await app.request('/staff/products/5/digital-file/commit', json(owner, { key: prep.key, fileName: 'New Guide.pdf' }));
+  assert.equal(done.status, 200);
+  assert.equal((await app.request('/staff/products/5/digital-settings', json(owner, { downloadLimit: 7, expiryDays: 14 }))).status, 200);
+
+  const o = await tx(db => createOrder(db, { contact, paymentMethod: 'knet', lines: [{ productId: 5, qty: 1 }], delivery: { method: 'digital' } }));
+  await tx(db => simulatePaid(db, o.orderId));
+  const dl = (await viewOf(o)).downloads[0];
+  assert.equal(dl.remaining, 7);
+  const file = await app.request(dl.url);
+  assert.equal(await file.text(), 'NEWBYTES');
+  assert.match(file.headers.get('content-disposition') ?? '', /New_Guide\.pdf/);
 });

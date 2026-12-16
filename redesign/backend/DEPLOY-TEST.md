@@ -40,3 +40,9 @@ Not real yet: customer notifications (no email/WhatsApp sender), refunds (cancel
 - Mixed carts (digital + printed) keep the normal flow and still need delivery or pickup; digital items never block the artwork check.
 - `GET /downloads/:token` streams the file (404 bad token, 410 expired or limit reached, 503 file not available). Files are read from `DIGITAL_DIR` (the file `products.digital.storageKey` inside it). **Real file storage is not built**, so on Vercel the link answers 503 until storage exists. Links show on the confirmation page and the order tracking page; no email yet (no mail sender).
 - Admin editor already has the type selector; saving products to the API is not wired yet (the products section is sample data), so digital products are created in the database for now.
+
+## Digital product file storage (2026-12-16)
+- Files live in a **private** Supabase Storage bucket `digital-files` (created, 200 MB limit). Never public: customers reach a file only through `/downloads/:token` (counts the download, then redirects to a signed URL valid 60 s).
+- Upload (owner only): admin → Products → "Digital product files". The browser asks the server for a one-time upload address (`POST /staff/products/:id/digital-file/prepare`), uploads straight to the bucket (so the 4.5 MB serverless body limit does not apply), then confirms (`/commit`). Allowed types: pdf, zip, images, psd/ai/eps, mp4/mov, mp3/wav, office files, txt/csv. Replacing a file deletes the old one.
+- Server settings: `SUPABASE_URL` (public) and **`SUPABASE_SERVICE_KEY` (secret, service_role)**, optional `SUPABASE_BUCKET`. Without them the server falls back to `DIGITAL_DIR` (a local folder) or reports storage as missing.
+- Still open: virus scanning of uploads, signed upload for staff-only proof/customer artwork files (same driver can serve them), emailing the download link.

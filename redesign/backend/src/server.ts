@@ -9,11 +9,14 @@
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { createPool } from './db/pool.ts';
+import { supabaseStore } from './storage.ts';
 import { buildApp, type AppleVerifier, type Mailer } from './http/app.ts';
 
 const need = (k: string) => { const v = process.env[k]; if (!v) { console.error(`Missing ${k}`); process.exit(1); } return v; };
 const prod = process.env.NODE_ENV === 'production';
 const testMode = process.env.TEST_MODE === '1';
+// Digital product files: a private Supabase Storage bucket when its URL and service key are set, otherwise a local folder (DIGITAL_DIR).
+const fileStore = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY ? supabaseStore({ url: process.env.SUPABASE_URL, serviceKey: process.env.SUPABASE_SERVICE_KEY, bucket: process.env.SUPABASE_BUCKET || 'digital-files' }) : undefined;
 const marketing = { metaPixelId: process.env.META_PIXEL_ID || undefined, metaCapiToken: process.env.META_CAPI_TOKEN || undefined, metaTestEventCode: process.env.META_TEST_EVENT_CODE || undefined, siteUrl: process.env.SITE_URL ?? '' };
 
 if (prod && testMode) { console.error('TEST_MODE must not be on in production'); process.exit(1); }
@@ -27,7 +30,7 @@ const apple: AppleVerifier = { verify: async () => { throw new Error('Sign in wi
 
 const app = buildApp({
   pool: createPool(need('DATABASE_URL')), mailer, apple,
-  config: { cookieSecure: prod, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: pepper, sessionDays: 30, rateLimit: true, trustProxy: prod, testMode, marketing, digitalDir: process.env.DIGITAL_DIR || undefined },
+  config: { cookieSecure: prod, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: pepper, sessionDays: 30, rateLimit: true, trustProxy: prod, testMode, marketing, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
 });
 
 // One server for the API and both sites, so the browser talks to its own origin.

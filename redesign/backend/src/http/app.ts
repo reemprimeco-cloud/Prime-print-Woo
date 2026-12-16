@@ -9,10 +9,8 @@ import { createSession, destroySession, findSession } from '../auth/sessions.ts'
 import { can, type Role } from '../auth/permissions.ts';
 import { loadCatalog } from '../catalog.ts';
 import { createOrder, OrderError } from '../orders.ts';
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
-import { Readable } from 'node:stream';
+import { randomBytes } from 'node:crypto';
+import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '../storage.ts';
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard } from '../staffViews.ts';
@@ -29,7 +27,8 @@ export type AppConfig = {
   sessionDays: number;
   rateLimit: boolean;
   trustProxy: boolean;            // read the client IP from X-Forwarded-For (only behind your own proxy)
-  digitalDir?: string;            // folder holding the files of digital products (file storage comes later; until then this is the only source)
+  fileStore?: FileStore;          // where digital product files live (private Supabase bucket in production)
+  digitalDir?: string;            // development: a folder on disk, used when no fileStore is given
   marketing?: MarketingConfig;    // Meta pixel / server events / catalogue feed; all optional
   testMode?: boolean;             // TEST SITE: enables the fake payment button. Must be off in production.
 };
@@ -78,7 +77,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       const sameOrigin = (() => { try { return !!origin && new URL(origin).host === c.req.header('host'); } catch { return false; } })();   // site and API served together
       if (origin && !sameOrigin && !config.allowedOrigins.includes(origin)) return c.json({ error: 'BAD_ORIGIN', message: 'Request not allowed from this origin' }, 403);
       const ct = c.req.header('content-type') ?? '';
-      if (!ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
+      const rawUpload = c.req.method === 'PUT' && /^\/staff\/products\/\d+\/digital-file\/content$/.test(c.req.path) && c.req.header('x-prime-upload') === '1';   // a custom header cannot be sent cross-site without a CORS preflight, so this is as safe as JSON-only
+      if (!rawUpload && !ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
     }
     await next();
   });
@@ -254,6 +254,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     });
     return c.json({ order: out }, out.duplicate ? 200 : 201);
   });
+  const store: FileStore | null = config.fileStore ?? (config.digitalDir ? localStore(config.digitalDir) : null);
   /** Download of a paid digital product. The long random token in the link is the credential; it expires and has a download limit. */
   app.get('/downloads/:token', async c => {
     if (limited(c, 'downloads', 60)) return tooMany(c);
@@ -265,15 +266,12 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!d || d.stage === 'cancelled') return c.json({ error: 'NOT_FOUND', message: 'This download link is not valid' }, 404);
     if (d.expires_at.getTime() < Date.now()) return c.json({ error: 'EXPIRED', message: 'This download link has expired. Contact us and we will send a new one.' }, 410);
     if (d.used >= d.max_downloads) return c.json({ error: 'LIMIT_REACHED', message: 'The download limit for this link is used up. Contact us and we will reset it.' }, 410);
-    const root = config.digitalDir ? resolve(config.digitalDir) : null;
-    const file = root && d.key ? resolve(root, d.key) : null;
-    if (!root || !file || !file.startsWith(root + sep)) return c.json({ error: 'FILE_UNAVAILABLE', message: 'The file is not available yet. Contact us on WhatsApp.' }, 503);
-    const info = await stat(file).catch(() => null);
-    if (!info?.isFile()) return c.json({ error: 'FILE_UNAVAILABLE', message: 'The file is not available yet. Contact us on WhatsApp.' }, 503);
+    if (!d.key || !store) return c.json({ error: 'FILE_UNAVAILABLE', message: 'The file is not available yet. Contact us on WhatsApp.' }, 503);
+    const out = await store.serve(d.key, d.name ?? d.key.split('/').pop() ?? 'download');
+    if (!out) return c.json({ error: 'FILE_UNAVAILABLE', message: 'The file is not available yet. Contact us on WhatsApp.' }, 503);
     const took = await pool.query('UPDATE downloads SET used = used + 1 WHERE id = $1 AND used < max_downloads AND expires_at > now() RETURNING id', [d.id]);
-    if (!took.rows[0]) return c.json({ error: 'LIMIT_REACHED', message: 'The download limit for this link is used up.' }, 410);
-    const name = (d.name ?? d.key ?? 'download').replace(/[^\w.\- ]+/g, '_').slice(0, 120);
-    return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(info.size), 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
+    if (!took.rows[0]) { await out.body?.cancel().catch(() => undefined); return c.json({ error: 'LIMIT_REACHED', message: 'The download limit for this link is used up.' }, 410); }
+    return out;
   });
   /** A customer sees an order with the tracking token from their link, or when signed in as its owner. Anything else is "not found". */
   const orderFor = async (c: Context, number: string, forWrite = false) => {
@@ -371,6 +369,63 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { text } = z.object({ text: z.string().trim().min(1).max(1000) }).parse(await c.req.json());
     await pool.query("INSERT INTO order_events (order_id, actor_staff, kind, note) VALUES ($1,$2,'note',$3)", [Number(c.req.param('id')), actor.id, text]);
     return c.json({ ok: true }, 201);
+  });
+
+  // ───────────── digital product files (owner only) ─────────────
+  const needProducts = async (c: Context) => { const { actor } = await requireStaff(c); if (!can(actor.role, 'products.edit')) throw new FlowError('FORBIDDEN', 'Only the owner manages products'); return actor; };
+  const digitalProduct = async (id: number) => {
+    const p = (await pool.query<{ id: number; name_en: string; kind: string; digital: { storageKey?: string; fileName?: string; size?: number; downloadLimit?: number; expiryDays?: number } | null }>('SELECT id, name_en, kind, digital FROM products WHERE id = $1', [id])).rows[0];
+    if (!p) throw new FlowError('NOT_FOUND', 'Product not found');
+    if (p.kind !== 'digital') throw new FlowError('BAD_TRANSITION', 'This product is not a digital product');
+    return p;
+  };
+  app.get('/staff/digital-products', async c => {
+    await needProducts(c);
+    const rows = (await pool.query<{ id: number; name_en: string; name_ar: string | null; status: string; digital: { storageKey?: string; fileName?: string; size?: number; downloadLimit?: number; expiryDays?: number } | null }>("SELECT id, name_en, name_ar, status, digital FROM products WHERE kind = 'digital' ORDER BY id")).rows;
+    return c.json({ storage: store ? 'ready' : 'missing', maxMb: MAX_BYTES / 1048576, products: rows.map(r => ({ id: r.id, name: { en: r.name_en, ar: r.name_ar ?? r.name_en }, status: r.status, fileName: r.digital?.fileName ?? null, size: r.digital?.size ?? null, hasFile: !!r.digital?.storageKey, downloadLimit: r.digital?.downloadLimit ?? 5, expiryDays: r.digital?.expiryDays ?? 30 })) });
+  });
+  app.post('/staff/products/:id/digital-file/prepare', async c => {
+    await needProducts(c);
+    if (!store) throw new FlowError('BAD_TRANSITION', 'File storage is not set up on this server');
+    const id = Number(c.req.param('id')); await digitalProduct(id);
+    const b = z.object({ fileName: z.string().min(1).max(200), size: z.number().int().positive(), contentType: z.string().max(100).default('application/octet-stream') }).parse(await c.req.json());
+    const ext = b.fileName.split('.').pop()?.toLowerCase() ?? '';
+    if (!ALLOWED_EXT.includes(ext)) throw new FlowError('BAD_TRANSITION', `.${ext} files are not allowed. Allowed: ${ALLOWED_EXT.join(', ')}`);
+    if (b.size > MAX_BYTES) throw new FlowError('BAD_TRANSITION', `The file is larger than ${MAX_BYTES / 1048576} MB`);
+    const key = `digital/${id}/${randomBytes(6).toString('hex')}-${safeName(b.fileName)}`;
+    const upload = await store.prepareUpload(key, { contentType: b.contentType, size: b.size, localUrl: `/staff/products/${id}/digital-file/content?key=${encodeURIComponent(key)}` });
+    return c.json({ key, upload });
+  });
+  /** Local driver only: the bytes of an upload. With the Supabase driver the browser sends the file to the bucket directly. */
+  app.put('/staff/products/:id/digital-file/content', async c => {
+    await needProducts(c);
+    const id = Number(c.req.param('id')); await digitalProduct(id);
+    const key = c.req.query('key') ?? '';
+    if (!store?.save || !key.startsWith(`digital/${id}/`)) throw new FlowError('BAD_TRANSITION', 'Upload not allowed here');
+    const len = Number(c.req.header('content-length') ?? 0);
+    if (len > MAX_BYTES) throw new FlowError('BAD_TRANSITION', `The file is larger than ${MAX_BYTES / 1048576} MB`);
+    const n = await store.save(key, c.req.raw.body);
+    return c.json({ ok: true, size: n });
+  });
+  app.post('/staff/products/:id/digital-file/commit', async c => {
+    await needProducts(c);
+    if (!store) throw new FlowError('BAD_TRANSITION', 'File storage is not set up on this server');
+    const id = Number(c.req.param('id')); const p = await digitalProduct(id);
+    const b = z.object({ key: z.string().min(1).max(300), fileName: z.string().min(1).max(200) }).parse(await c.req.json());
+    if (!b.key.startsWith(`digital/${id}/`) || b.key.includes('..')) throw new FlowError('BAD_TRANSITION', 'Unknown file');
+    const info = await store.info(b.key);
+    if (!info || info.size < 1) throw new FlowError('NOT_FOUND', 'The upload did not arrive. Try again.');
+    const next = { ...(p.digital ?? {}), storageKey: b.key, fileName: safeName(b.fileName), size: info.size };
+    await pool.query('UPDATE products SET digital = $2 WHERE id = $1', [id, JSON.stringify(next)]);
+    if (p.digital?.storageKey && p.digital.storageKey !== b.key) await store.remove(p.digital.storageKey);   // the replaced file is deleted; links already sold now serve the new file
+    return c.json({ ok: true, fileName: next.fileName, size: info.size });
+  });
+  app.post('/staff/products/:id/digital-settings', async c => {
+    await needProducts(c);
+    const id = Number(c.req.param('id')); const p = await digitalProduct(id);
+    const b = z.object({ downloadLimit: z.number().int().min(1).max(50), expiryDays: z.number().int().min(1).max(365) }).parse(await c.req.json());
+    await pool.query('UPDATE products SET digital = $2 WHERE id = $1', [id, JSON.stringify({ ...(p.digital ?? {}), ...b })]);
+    return c.json({ ok: true });
   });
 
   // TEST SITE ONLY. Absent unless testMode is on, so a production build has no way to "pay" without the gateway.

@@ -1,0 +1,81 @@
+/**
+ * Where the files of digital products live. Two drivers, same interface:
+ *  - supabase: a PRIVATE bucket. The browser uploads straight to it with a one-time signed URL (so big files do not pass through the
+ *    serverless function), and customers download through a signed URL that lives 60 seconds. The service key stays on the server.
+ *  - local: a folder on the server's disk (development and tests).
+ * Nothing here is ever public: a file is reachable only through /downloads/:token, which counts the download first.
+ */
+import { createReadStream } from 'node:fs';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, resolve, sep } from 'node:path';
+import { Readable } from 'node:stream';
+
+export type UploadPlan = { method: 'PUT'; url: string; headers: Record<string, string>; direct: boolean };
+export type FileStore = {
+  prepareUpload(key: string, o: { contentType: string; size: number; localUrl: string }): Promise<UploadPlan>;
+  /** Size in bytes when the file exists, otherwise null. */
+  info(key: string): Promise<{ size: number } | null>;
+  /** A response that delivers the file as an attachment (a stream, or a short-lived redirect). */
+  serve(key: string, filename: string): Promise<Response | null>;
+  remove(key: string): Promise<void>;
+  /** local driver only: write the uploaded bytes. */
+  save?(key: string, body: ReadableStream<Uint8Array> | null): Promise<number>;
+};
+
+export const MAX_BYTES = 200 * 1024 * 1024;
+export const ALLOWED_EXT = ['pdf', 'zip', 'png', 'jpg', 'jpeg', 'svg', 'psd', 'ai', 'eps', 'tif', 'tiff', 'mp4', 'mov', 'mp3', 'wav', 'docx', 'xlsx', 'pptx', 'txt', 'csv'];
+export const safeName = (n: string) => n.normalize('NFKD').replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, '_').replace(/^\.+/, '').slice(0, 100) || 'file';
+
+export function localStore(dir: string): FileStore {
+  const root = resolve(dir);
+  const path = (key: string) => { const p = resolve(root, key); if (!p.startsWith(root + sep)) throw new Error('bad key'); return p; };
+  return {
+    prepareUpload: async (_k, o) => ({ method: 'PUT', url: o.localUrl, headers: { 'x-prime-upload': '1', 'content-type': 'application/octet-stream' }, direct: false }),
+    info: async key => { const s = await stat(path(key)).catch(() => null); return s?.isFile() ? { size: s.size } : null; },
+    serve: async (key, filename) => {
+      const s = await stat(path(key)).catch(() => null);
+      if (!s?.isFile()) return null;
+      return new Response(Readable.toWeb(createReadStream(path(key))) as ReadableStream, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(s.size), 'content-disposition': `attachment; filename="${safeName(filename)}"`, 'cache-control': 'no-store' } });
+    },
+    remove: async key => { await rm(path(key), { force: true }); },
+    save: async (key, body) => {
+      const p = path(key); await mkdir(dirname(p), { recursive: true });
+      if (!body) { await writeFile(p, ''); return 0; }
+      const chunks: Uint8Array[] = []; let n = 0;
+      const reader = body.getReader();
+      for (;;) { const { done, value } = await reader.read(); if (done) break; n += value.length; if (n > MAX_BYTES) throw new Error('too large'); chunks.push(value); }
+      await writeFile(p, Buffer.concat(chunks)); return n;
+    },
+  };
+}
+
+export function supabaseStore(o: { url: string; serviceKey: string; bucket?: string; fetchImpl?: typeof fetch }): FileStore {
+  const base = o.url.replace(/\/$/, '') + '/storage/v1', bucket = o.bucket ?? 'digital-files', f = o.fetchImpl ?? fetch;
+  const auth = { authorization: `Bearer ${o.serviceKey}`, apikey: o.serviceKey };
+  const enc = (key: string) => key.split('/').map(encodeURIComponent).join('/');
+  const call = (path: string, init: RequestInit = {}) => f(base + path, { ...init, headers: { ...auth, ...(init.headers as Record<string, string> | undefined) } });
+  return {
+    prepareUpload: async (key, o2) => {
+      const r = await call(`/object/upload/sign/${bucket}/${enc(key)}`, { method: 'POST' });
+      if (!r.ok) throw new Error(`storage refused the upload plan (HTTP ${r.status})`);
+      const j = await r.json() as { url?: string };
+      if (!j.url) throw new Error('storage returned no upload url');
+      return { method: 'PUT', url: base + j.url.replace(/^\/storage\/v1/, ''), headers: { 'content-type': o2.contentType || 'application/octet-stream' }, direct: true };
+    },
+    info: async key => {
+      const r = await call(`/object/info/${bucket}/${enc(key)}`);
+      if (!r.ok) return null;
+      const j = await r.json() as { size?: number; metadata?: { size?: number } };
+      return { size: Number(j.size ?? j.metadata?.size ?? 0) };
+    },
+    serve: async (key, filename) => {
+      const r = await call(`/object/sign/${bucket}/${enc(key)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: 60 }) });
+      if (!r.ok) return null;
+      const j = await r.json() as { signedURL?: string };
+      if (!j.signedURL) return null;
+      const url = base + j.signedURL.replace(/^\/storage\/v1/, '') + `&download=${encodeURIComponent(safeName(filename))}`;
+      return new Response(null, { status: 302, headers: { location: url, 'cache-control': 'no-store' } });
+    },
+    remove: async key => { await call(`/object/${bucket}/${enc(key)}`, { method: 'DELETE' }).catch(() => undefined); },
+  };
+}
