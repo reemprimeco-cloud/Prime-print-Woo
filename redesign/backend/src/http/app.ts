@@ -376,6 +376,21 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await audit(actor.id, 'staff.create', String(id), { email: b.email, role: b.role });
     return c.json({ ok: true, id }, 201);
   });
+  /** Deleting removes the account and its sessions. Their past actions stay in the order history and audit log, without a name link. */
+  app.delete('/staff/team/:id', async c => {
+    const actor = await needTeam(c);
+    const id = Number(c.req.param('id'));
+    if (id === actor.id) return c.json({ error: 'BAD_REQUEST', message: 'You cannot delete your own account' }, 422);
+    const target = (await pool.query<{ email: string; role: Role; active: boolean }>('SELECT email, role, active FROM staff WHERE id = $1', [id])).rows[0];
+    if (!target) throw new FlowError('NOT_FOUND', 'Account not found');
+    if (target.role === 'owner' && target.active) {
+      const others = (await pool.query<{ n: number }>("SELECT count(*)::int AS n FROM staff WHERE role = 'owner' AND active AND id <> $1", [id])).rows[0].n;
+      if (!others) return c.json({ error: 'BAD_REQUEST', message: 'There must be at least one active owner' }, 422);
+    }
+    await pool.query('DELETE FROM staff WHERE id = $1', [id]);
+    await audit(actor.id, 'staff.delete', String(id), { email: target.email });
+    return c.json({ ok: true });
+  });
   app.post('/staff/team/:id', async c => {
     const actor = await needTeam(c);
     const id = Number(c.req.param('id'));

@@ -27,6 +27,7 @@ export function LiveSettingsPage() {
     catch (e) { msg(e, t('Could not change the password', 'تعذّر تغيير كلمة المرور')); }
     setBusy(false);
   };
+  const remove = async (m: Member) => { if (!window.confirm(t(`Delete ${m.name} (${m.email})? This cannot be undone.`, `حذف ${m.name} (${m.email})؟ لا يمكن التراجع.`))) return; try { await api.del(`/staff/team/${m.id}`); notify(t('Account deleted.', 'تم حذف الحساب.')); await load(); } catch (e) { msg(e, t('Could not delete', 'تعذّر الحذف')); } };
   const update = async (id: number, body: object, ok: string) => { try { await api.post(`/staff/team/${id}`, body); notify(ok); await load(); } catch (e) { msg(e, t('Could not save', 'تعذّر الحفظ')); } };
   const create = async () => {
     try { await api.post('/staff/team', form); setAdd(false); setForm({ name: '', email: '', role: 'employee', password: '' }); notify(t('Account created. Give them the password in person.', 'تم إنشاء الحساب. أعطه كلمة المرور مباشرة.')); await load(); }
@@ -58,6 +59,7 @@ export function LiveSettingsPage() {
                 <div className="btns">
                   <button type="button" className="btn ghost sm" onClick={() => { setReset(m); setResetPw(gen()); }}>{t('New password', 'كلمة مرور جديدة')}</button>
                   {!m.self && <button type="button" className="btn ghost sm" onClick={() => update(m.id, { active: !m.active }, m.active ? t('Account switched off and signed out.', 'تم إيقاف الحساب.') : t('Account switched on.', 'تم تفعيل الحساب.'))}>{m.active ? t('Switch off', 'إيقاف') : t('Switch on', 'تفعيل')}</button>}
+                  {!m.self && <button type="button" className="btn danger-ghost sm" onClick={() => remove(m)}>{t('Delete', 'حذف')}</button>}
                 </div>
               </li>))}
           </ul>

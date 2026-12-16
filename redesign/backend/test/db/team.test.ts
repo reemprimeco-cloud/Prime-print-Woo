@@ -51,3 +51,17 @@ test('only the owner manages the team; the last owner cannot be removed; deactiv
   const list = await (await app.request('/staff/team', { headers: { cookie: owner } })).text();
   assert.ok(!list.includes('password'), 'no password data in the team list');
 });
+
+test('the owner can delete an account; never themselves or the last owner; employees cannot', { skip }, async () => {
+  const owner = await login('owner@example.com'), worker = await login('staff@example.com');
+  const made = await post(owner, '/staff/team', { email: 'gone@example.com', name: 'Gone', role: 'employee', password: 'a-long-password-1' });
+  const id = (await made.json()).id;
+  const del = (cookie: string, i: number) => app.request(`/staff/team/${i}`, { method: 'DELETE', headers: { cookie, 'content-type': 'application/json' } });
+  assert.equal((await del(worker, id)).status, 403);
+  assert.equal((await del(owner, id)).status, 200);
+  assert.equal(await login('gone@example.com', 'a-long-password-1'), '');
+  assert.equal((await del(owner, id)).status, 404);
+  const ownerId = (await pool!.query("SELECT id FROM staff WHERE email = 'owner@example.com'")).rows[0].id;
+  assert.equal((await del(owner, ownerId)).status, 422);
+  assert.ok((await pool!.query("SELECT 1 FROM audit_log WHERE action = 'staff.delete'")).rowCount);
+});

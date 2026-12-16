@@ -19,5 +19,6 @@ async function call<T>(method: string, path: string, body?: unknown, headers: Re
 }
 export const api = {
   get: <T = any>(path: string) => call<T>('GET', path),                                                          // eslint-disable-line @typescript-eslint/no-explicit-any
+  del: <T = any>(path: string) => call<T>('DELETE', path),                                                   // eslint-disable-line @typescript-eslint/no-explicit-any
   post: <T = any>(path: string, body: unknown = {}, headers?: Record<string, string>) => call<T>('POST', path, body, headers),   // eslint-disable-line @typescript-eslint/no-explicit-any
 };
