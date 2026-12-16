@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 
 /** Copies product photos from the old WordPress site into our own public storage bucket, a few at a time. */
 export type PhotoStore = { url: string; serviceKey: string; bucket: string; fetchImpl?: typeof fetch };
-const MAX_BYTES = 15 * 1024 * 1024;
+const MAX_BYTES = 25 * 1024 * 1024;
 const ALLOWED_HOSTS = new Set(['primekw.net', 'www.primekw.net', 'i0.wp.com']);
 
 const base = (s: PhotoStore) => s.url.replace(/\/$/, '');
