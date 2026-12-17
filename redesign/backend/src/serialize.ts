@@ -23,8 +23,8 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
   const ids = products.map(p => p.id);
   const tiers = (await db.query<{ product_id: number; qty: number; base_price: number }>('SELECT product_id, qty, base_price FROM price_tiers WHERE product_id = ANY($1) ORDER BY qty', [ids])).rows;
   const groups = (await db.query<{ id: number; product_id: number; key: string; kind: string; label_en: string; label_ar: string; required: boolean }>('SELECT id, product_id, key, kind, label_en, label_ar, required FROM option_groups WHERE product_id = ANY($1) ORDER BY position, id', [ids])).rows;
-  const values = (await db.query<{ group_id: number; key: string; label_en: string; label_ar: string; mult: number; add_price: number; is_default: boolean }>(
-    'SELECT v.group_id, v.key, v.label_en, v.label_ar, v.mult, v.add_price, v.is_default FROM option_values v JOIN option_groups g ON g.id = v.group_id WHERE g.product_id = ANY($1) ORDER BY v.position, v.id', [ids])).rows;
+  const values = (await db.query<{ group_id: number; key: string; label_en: string; label_ar: string; mult: number; add_price: number; is_default: boolean; image: string | null }>(
+    'SELECT v.group_id, v.key, v.label_en, v.label_ar, v.mult, v.add_price, v.is_default, v.image FROM option_values v JOIN option_groups g ON g.id = v.group_id WHERE g.product_id = ANY($1) ORDER BY v.position, v.id', [ids])).rows;
   const images = (await db.query<{ product_id: number; storage_key: string; source_url: string | null }>('SELECT pi.product_id, m.storage_key, m.source_url FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = ANY($1) ORDER BY pi.position', [ids])).rows;
   return products.map(p => {
     const t = tiers.filter(x => x.product_id === p.id);
@@ -37,7 +37,7 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
       tiers: t.map(x => ({ qty: x.qty, price: x.base_price })),
       options: groups.filter(g => g.product_id === p.id).map(g => ({
         key: g.key, kind: g.kind, required: g.required, label: { en: g.label_en, ar: g.label_ar },
-        values: values.filter(v => v.group_id === g.id).map(v => ({ key: v.key, label: { en: v.label_en, ar: v.label_ar }, mult: v.mult, add: v.add_price, isDefault: v.is_default })),
+        values: values.filter(v => v.group_id === g.id).map(v => ({ key: v.key, label: { en: v.label_en, ar: v.label_ar }, mult: v.mult, add: v.add_price, isDefault: v.is_default, image: v.image ?? undefined })),
       })),
       images: images.filter(i => i.product_id === p.id).map(i => mediaRef(i)),
     };

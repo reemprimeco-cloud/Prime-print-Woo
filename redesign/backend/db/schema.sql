@@ -138,6 +138,7 @@ CREATE TABLE option_values (
   add_price   numeric(10,3) NOT NULL DEFAULT 0,
   is_default  boolean NOT NULL DEFAULT false,
   position    int NOT NULL DEFAULT 0,
+  image       text,                         -- a picture of this choice (for example one design of a ready-made cup): a file name under /img or a full URL
   UNIQUE (group_id, key)
 );
 

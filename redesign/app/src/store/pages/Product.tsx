@@ -14,12 +14,13 @@ import { useStore, type CartLine } from '../state';
 
 const ACCEPT = ['pdf', 'ai', 'eps', 'png', 'jpg', 'jpeg', 'tif', 'tiff'];
 
-function Gallery({ images, name }: { images: string[]; name: string }) {
+function Gallery({ images, name, focus }: { images: string[]; name: string; focus?: string }) {
   const { lang } = useLang();
   const [ref, api] = useEmblaCarousel({ direction: lang === 'ar' ? 'rtl' : 'ltr' });
   const [i, setI] = useState(0);
   useEffect(() => { if (!api) return; const on = () => setI(api.selectedScrollSnap()); api.on('select', on); return () => { api.off('select', on); }; }, [api]);
   useEffect(() => { api?.reInit({ direction: lang === 'ar' ? 'rtl' : 'ltr' }); }, [api, lang]);
+  useEffect(() => { if (!api || !focus) return; const k = images.indexOf(focus); if (k >= 0) api.scrollTo(k); }, [api, focus, images]);   // choosing a design shows its picture
   return (
     <div className="gallery">
       <div className="embla g-main" ref={ref}>
@@ -101,13 +102,17 @@ export default function ProductPage({ slug }: { slug: string }) {
   const waAsk = t(`Hi Prime Printing, I have a question about ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}, ${price.qty} pcs, ${money(price.total)}.`, `مرحباً برايم للطباعة، عندي سؤال عن ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}، ${price.qty} قطعة، ${money(price.total)}.`);
   const waQuote = t(`Hi Prime Printing, I'd like a quote for ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}, around ${price.qty} pcs.`, `مرحباً برايم للطباعة، أرغب بعرض سعر لـ ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}، بحدود ${price.qty} قطعة.`);
 
+  // ready-made designs: one picture per design, shown as cards and in the gallery
+  const designGroup = p.readyMade ? p.options.find(o => o.values.length >= 2 && o.values.some(v => v.image)) : undefined;
+  const designImages = designGroup ? designGroup.values.map(v => v.image).filter((x): x is string => !!x) : [];
+  const chosenImage = designGroup?.values.find(v => v.id === sel[designGroup.id])?.image;
   const related = products.filter(x => x.id !== p.id && x.status === 'published' && (x.cat === p.cat || x.sold > 400)).slice(0, 6);
 
   return (
     <div className="wrap page">
       <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to={`shop/${p.cat}`}>{t('Shop', 'المتجر')}</A><span>/</span><span>{tx(p.name)}</span></nav>
       <div className="pdp">
-        <div className="pdp-media"><Gallery images={p.images} name={tx(p.name)} /></div>
+        <div className="pdp-media"><Gallery images={designImages.length ? [...designImages, ...p.images.filter(x => !designImages.includes(x))] : p.images} name={tx(p.name)} focus={chosenImage} /></div>
 
         <div className="pdp-main">
           {p.badge && <span className="badge static">{tx(p.badge)}</span>}
@@ -126,6 +131,18 @@ export default function ProductPage({ slug }: { slug: string }) {
             <div className="cfg" role="list">
               {p.options.map(o => {
                 // a ready-made design with several looks: show every look at once, so the customer sees what they can pick
+                if (p.readyMade && o === designGroup) return (
+                  <div className="opt" role="listitem" key={o.id}>
+                    <div className="opt-h"><span>{tx(o.label)}</span></div>
+                    <div className="design-grid" role="radiogroup" aria-label={tx(o.label)}>
+                      {o.values.map(v => (
+                        <button key={v.id} type="button" role="radio" aria-checked={sel[o.id] === v.id} className={sel[o.id] === v.id ? 'on' : ''} onClick={() => setSel(s => ({ ...s, [o.id]: v.id }))}>
+                          {v.image && <img src={img(v.image)} alt="" loading="lazy" />}<span>{tx(v.label)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
                 if (p.readyMade && o.values.length >= 2) return (
                   <div className="opt" role="listitem" key={o.id}>
                     <div className="opt-h"><span>{tx(o.label)}</span></div>

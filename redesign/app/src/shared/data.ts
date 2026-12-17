@@ -8,7 +8,7 @@ import type { L10n } from './i18n';
 
 export const img = (f: string) => (/^https?:/.test(f) ? f : `./img/${f}`);
 
-export type OptionValue = { id: string; label: string; mult?: number; add?: number };
+export type OptionValue = { id: string; label: string; mult?: number; add?: number; image?: string };
 export type OptionGroup = { id: string; label: string; values: OptionValue[] };
 /** simple: one price, no choices. variable: choices (size, paper, finish…) and quantity tiers. digital: a file the customer downloads after paying; nothing is printed or delivered. */
 export type ProductKind = 'simple' | 'variable' | 'digital';

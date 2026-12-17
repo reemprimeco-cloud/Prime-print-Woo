@@ -722,3 +722,9 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 :where(a, button, input, select, textarea, summary, [role=tab], [role=button], [tabindex]):focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; border-radius: 6px; }
 /* phone: the sticky bar at the bottom already has the price and the main action, so the card keeps only the details */
 @media (max-width: 860px) { .buy-card > .btn.primary.lg { display: none; } }
+
+/* ready-made designs: a card per design, with its picture */
+.design-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.design-grid button { display: grid; gap: 6px; padding: 6px 6px 9px; border: 1.5px solid var(--line, #d9e0e8); border-radius: 12px; background: #fff; text-align: center; color: var(--navy); font-size: 13px; line-height: 1.25; }
+.design-grid button img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--bg-soft); }
+.design-grid button.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; font-weight: 600; }

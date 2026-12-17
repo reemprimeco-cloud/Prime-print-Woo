@@ -5,7 +5,7 @@ type ApiProduct = {
   id: number; slug: string; category: string | null; name: { en: string; ar: string }; short: { en: string; ar: string }; badge: { en: string; ar: string } | null;
   kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; designerEnabled: boolean; readyMade?: boolean; inStock: boolean; fromPrice: number | null;
   tiers: { qty: number; price: number }[]; images: string[];
-  options: { key: string; kind: string; label: { en: string }; values: { key: string; label: { en: string }; mult: number; add: number }[] }[];
+  options: { key: string; kind: string; label: { en: string }; values: { key: string; label: { en: string }; mult: number; add: number; image?: string }[] }[];
 };
 const CALC: Record<string, Product['calc']> = { paper_sticker: 'paper_sticker', pp_sticker: 'pp_sticker', uv_dtf: 'uv_dtf', diecut_cards: 'diecut_cards' };
 
@@ -15,7 +15,7 @@ export async function hydrateCatalog() {
   const old = new Map(products.map(p => [p.id, p]));
   products.splice(0, products.length, ...list.map((a): Product => {
     const o = old.get(a.id);
-    const options: OptionGroup[] = a.options.filter(g => g.kind === 'choice').map(g => ({ id: g.key, label: g.label.en, values: g.values.map(v => ({ id: v.key, label: v.label.en, ...(v.mult !== 1 ? { mult: v.mult } : {}), ...(v.add ? { add: v.add } : {}) })) }));
+    const options: OptionGroup[] = a.options.filter(g => g.kind === 'choice').map(g => ({ id: g.key, label: g.label.en, values: g.values.map(v => ({ id: v.key, label: v.label.en, ...(v.mult !== 1 ? { mult: v.mult } : {}), ...(v.add ? { add: v.add } : {}), ...(v.image ? { image: v.image } : {}) })) }));
     return {
       id: a.id, slug: a.slug, cat: a.category ?? '', status: 'published', stock: a.inStock ? 'in' : 'out', sold: o?.sold ?? 0, arStatus: 'reviewed',
       name: a.name, short: a.short, images: a.images.length ? a.images : o?.images ?? [], badge: a.badge ?? undefined,
