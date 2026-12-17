@@ -256,7 +256,6 @@ export default function ProductPage({ slug }: { slug: string }) {
 
       <div className="buybar only-m">
         <div><Price value={price.total} className="bb-price" />{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
-        <WaLink text={waAsk} icon className="btn ghost" />
         {quoteMode
           ? <a className="btn primary" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote', 'اطلب عرض سعر')}</a>
           : <button type="button" className="btn primary" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : t('Upload file', 'ارفع الملف')}</button>}
