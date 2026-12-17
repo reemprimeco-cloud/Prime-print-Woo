@@ -20,7 +20,7 @@ export default function ShopPage({ cat }: { cat?: string }) {
   const [designer, setDesigner] = useState(false);
   const [sort, setSort] = useState<Sort>('popular');
   const [sheet, setSheet] = useState(false);
-  const wheel = typeof location !== 'undefined' && location.hash.includes('wheel=1');   // preview only, until the design is approved
+  const wheel = true;
   const [listMode, setListMode] = useState(false);
 
   const current = categories.find(c => c.id === cat);
