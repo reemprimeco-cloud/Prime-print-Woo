@@ -94,6 +94,10 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
   for (let i = 0; i < input.lines.length; i++) {
     const l = input.lines[i], p = catalog.get(l.productId)!, pl = priced.lines[i];
     const spec = await specOf(db, l);
+    for (const x of pl.lines.filter(x => (p.extras ?? []).some(f => (f.label.en || f.label.ar) === x.group))) {   // what the customer filled in for the extra fields
+      const f = (p.extras ?? []).find(f => (f.label.en || f.label.ar) === x.group)!; const opt = f.options?.find(o => (o.label.en || o.label.ar) === x.value);
+      spec.push({ group: { en: f.label.en || f.label.ar, ar: f.label.ar || f.label.en }, value: opt ? { en: opt.label.en || opt.label.ar, ar: opt.label.ar || opt.label.en } : { en: x.value, ar: x.value } });
+    }
     await db.query(
       `INSERT INTO order_items (order_id, product_id, product_name_en, product_name_ar, qty, unit_price, line_total, spec, config, artwork_kind, position)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,

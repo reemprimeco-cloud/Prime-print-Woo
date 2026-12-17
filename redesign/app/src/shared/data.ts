@@ -8,6 +8,7 @@ import type { L10n } from './i18n';
 
 export const img = (f: string) => (/^https?:/.test(f) ? f : `./img/${f}`);
 
+export type ExtraField = { key: string; type: 'note' | 'text' | 'textarea' | 'date' | 'choice' | 'multi'; label: L10n; required?: boolean; options?: { key: string; label: L10n; price: number }[] };
 export type OptionValue = { id: string; label: string; mult?: number; add?: number; image?: string };
 export type OptionGroup = { id: string; label: string; values: OptionValue[] };
 /** simple: one price, no choices. variable: choices (size, paper, finish…) and quantity tiers. digital: a file the customer downloads after paying; nothing is printed or delivered. */
@@ -17,6 +18,8 @@ export type Product = {
   kind?: ProductKind;
   /** The design is Prime's own (cups, themes…): no customer file to upload. */
   readyMade?: boolean;
+  /** Extra fields at checkout (custom text, event date, add-ons with a price) and whether a design can be sent with a simple product. */
+  extras?: ExtraField[]; allowArtwork?: boolean;
   /** Free labels for filtering in the back office. */
   tags?: string[];
   /** Priced by the paper-bag calculator (size, paper, handle). */

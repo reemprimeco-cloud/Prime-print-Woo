@@ -1,10 +1,49 @@
-import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
+import { PricingError, kwd, type CatalogProduct, type ExtraField, type LineInput, type PricedLine } from './types.ts';
 import { priceTiered } from './tiered.ts';
 import { priceBag } from './paperBag.ts';
 import { priceDiecut } from './diecut.ts';
 import { pricePaperSticker, pricePpSticker, priceUvDtf } from './stickers.ts';
 
 export function priceLine(p: CatalogProduct | undefined, input: LineInput): PricedLine {
+  const priced = priceBase(p, input);
+  return applyExtras(p!, input, priced);
+}
+
+const TODAY = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);   // today in Kuwait (UTC+3)
+
+/** Checks what the customer filled in for the product's extra fields and adds the fixed fees of the options they picked. Prices come from the product, never from the browser. */
+function applyExtras(p: CatalogProduct, input: LineInput, priced: PricedLine): PricedLine {
+  const fields = (p.extras ?? []).filter((f: ExtraField) => f.type !== 'note');
+  const given = input.extras ?? {};
+  for (const k of Object.keys(given)) if (!fields.some(f => f.key === k)) throw new PricingError('UNKNOWN_OPTION', 'This product does not have that field', k);
+  if (!fields.length) return priced;
+  let fee = 0; const lines = [...priced.lines];
+  for (const f of fields) {
+    const v = given[f.key]; const label = f.label.en || f.label.ar;
+    const empty = v == null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);
+    if (empty) { if (f.required) throw new PricingError('MISSING_OPTION', `${label} is required`, f.key); continue; }
+    if (f.type === 'text' || f.type === 'textarea') {
+      if (typeof v !== 'string' || v.length > (f.type === 'text' ? 120 : 600)) throw new PricingError('UNKNOWN_VALUE', `${label} is too long`, f.key);
+      lines.push({ group: label, value: v.trim(), delta: 0 });
+    } else if (f.type === 'date') {
+      if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v))) throw new PricingError('UNKNOWN_VALUE', `${label}: choose a valid date`, f.key);
+      if (v < TODAY()) throw new PricingError('UNKNOWN_VALUE', `${label}: the date has passed`, f.key);
+      lines.push({ group: label, value: v, delta: 0 });
+    } else {
+      const keys = f.type === 'multi' ? (Array.isArray(v) ? v : [v]) : [Array.isArray(v) ? v[0] : v];
+      if (f.type === 'choice' && Array.isArray(v) && v.length > 1) throw new PricingError('UNKNOWN_VALUE', `${label}: choose one`, f.key);
+      for (const ok of new Set(keys)) {
+        const o = f.options?.find(x => x.key === ok); if (!o) throw new PricingError('UNKNOWN_VALUE', `${label}: that choice is not offered`, f.key);
+        fee += o.price; lines.push({ group: label, value: o.label.en || o.label.ar, delta: o.price });
+      }
+    }
+  }
+  if (!fee && lines.length === priced.lines.length) return priced;
+  const total = kwd(priced.total + fee);
+  return { ...priced, total, unit: kwd(total / priced.qty), lines };
+}
+
+function priceBase(p: CatalogProduct | undefined, input: LineInput): PricedLine {
   if (!p || p.status !== 'published' || !p.inStock) throw new PricingError('PRODUCT_UNAVAILABLE', 'This product is not available');
   if (p.kind === 'simple' || p.kind === 'digital') return priceSingle(p, input);
   switch (p.pricingModel) {

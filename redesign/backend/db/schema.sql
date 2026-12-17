@@ -84,6 +84,8 @@ CREATE TABLE products (
   turnaround_days int  NOT NULL DEFAULT 2 CHECK (turnaround_days >= 0),  -- working days after file approval
   requires_proof  boolean NOT NULL DEFAULT false,       -- optional proof, per product
   designer_enabled boolean NOT NULL DEFAULT false,      -- "Design online" available
+  extras          jsonb NOT NULL DEFAULT '[]'::jsonb,   -- extra fields at checkout (custom text, event date, add-ons with a price): [{key,type,label,required,options}]
+  allow_artwork   boolean NOT NULL DEFAULT false,       -- a simple product that still lets the customer send a design
   ready_made      boolean NOT NULL DEFAULT false,       -- the design is ours (cups, themes…): the customer picks options and buys, no file to upload
   min_order_total numeric(10,3),
   ship_weight_g   int CHECK (ship_weight_g IS NULL OR ship_weight_g > 0),   -- weight of one unit; international rates need it

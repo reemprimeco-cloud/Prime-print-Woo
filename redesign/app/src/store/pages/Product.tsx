@@ -52,7 +52,7 @@ export default function ProductPage({ slug }: { slug: string }) {
   const [bag, setBag] = useState<BagResult | null>(null);
   const calc = p.calc;
   const [st, setSt] = useState<StickerResult | null>(null);
-  const price = useMemo(() => {
+  const price0 = useMemo(() => {
     if (single) { const u = p.price ?? p.tiers[0]?.[1] ?? 0; return { base: u, total: Math.round(u * qty1 * 1000) / 1000, unit: u, qty: qty1, lines: [] as { label: string; value: string; delta: number }[] }; }
     if (calc && st) return { base: st.total, total: st.total, unit: st.unit, qty: st.qty, lines: st.spec.map(v => ({ label: '', value: v, delta: 0 })) };
     if (!isBag || !bag) return priceOf(p, sel);
@@ -63,6 +63,22 @@ export default function ProductPage({ slug }: { slug: string }) {
       { label: 'Handle', value: bag.handle.label.en, delta: 0 },
     ] };
   }, [p, sel, isBag, bag, calc, st, single, qty1]);
+
+  // extra fields (custom text, event date, add-ons with a price): the fee of what is picked is added to the total
+  const [ex, setEx] = useState<Record<string, string | string[]>>({});
+  useEffect(() => { setEx({}); }, [p.id]);
+  const fields = (p.extras ?? []).filter(f => f.type !== 'note');
+  const picked = fields.flatMap(f => (f.type === 'choice' || f.type === 'multi') ? ([] as string[]).concat(ex[f.key] ?? []).map(k => ({ f, o: f.options?.find(o => o.key === k) })).filter((x): x is { f: typeof f; o: NonNullable<typeof x.o> } => !!x.o) : []);
+  const extrasFee = Math.round(picked.reduce((s, x) => s + x.o.price, 0) * 1000) / 1000;
+  const price = extrasFee ? { ...price0, total: Math.round((price0.total + extrasFee) * 1000) / 1000, lines: [...price0.lines, ...picked.map(x => ({ label: tx(x.f.label), value: x.o.label as never, delta: x.o.price }))] } : price0;
+  const filled = (f: (typeof fields)[number]) => { const v = ex[f.key]; return Array.isArray(v) ? v.length > 0 : !!v?.trim(); };
+  const exClean = Object.fromEntries(fields.filter(filled).map(f => [f.key, ex[f.key]!]));
+  const extraSpec = fields.filter(filled).flatMap(f => {
+    const v = ex[f.key]!;
+    if (f.type === 'choice' || f.type === 'multi') return ([] as string[]).concat(v).map(k => f.options?.find(o => o.key === k)).filter(Boolean).map(o => ({ en: `${f.label.en}: ${o!.label.en}`, ar: `${f.label.ar}: ${o!.label.ar}` }));
+    return [{ en: `${f.label.en}: ${v as string}`, ar: `${f.label.ar}: ${v as string}` }];
+  });
+  useEffect(() => { if (p.allowArtwork) setArt('later'); }, [p.id, p.allowArtwork]);   // sending a design is optional for these
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
   const [file, setFile] = useState<{ name: string; size: number; progress: number } | null>(null);
@@ -82,10 +98,16 @@ export default function ProductPage({ slug }: { slug: string }) {
     const id = window.setInterval(() => { pr = Math.min(100, pr + 12 + Math.random() * 18); setFile(x => (x ? { ...x, progress: pr } : x)); if (pr >= 100) window.clearInterval(id); }, 160);
   };
 
-  const noFile = single || !!p.readyMade;   // ready-made designs are bought as they are
+  const noFile = (single && !p.allowArtwork) || !!p.readyMade;   // ready-made designs are bought as they are
   const canAdd = noFile || art !== 'upload' || (file && file.progress >= 100);
   const onAdd = () => {
-    if (single) { add(p, sel, { kind: 'later' }, { total: price.total, qty: qty1, spec: [], api: {} }); showToast(t('Added to cart', 'أُضيف إلى السلة')); return; }
+    const miss = fields.find(f => f.required && !filled(f));
+    if (miss) { setErr(t(`Please fill in: ${miss.label.en}`, `يرجى تعبئة: ${miss.label.ar}`)); document.getElementById(`ex-${miss.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    if (single) {
+      if (p.allowArtwork && !canAdd) { setErr(t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+      add(p, sel, p.allowArtwork ? { kind: art, file: file?.name } : { kind: 'later' }, { total: price.total, qty: qty1, spec: extraSpec, api: Object.keys(exClean).length ? { extras: exClean } : {} });
+      showToast(t('Added to cart', 'أُضيف إلى السلة')); return;
+    }
     if (calc && st && !st.valid) { setErr(st.error); return; }
     if (isBag && bag && !bag.valid) { setErr(t('Check the bag size: it is outside the limits.', 'راجع مقاس الكيس، فهو خارج الحدود المسموحة.')); return; }
     if (!canAdd) {
@@ -93,7 +115,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       return;
     }
-    add(p, sel, p.readyMade ? { kind: 'later' } : { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : undefined);
+    add(p, sel, p.readyMade ? { kind: 'later' } : { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -196,6 +218,21 @@ export default function ProductPage({ slug }: { slug: string }) {
               <small className="muted">{t('Bigger runs cost less per piece.', 'كلما زادت الكمية قلّ سعر القطعة.')}</small>
             </div>
             </>}
+
+            {(p.extras?.length ?? 0) > 0 && kind !== 'digital' && <div className="opt extras">
+              {(p.extras ?? []).map(f => f.type === 'note' ? <p key={f.key} className="hint ex-note">{tx(f.label)}</p> : (
+                <div className="ex-f" key={f.key} id={`ex-${f.key}`}>
+                  <div className="opt-h"><span>{tx(f.label)}{f.required ? ' *' : ''}</span></div>
+                  {f.type === 'text' && <input className="inp" value={(ex[f.key] as string) ?? ''} maxLength={120} onChange={e => setEx(s => ({ ...s, [f.key]: e.target.value }))} />}
+                  {f.type === 'textarea' && <textarea className="inp" rows={3} value={(ex[f.key] as string) ?? ''} maxLength={600} onChange={e => setEx(s => ({ ...s, [f.key]: e.target.value }))} />}
+                  {f.type === 'date' && <input className="inp" type="date" min={new Date().toISOString().slice(0, 10)} value={(ex[f.key] as string) ?? ''} onChange={e => setEx(s => ({ ...s, [f.key]: e.target.value }))} />}
+                  {(f.type === 'choice' || f.type === 'multi') && <div className="ex-opts" role={f.type === 'choice' ? 'radiogroup' : 'group'}>
+                    {f.options?.map(o => { const cur = ([] as string[]).concat(ex[f.key] ?? []); const on = cur.includes(o.key);
+                      return <button key={o.key} type="button" aria-pressed={on} className={on ? 'on' : ''} onClick={() => setEx(s => ({ ...s, [f.key]: f.type === 'multi' ? (on ? cur.filter(k => k !== o.key) : [...cur, o.key]) : (on && !f.required ? '' : o.key) }))}>
+                        <span>{tx(o.label)}</span>{o.price !== 0 && <small className="num">{o.price > 0 ? '+' : ''}{money(o.price, { bare: true })}</small>}</button>; })}
+                  </div>}
+                </div>))}
+            </div>}
 
             {!noFile && <div className="opt" id="artwork">
               <div className="opt-h"><span>{t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}</span></div>

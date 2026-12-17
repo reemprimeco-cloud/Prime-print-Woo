@@ -728,3 +728,12 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .design-grid button { display: grid; gap: 6px; padding: 6px 6px 9px; border: 1.5px solid var(--line, #d9e0e8); border-radius: 12px; background: #fff; text-align: center; color: var(--navy); font-size: 13px; line-height: 1.25; }
 .design-grid button img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--bg-soft); }
 .design-grid button.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; font-weight: 600; }
+
+/* extra fields: custom text, event date, add-ons */
+.extras { display: grid; gap: 14px; }
+.ex-note { margin: 0; color: var(--ink-2); }
+.ex-f .inp { width: 100%; }
+.ex-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ex-opts button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1.5px solid var(--line, #d9e0e8); border-radius: 12px; background: #fff; color: var(--navy); font-size: 14px; }
+.ex-opts button.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; font-weight: 600; }
+.ex-opts button small { color: var(--ink-2); }

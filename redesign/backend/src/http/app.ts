@@ -57,6 +57,7 @@ const phone = z.string().trim().max(30);
 const line = z.object({
   productId: z.number().int().positive(), qty: z.number().int().positive().max(1_000_000),
   options: z.record(z.string(), z.string()).optional(),
+  extras: z.record(z.string().max(60), z.union([z.string().max(600), z.array(z.string().max(80)).max(30)])).optional(),
   bag: z.object({ w: z.number(), h: z.number(), d: z.number(), paper: z.string(), handle: z.string() }).optional(),
   sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional() }).optional(),
   diecut: z.object({ w: z.number(), h: z.number(), lamination: z.enum(['', 'matt', 'gloss']).optional(), sides: z.enum(['single', 'double']).optional(), shape: z.string().max(30).optional() }).optional(),

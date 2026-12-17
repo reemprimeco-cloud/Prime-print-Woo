@@ -1,9 +1,9 @@
 import { api } from '../shared/api';
-import { categories, products, type OptionGroup, type Product } from '../shared/data';
+import { categories, products, type ExtraField, type OptionGroup, type Product } from '../shared/data';
 
 type ApiProduct = {
   id: number; slug: string; category: string | null; name: { en: string; ar: string }; short: { en: string; ar: string }; badge: { en: string; ar: string } | null;
-  kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; designerEnabled: boolean; readyMade?: boolean; inStock: boolean; fromPrice: number | null;
+  kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; designerEnabled: boolean; readyMade?: boolean; allowArtwork?: boolean; extras?: ExtraField[]; inStock: boolean; fromPrice: number | null;
   tiers: { qty: number; price: number }[]; images: string[];
   options: { key: string; kind: string; label: { en: string }; values: { key: string; label: { en: string }; mult: number; add: number; image?: string }[] }[];
 };
@@ -21,7 +21,7 @@ export async function hydrateCatalog() {
       name: a.name, short: a.short, images: a.images.length ? a.images : o?.images ?? [], badge: a.badge ?? undefined,
       tiers: a.tiers.length ? a.tiers.map(t => [t.qty, t.price] as [number, number]) : o?.tiers ?? [[1, 0]],
       kind: a.kind, price: a.kind && a.kind !== 'variable' ? a.tiers[0]?.price : undefined, digital: a.digital ?? undefined,
-      options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled, readyMade: a.readyMade || undefined, calc: CALC[a.pricingModel], bag: a.pricingModel === 'paper_bag' || undefined,
+      options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled, readyMade: a.readyMade || undefined, allowArtwork: a.allowArtwork || undefined, extras: a.extras?.length ? a.extras : undefined, calc: CALC[a.pricingModel], bag: a.pricingModel === 'paper_bag' || undefined,
     };
   }));
   categories.splice(0, categories.length, ...cats.map(c => ({ id: c.id, name: c.name, img: c.img ?? '', count: c.count })));

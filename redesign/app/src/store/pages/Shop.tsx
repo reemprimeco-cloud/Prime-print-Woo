@@ -32,15 +32,10 @@ export default function ShopPage({ cat }: { cat?: string }) {
 
   const toggle = (id: string) => setCats(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
   const reset = () => { setCats([]); setMax(MAXP); setFast(false); setDesigner(false); setQ(''); };
-  const active = cats.length + (max < MAXP ? 1 : 0) + (fast ? 1 : 0) + (designer ? 1 : 0);
+  const active = (max < MAXP ? 1 : 0) + (fast ? 1 : 0) + (designer ? 1 : 0);
 
   const filters = (
     <div className="filters">
-      <fieldset><legend>{t('Category', 'الفئة')}</legend>
-        {categories.map(c => (
-          <label key={c.id} className="check"><input type="checkbox" checked={cats.includes(c.id)} onChange={() => toggle(c.id)} /><span>{tx(c.name)}</span><small className="muted num">{c.count}</small></label>
-        ))}
-      </fieldset>
       <fieldset><legend>{t('Starting price', 'السعر الابتدائي')}</legend>
         <input type="range" min={5} max={MAXP} step={1} value={max} onChange={e => setMax(+e.target.value)} aria-label={t('Maximum starting price', 'أعلى سعر ابتدائي')} />
         <div className="range-l muted"><span>{t('Up to', 'حتى')} <b className="num">{max === MAXP ? t('any', 'الكل') : `${max}.000`}</b> {max < MAXP && t('KWD', 'د.ك')}</span></div>

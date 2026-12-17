@@ -4,6 +4,13 @@ export type OptionGroupRow = { key: string; kind: 'choice' | 'addon_text' | 'add
 export type PriceTierRow = { qty: number; base: number };
 export type PricingModel = 'tiered' | 'area_formula' | 'paper_bag' | 'diecut_cards' | 'paper_sticker' | 'pp_sticker' | 'uv_dtf';
 
+/** Extra fields a product asks for at checkout (custom text, event date, add-ons with a price…), imported from the old store's add-on forms. */
+export type ExtraField = {
+  key: string; type: 'note' | 'text' | 'textarea' | 'date' | 'choice' | 'multi';
+  label: { en: string; ar: string }; required?: boolean;
+  options?: { key: string; label: { en: string; ar: string }; price: number }[];   // choice and multi: a fixed fee per order line for each option picked
+};
+
 export type CatalogProduct = {
   id: number;
   status: 'draft' | 'published' | 'archived';
@@ -15,6 +22,7 @@ export type CatalogProduct = {
   minOrderTotal?: number | null;
   tiers: PriceTierRow[];
   groups: OptionGroupRow[];
+  extras?: ExtraField[];
 };
 
 /** What the browser sends for one cart line. Only inputs, never prices. */
@@ -22,6 +30,7 @@ export type LineInput = {
   productId: number;
   qty: number;
   options?: Record<string, string>;   // group key → value key
+  extras?: Record<string, string | string[]>;   // extra field key → text, date, option key, or option keys
   bag?: { w: number; h: number; d: number; paper: string; handle: string };
   /** Stickers and UV DTF: size in cm, plus optional lamination (stickers) or cutting (UV DTF). `shape` is recorded for production and never changes the price. */
   /** Die-cut cards: size in cm, lamination (none / matt / gloss), sides, and shape (recorded, never priced). */
