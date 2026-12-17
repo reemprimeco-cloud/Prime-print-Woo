@@ -25,6 +25,7 @@ import { ARTWORK_EXT, MAX_FILES_PER_ITEM, purgeExpiredFiles, UPLOAD_STAGES } fro
 import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../deletion.ts';
 import { legacyTarget } from '../legacyUrls.ts';
 import { importProductTexts } from '../importTexts.ts';
+import { authUrl, disconnect as qbDisconnect, finishConnect, makeState, qbStatus, readState, runSync as qbRun } from '../quickbooks.ts';
 import { copyPhotos, photoStatus, type PhotoStore } from '../mediaCopy.ts';
 
 export type Mailer = { sendLoginCode(email: string, code: string, lang: 'ar' | 'en'): Promise<void> };
@@ -173,7 +174,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     c.header('content-type', 'application/xml; charset=utf-8'); c.header('cache-control', 'public, max-age=900');
     return c.body(await metaFeedXml(pool, m, c.req.query('lang') === 'ar' ? 'ar' : 'en'));
   });
-  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); };
+  const qbDeps = () => (config.settings ? { pool, settings: config.settings } : null);
+  /** Sends paid orders to QuickBooks. Never lets a slow or failing QuickBooks hold up (or break) the payment; failures stay queued and the scheduler retries. */
+  const toQuickBooks = async () => { const d = qbDeps(); if (!d) return; try { await Promise.race([qbRun(d, { limit: 3 }), new Promise(r => setTimeout(r, 12_000))]); } catch (e) { console.error('quickbooks hook failed', e instanceof Error ? e.message : e); } };
+  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await toQuickBooks(); };
   /** Sends whatever the order flow queued. Never lets an email problem break the request that triggered it. */
   const flushMail = async () => { try { await config.mail?.flush(); } catch (e) { console.error('email flush failed', e instanceof Error ? e.message : e); } };
 
@@ -724,6 +728,49 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const b = z.object({ values: z.record(z.string(), z.string().max(700)).default({}), clear: z.array(z.string().max(40)).max(10).default([]) }).strict().parse(await c.req.json());
     try { await settings.save(id, actor.id, b.values, b.clear); } catch (e) { return c.json({ error: 'BAD_VALUE', message: e instanceof Error ? e.message : 'Invalid value' }, 422); }
     return c.json({ ok: true, integrations: await settings.view() });
+  });
+
+  // ───────────── QuickBooks: connect once, then every paid order becomes a Sales Receipt ─────────────
+  const qbRedirect = () => `${config.payments?.apiUrl ?? ''}/quickbooks/callback`;
+  app.get('/staff/quickbooks/status', async c => {
+    const { settings } = await needSettings(c);
+    return c.json({ ...(await qbStatus({ pool, settings })), redirectUri: qbRedirect() });
+  });
+  app.post('/staff/quickbooks/connect', async c => {
+    const { actor, settings } = await needSettings(c);
+    if (limited(c, 'integrations', 30)) return tooMany(c);
+    try { return c.json({ url: await authUrl(settings, qbRedirect(), makeState(config.codePepper, actor.id)) }); }
+    catch (e) { return c.json({ error: 'NOT_READY', message: e instanceof Error ? e.message : 'Not ready' }, 422); }
+  });
+  /** Intuit sends the owner's browser back here. The signed state and the owner's own session must both match. */
+  app.get('/quickbooks/callback', async c => {
+    const home = `${config.payments?.publicUrl ?? ''}/admin/#/integrations`;
+    try {
+      const { actor, settings } = await needSettings(c);
+      const code = c.req.query('code') ?? '', realm = c.req.query('realmId') ?? '', st = readState(config.codePepper, c.req.query('state') ?? '');
+      if (c.req.query('error') || !code || !st || st !== actor.id) return c.redirect(home, 302);
+      await finishConnect({ pool, settings }, qbRedirect(), code, realm);
+      await audit(actor.id, 'integration.update', 'quickbooks', { connected: true });
+      return c.redirect(home, 302);
+    } catch (e) { console.error('quickbooks connect failed', e instanceof Error ? e.message : e); return c.redirect(home, 302); }
+  });
+  app.post('/staff/quickbooks/sync', async c => {
+    const { settings } = await needSettings(c);
+    if (limited(c, 'integrations', 30)) return tooMany(c);
+    const b = z.object({ retryFailed: z.boolean().default(false) }).parse(await c.req.json().catch(() => ({})));
+    return c.json(await qbRun({ pool, settings }, { limit: 10, retryFailed: b.retryFailed }));
+  });
+  app.post('/staff/quickbooks/disconnect', async c => {
+    const { actor, settings } = await needSettings(c);
+    await qbDisconnect({ pool, settings });
+    await audit(actor.id, 'integration.update', 'quickbooks', { connected: false });
+    return c.json({ ok: true });
+  });
+  /** Every 15 minutes: retries anything that did not reach QuickBooks. */
+  app.get('/internal/quickbooks-sync', async c => {
+    if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
+    const d = qbDeps(); if (!d) return c.json({ skipped: 'no_settings' });
+    return c.json(await qbRun(d, { limit: 10 }));
   });
 
   // ───────────── product photos: copy from the old site into our own storage (owner only) ─────────────

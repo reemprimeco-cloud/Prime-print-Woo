@@ -6,17 +6,50 @@ import { Field, Modal, PageHead, Pill, useAdmin } from '../ui';
 
 /** The real "Integrations" page: the owner types keys here, the server stores them encrypted and never sends them back. */
 type FieldView = { key: string; label: { en: string; ar: string }; secret: boolean; options?: string[]; placeholder?: string; optional: boolean; set: boolean; value?: string; last4?: string };
-type Provider = { id: string; name: string; purpose: { en: string; ar: string }; usedBy: 'payments' | 'email' | 'marketing'; ready: boolean; fields: FieldView[] };
+type Provider = { id: string; name: string; purpose: { en: string; ar: string }; usedBy: 'payments' | 'email' | 'marketing' | 'accounting'; ready: boolean; fields: FieldView[] };
 type Payload = { integrations: Provider[]; urls: { upaymentsWebhook: string; deemaWebhook: string } | null; testMode: boolean };
 
 const GROUPS: { id: Provider['usedBy']; en: string; ar: string }[] = [
+  { id: 'accounting', en: 'Accounting', ar: 'المحاسبة' },
   { id: 'payments', en: 'Payment gateways', ar: 'بوابات الدفع' }, { id: 'email', en: 'Email', ar: 'البريد الإلكتروني' }, { id: 'marketing', en: 'Marketing and tracking', ar: 'التسويق والتتبّع' },
 ];
-const MARK: Record<string, { m: string; c: string }> = { upayments: { m: 'U', c: '#1A73E8' }, deema: { m: 'D', c: '#D9576A' }, resend: { m: '@', c: '#10254A' }, meta: { m: 'f', c: '#1877F2' } };
+const MARK: Record<string, { m: string; c: string }> = { upayments: { m: 'U', c: '#1A73E8' }, deema: { m: 'D', c: '#D9576A' }, resend: { m: '@', c: '#10254A' }, meta: { m: 'f', c: '#1877F2' }, quickbooks: { m: 'Q', c: '#2CA01C' } };
 const OPTION_LABEL: Record<string, { en: string; ar: string }> = {
   test: { en: 'Test mode', ar: 'وضع الاختبار' }, live: { en: 'Live', ar: 'مباشر' }, sandbox: { en: 'Sandbox (test)', ar: 'تجريبي' }, production: { en: 'Production (live)', ar: 'مباشر' },
   hosted: { en: 'UPayments page', ar: 'صفحة UPayments' }, whitelabel: { en: 'Our own buttons (white-label)', ar: 'أزرارنا (white-label)' },
 };
+
+
+type QbState = { ready: boolean; connected: boolean; environment: string; realmId: string | null; syncFrom: string; synced: number; pending: number; failed: number; lastSyncedAt: string | null; errors: { number: string; error: string; attempts: number }[]; redirectUri: string };
+/** QuickBooks: connect once with Intuit, then every paid order is sent as a Sales Receipt. Failures stay listed here and retry by themselves. */
+function QuickBooksPanel({ refreshKey }: { refreshKey: number }) {
+  const { t } = useLang();
+  const { notify } = useAdmin();
+  const [st, setSt] = useState<QbState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => { api.get<QbState>('/staff/quickbooks/status').then(setSt).catch(() => setSt(null)); }, []);
+  useEffect(load, [load, refreshKey]);
+  if (!st) return null;
+  const act = async (fn: () => Promise<unknown>, done?: string) => { setBusy(true); try { await fn(); if (done) notify(done); } catch (e) { notify(e instanceof ApiError ? e.message : t('Something went wrong', 'حدث خطأ')); } setBusy(false); load(); };
+  const connect = () => act(async () => { const r = await api.post<{ url: string }>('/staff/quickbooks/connect', {}); window.location.href = r.url; });
+  const sync = (retryFailed: boolean) => act(async () => { const r = await api.post<{ synced: number; failed: number; skipped?: string }>('/staff/quickbooks/sync', { retryFailed }); notify(r.skipped ? t('Connect QuickBooks first', 'اربطي QuickBooks أولًا') : t(`Sent ${r.synced}, failed ${r.failed}`, `أُرسل ${r.synced}، فشل ${r.failed}`)); });
+  return (
+    <div className="info-card" style={{ marginTop: 10 }} role="status"><div style={{ width: '100%' }}>
+      <b>{st.connected ? t('Connected to QuickBooks', 'متصل بـ QuickBooks') : t('Not connected yet', 'غير متصل بعد')}{st.connected ? ` · ${st.environment}` : ''}</b>
+      {st.connected && <p className="small">{t(`Sent ${st.synced} · waiting ${st.pending} · failed ${st.failed}`, `أُرسل ${st.synced} · بالانتظار ${st.pending} · فشل ${st.failed}`)}{st.lastSyncedAt ? ` · ${t('last', 'آخر إرسال')} ${new Date(st.lastSyncedAt).toLocaleString()}` : ''}</p>}
+      {st.connected && <p className="xs muted">{t(`Orders paid from ${st.syncFrom} are sent automatically; anything that fails is retried every 15 minutes.`, `الطلبات المدفوعة من ${st.syncFrom} تُرسل تلقائيًا، وما يفشل يُعاد كل 15 دقيقة.`)}</p>}
+      {!st.connected && <p className="xs muted">{t('In the Intuit developer dashboard, add this Redirect URI to your app (Production keys), then save the keys above and press Connect:', 'في لوحة Intuit للمطورين أضيفي رابط إعادة التوجيه هذا إلى تطبيقك (مفاتيح Production)، ثم احفظي المفاتيح أعلاه واضغطي ربط:')}</p>}
+      {!st.connected && <div className="inp-wrap"><input className="inp" dir="ltr" readOnly value={st.redirectUri} /><button type="button" className="ibtn" aria-label={t('Copy', 'نسخ')} onClick={() => { void navigator.clipboard?.writeText(st.redirectUri).then(() => notify(t('Copied', 'تم النسخ'))); }}><Copy size={15} /></button></div>}
+      {st.errors.length > 0 && <ul className="small" style={{ margin: '8px 0', paddingInlineStart: 18 }}>{st.errors.map(e => <li key={e.number} dir="ltr"><b>{e.number}</b> · {e.error} ({e.attempts})</li>)}</ul>}
+      <div className="btns" style={{ marginTop: 8 }}>
+        <button type="button" className="btn primary sm" disabled={busy || !st.ready} onClick={connect}>{st.connected ? t('Reconnect', 'إعادة الربط') : t('Connect QuickBooks', 'ربط QuickBooks')}</button>
+        {st.connected && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => sync(false)}>{t('Send now', 'إرسال الآن')}</button>}
+        {st.failed > 0 && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => sync(true)}>{t('Retry failed', 'إعادة المحاولة للفاشل')}</button>}
+        {st.connected && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => act(() => api.post('/staff/quickbooks/disconnect', {}), t('Disconnected', 'تم فصل الربط'))}>{t('Disconnect', 'فصل')}</button>}
+      </div>
+    </div></div>
+  );
+}
 
 type PhotoState = { total: number; copied: number; remaining: number; batchCopied?: number; failed?: { id: number; reason: string }[] };
 /** Product photos still point at the old WordPress site. This copies them into our own storage, a few at a time, and can be run again safely. */
@@ -63,6 +96,7 @@ export function LiveIntegrationsPage() {
   const [data, setData] = useState<Payload | null>(null);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<Provider | null>(null);
+  const [qbKey, setQbKey] = useState(0);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [clear, setClear] = useState<string[]>([]);
   const [show, setShow] = useState<Record<string, boolean>>({});
@@ -80,7 +114,7 @@ export function LiveIntegrationsPage() {
     setBusy(true);
     try {
       const out = await api.post<{ integrations: Provider[] }>(`/staff/integrations/${open.id}`, { values: vals, clear });
-      setData(d => (d ? { ...d, integrations: out.integrations } : d)); setOpen(null);
+      setData(d => (d ? { ...d, integrations: out.integrations } : d)); setOpen(null); setQbKey(k => k + 1);
       notify(t('Saved. Keys are stored encrypted.', 'تم الحفظ. المفاتيح محفوظة مشفّرة.'));
     } catch (e) { notify(e instanceof ApiError ? e.message : t('Could not save', 'تعذّر الحفظ')); }
     setBusy(false);
@@ -104,6 +138,7 @@ export function LiveIntegrationsPage() {
                   {p.ready ? <Pill tone="ok">{t('Keys saved', 'المفاتيح محفوظة')}</Pill> : <Pill tone="muted">{t('Not set up', 'غير مُعدّ')}</Pill>}</div>
                 <p className="muted small">{tx(p.purpose)}</p>
                 {p.id === 'resend' && <p className="xs muted">{t('Order emails are not sent yet; this saves the key for when they are switched on.', 'رسائل الطلبات لا تُرسل بعد؛ هذا يحفظ المفتاح لحين تفعيلها.')}</p>}
+                {p.id === 'quickbooks' && <QuickBooksPanel refreshKey={qbKey} />}
                 <div className="btns"><button type="button" className="btn ghost sm" onClick={() => start(p)}>{p.ready ? t('Configure', 'إعدادات') : t('Add keys', 'إضافة المفاتيح')}</button></div>
               </article>
             ))}

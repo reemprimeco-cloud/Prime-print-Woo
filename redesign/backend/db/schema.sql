@@ -638,3 +638,17 @@ CREATE TABLE integration_settings (
 
 ALTER FUNCTION touch_updated_at() SET search_path = store, pg_temp;
 ALTER FUNCTION order_fill_charge() SET search_path = store, pg_temp;
+
+-- QuickBooks: one row per paid order, from queued to synced (see src/quickbooks.ts). Failed rows retry with back-off.
+CREATE TABLE quickbooks_sync (
+  order_id    bigint PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+  status      text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','synced','failed')),
+  receipt_id  text,
+  attempts    int NOT NULL DEFAULT 0,
+  last_error  text,
+  next_try_at timestamptz NOT NULL DEFAULT now(),
+  synced_at   timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX quickbooks_sync_due_idx ON quickbooks_sync(status, next_try_at);
+ALTER TABLE quickbooks_sync ENABLE ROW LEVEL SECURITY;

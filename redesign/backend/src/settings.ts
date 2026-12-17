@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { Sealer } from './secrets.ts';
 
 export type FieldDef = { key: string; label: { en: string; ar: string }; secret?: boolean; options?: string[]; placeholder?: string; optional?: boolean };
-export type ProviderDef = { id: string; name: string; purpose: { en: string; ar: string }; fields: FieldDef[]; usedBy: 'payments' | 'email' | 'marketing' };
+export type ProviderDef = { id: string; name: string; purpose: { en: string; ar: string }; fields: FieldDef[]; usedBy: 'payments' | 'email' | 'marketing' | 'accounting' };
 
 /** What the admin "Integrations" page offers. Secret fields are write-only: the server never sends them back. */
 export const PROVIDERS: ProviderDef[] = [
@@ -34,6 +34,16 @@ export const PROVIDERS: ProviderDef[] = [
       { key: 'test_event_code', label: { en: 'Test event code', ar: 'رمز اختبار الأحداث' }, optional: true },
     ] },
 ];
+PROVIDERS.push({ id: 'quickbooks', name: 'QuickBooks', usedBy: 'accounting',
+  purpose: { en: 'Every paid order becomes a Sales Receipt (not an invoice) in QuickBooks Online, waiting in Undeposited Funds for the bank deposit.', ar: 'كل طلب مدفوع يصبح إيصال بيع (وليس فاتورة) في QuickBooks Online، ينتظر في Undeposited Funds حتى إيداع البنك.' },
+  fields: [
+    { key: 'environment', label: { en: 'Environment', ar: 'البيئة' }, options: ['production', 'sandbox'] },
+    { key: 'client_id', label: { en: 'Intuit app Client ID', ar: 'معرّف تطبيق Intuit (Client ID)' }, secret: true },
+    { key: 'client_secret', label: { en: 'Intuit app Client Secret', ar: 'السر (Client Secret)' }, secret: true },
+    { key: 'item_id', label: { en: 'Sales item ID', ar: 'رقم صنف المبيعات (Item ID)' }, placeholder: 'e.g. 12' },
+    { key: 'deposit_account_id', label: { en: 'Deposit account ID (blank = Undeposited Funds)', ar: 'رقم حساب الإيداع (فارغ = Undeposited Funds)' }, optional: true },
+    { key: 'sync_from', label: { en: 'Send orders paid from (YYYY-MM-DD)', ar: 'إرسال الطلبات المدفوعة من تاريخ' }, placeholder: '2026-12-17', optional: true },
+  ] });
 export const providerDef = (id: string) => PROVIDERS.find(p => p.id === id);
 
 const TTL_MS = 30_000;
@@ -93,6 +103,12 @@ export function createSettings(pool: Pool, sealer: Sealer) {
       cache.delete(provider);
       if (changed.length) await pool.query(`INSERT INTO audit_log (staff_id, action, entity, entity_id, after) VALUES ($1,'integration.update','integration',$2,$3)`, [staffId, provider, JSON.stringify({ fields: changed })]);
       return changed;
+    },
+    /** Server-side state that is not a form field (e.g. the rotating QuickBooks refresh token). Sealed like the rest, never shown. */
+    async putInternal(provider: string, key: string, value: string | null) {
+      if (value == null) await pool.query('DELETE FROM integration_settings WHERE provider = $1 AND key = $2', [provider, key]);
+      else await pool.query(`INSERT INTO integration_settings (provider, key, value_enc) VALUES ($1,$2,$3) ON CONFLICT (provider, key) DO UPDATE SET value_enc = EXCLUDED.value_enc, updated_at = now()`, [provider, key, sealer.seal(value)]);
+      cache.delete(provider);
     },
     forget() { cache.clear(); },
   };
