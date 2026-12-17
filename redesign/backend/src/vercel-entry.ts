@@ -43,6 +43,5 @@ const app = buildApp({
   config: { cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode, marketing, mail: emailer, photoStore, orderFileStore, fileRetentionDays: Number(process.env.FILE_RETENTION_DAYS) || 90, cronSecret: process.env.CRON_SECRET || undefined, settings, payments, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
 });
 // Health check that also proves the database connection (the plain /health does not touch it).
-app.get('/health/db', async c => { const r = await pool.query('select current_user as u, count(*)::int as products from store.products'); return c.json({ ok: true, ...r.rows[0] }); });
 
 export default getRequestListener(app.fetch);
