@@ -11,7 +11,7 @@ const CALC: Record<string, Product['calc']> = { paper_sticker: 'paper_sticker', 
 
 /** Replaces the preview's sample catalogue with the real one from the server. Fields the server does not send keep the preview's values. */
 export async function hydrateCatalog() {
-  const [{ products: list }, { categories: cats }] = await Promise.all([api.get<{ products: ApiProduct[] }>('/products'), api.get<{ categories: { id: string; name: { en: string; ar: string }; img: string | null; count: number }[] }>('/categories')]);
+  const [{ products: list }, { categories: cats }] = await Promise.all([api.get<{ products: ApiProduct[] }>('/products'), api.get<{ categories: { id: string; parent?: string; name: { en: string; ar: string }; img: string | null; count: number }[] }>('/categories')]);
   const old = new Map(products.map(p => [p.id, p]));
   products.splice(0, products.length, ...list.map((a): Product => {
     const o = old.get(a.id);
@@ -24,5 +24,5 @@ export async function hydrateCatalog() {
       options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled, readyMade: a.readyMade || undefined, allowArtwork: a.allowArtwork || undefined, extras: a.extras?.length ? a.extras : undefined, calc: CALC[a.pricingModel], bag: a.pricingModel === 'paper_bag' || undefined,
     };
   }));
-  categories.splice(0, categories.length, ...cats.map(c => ({ id: c.id, name: c.name, img: c.img ?? '', count: c.count })));
+  categories.splice(0, categories.length, ...cats.map(c => ({ id: c.id, parent: c.parent, name: c.name, img: c.img ?? '', count: c.count })));
 }

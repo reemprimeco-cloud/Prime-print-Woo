@@ -259,15 +259,15 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
 
   // ───────────── catalogue and live price (public) ─────────────
   app.get('/categories', async c => {
-    type Row = { slug: string; name_en: string; name_ar: string; image: string | null; image_src: string | null; first: { storage_key: string; source_url: string | null } | null; n: number };
+    type Row = { slug: string; parent: string | null; name_en: string; name_ar: string; image: string | null; image_src: string | null; first: { storage_key: string; source_url: string | null } | null; n: number };
     // A category without its own picture shows the first photo of one of its own products, so the picture always matches the name.
     const rows = (await pool.query<Row>(
-      `SELECT c.slug, c.name_en, c.name_ar, m.storage_key AS image, m.source_url AS image_src,
+      `SELECT c.slug, (SELECT pc.slug FROM categories pc WHERE pc.id = c.parent_id) AS parent, c.name_en, c.name_ar, m.storage_key AS image, m.source_url AS image_src,
               (SELECT row_to_json(x) FROM (SELECT mm.storage_key, mm.source_url FROM products p JOIN product_images pi ON pi.product_id = p.id JOIN media mm ON mm.id = pi.media_id
-                 WHERE p.category_id = c.id AND p.status = 'published' ORDER BY p.position, p.id, pi.position LIMIT 1) x) AS first,
-              (SELECT count(*)::int FROM products p WHERE p.category_id = c.id AND p.status = 'published') AS n
+                 WHERE (p.category_id = c.id OR p.category_id IN (SELECT id FROM categories WHERE parent_id = c.id)) AND p.status = 'published' ORDER BY p.position, p.id, pi.position LIMIT 1) x) AS first,
+              (SELECT count(*)::int FROM products p WHERE (p.category_id = c.id OR p.category_id IN (SELECT id FROM categories WHERE parent_id = c.id)) AND p.status = 'published') AS n
          FROM categories c LEFT JOIN media m ON m.id = c.image_id ORDER BY c.position, c.id`)).rows;
-    return c.json({ categories: rows.map(r => ({ id: r.slug, name: { en: r.name_en, ar: r.name_ar }, img: r.image ? mediaRef({ storage_key: r.image, source_url: r.image_src }) : r.first ? mediaRef(r.first) : null, count: r.n })) });
+    return c.json({ categories: rows.map(r => ({ id: r.slug, parent: r.parent ?? undefined, name: { en: r.name_en, ar: r.name_ar }, img: r.image ? mediaRef({ storage_key: r.image, source_url: r.image_src }) : r.first ? mediaRef(r.first) : null, count: r.n })) });
   });
   app.get('/products', async c => c.json({ products: await publicProducts(pool, { category: c.req.query('category') }) }));
   app.get('/products/:slug', async c => {

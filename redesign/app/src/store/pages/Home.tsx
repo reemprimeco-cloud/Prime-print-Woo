@@ -67,7 +67,7 @@ export default function HomePage() {
 
       <section className="sec wrap">
         <Reveal className="sec-h"><h2>{t('Shop by category', 'تسوّق حسب الفئة')}</h2><A to="shop" className="link">{t('All products', 'كل المنتجات')}<Arrow size={16} /></A></Reveal>
-        <Carousel label={t('Categories', 'الفئات')} className="cats">{categories.map(c => <CategoryTile key={c.id} c={c} />)}</Carousel>
+        <Carousel label={t('Categories', 'الفئات')} className="cats">{categories.filter(c => !c.parent).map(c => <CategoryTile key={c.id} c={c} />)}</Carousel>
       </section>
 
       <section className="sec wrap">

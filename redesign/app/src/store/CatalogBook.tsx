@@ -26,7 +26,7 @@ export function CatalogBook() {
   const rtl = lang === 'ar';
   const s = rtl ? 1 : -1;                              // a turned page rests at -180° (LTR) or +180° (RTL)
   const pages = useMemo<Page[]>(() => {
-    const list: Page[] = categories.filter(c => c.count > 0 && c.img).slice(0, 8).map(c => ({ key: c.id, kind: 'cat', to: `shop/${c.id}`, img: c.img, label: c.name }));
+    const list: Page[] = categories.filter(c => !c.parent && c.count > 0 && c.img).slice(0, 8).map(c => ({ key: c.id, kind: 'cat', to: `shop/${c.id}`, img: c.img, label: c.name }));
     list.push({ key: 'all', kind: 'link', to: 'shop', label: { en: 'All products', ar: 'كل المنتجات' } });
     list.push({ key: 'design', kind: 'link', to: 'designer', label: { en: 'Design online', ar: 'صمّم أونلاين' } });
     if (list.length % 2) list.splice(list.length - 2, 0, { key: 'logo', kind: 'logo' });

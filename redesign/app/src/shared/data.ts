@@ -52,7 +52,8 @@ export type Product = {
   arStatus: 'auto' | 'reviewed' | 'edited';
 };
 
-export const categories = [
+export type Category = { id: string; parent?: string; name: { en: string; ar: string }; img: string; count: number };
+export const categories: Category[] = [
   { id: 'stationery', name: { en: 'Stationery', ar: 'قرطاسية' }, img: 'stationery-printing.jpg', count: 4 },
   { id: 'packaging', name: { en: 'Packaging', ar: 'تغليف' }, img: 'luxury-box.jpg', count: 4 },
   { id: 'stickers', name: { en: 'Stickers & labels', ar: 'ملصقات وستيكرات' }, img: 'stickers.jpg', count: 5 },

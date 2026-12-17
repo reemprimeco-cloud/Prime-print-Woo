@@ -24,7 +24,7 @@ export default function ShopPage({ cat }: { cat?: string }) {
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
     const r = products.filter(p => p.status === 'published')
-      .filter(p => !cats.length || cats.includes(p.cat))
+      .filter(p => !cats.length || cats.includes(p.cat) || cats.some(id => categories.find(c => c.id === p.cat)?.parent === id))
       .filter(p => max >= MAXP || fromPrice(p) <= max)
       .filter(p => !fast || p.turnaround <= 2)
       .filter(p => !designer || p.designer)
@@ -32,6 +32,8 @@ export default function ShopPage({ cat }: { cat?: string }) {
     return r.sort((a, b) => sort === 'low' ? fromPrice(a) - fromPrice(b) : sort === 'high' ? fromPrice(b) - fromPrice(a) : sort === 'fast' ? a.turnaround - b.turnaround : b.sold - a.sold);
   }, [q, cats, max, MAXP, fast, designer, sort]);
 
+  const kids = (id: string) => categories.filter(c => c.parent === id && c.count > 0);
+  const openParent = cats.map(id => categories.find(c => c.id === id)).map(c => c?.parent ?? c?.id).find(id => id && kids(id).length);
   const toggle = (id: string) => setCats(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
   const reset = () => { setCats([]); setMax(null); setFast(false); setDesigner(false); setQ(''); };
   const active = (max < MAXP ? 1 : 0) + (fast ? 1 : 0) + (designer ? 1 : 0);
@@ -60,8 +62,11 @@ export default function ShopPage({ cat }: { cat?: string }) {
 
       <div className="cat-chips" role="list">
         <button type="button" className={!cats.length ? 'chip on' : 'chip'} onClick={() => setCats([])}>{t('All', 'الكل')}</button>
-        {categories.map(c => <button key={c.id} type="button" className={cats.includes(c.id) ? 'chip on' : 'chip'} onClick={() => toggle(c.id)}>{tx(c.name)}</button>)}
+        {categories.filter(c => !c.parent).map(c => <button key={c.id} type="button" className={cats.includes(c.id) || kids(c.id).some(k => cats.includes(k.id)) ? 'chip on' : 'chip'} onClick={() => toggle(c.id)}>{tx(c.name)}</button>)}
       </div>
+      {openParent && <div className="cat-chips sub" role="list" aria-label={t('Sub-categories', 'الأقسام الفرعية')}>
+        {kids(openParent).map(c => <button key={c.id} type="button" className={cats.includes(c.id) ? 'chip on' : 'chip'} onClick={() => setCats(cs => (cs.includes(c.id) ? [openParent] : [c.id]))}>{tx(c.name)}</button>)}
+      </div>}
 
       <div className="shop">
         <aside className="only-d">{filters}</aside>

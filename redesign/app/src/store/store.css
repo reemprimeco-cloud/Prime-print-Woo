@@ -743,3 +743,4 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .rich { display: grid; gap: 10px; margin: 6px 0 14px; color: var(--ink); font-size: 15px; line-height: 1.7; }
 .rich p, .rich ul { margin: 0; }
 .rich ul { padding-inline-start: 20px; display: grid; gap: 4px; }
+.cat-chips.sub { margin-top: -8px; }

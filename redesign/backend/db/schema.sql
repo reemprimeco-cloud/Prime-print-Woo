@@ -41,7 +41,8 @@ CREATE TABLE categories (
   name_ar     text NOT NULL,
   image_id    bigint,                       -- FK added after media
   position    int  NOT NULL DEFAULT 0,
-  woo_id      bigint UNIQUE
+  woo_id      bigint UNIQUE,
+  parent_id   bigint REFERENCES categories(id) ON DELETE SET NULL   -- one level of sub-categories
 );
 
 CREATE TABLE media (
