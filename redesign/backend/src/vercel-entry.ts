@@ -24,8 +24,10 @@ const logMail = process.env.MAIL_MODE === 'log' && testMode;   // codes in the l
 const pool = new pg.Pool({
   connectionString: need('DATABASE_URL'),
   max: 3,                                                       // serverless: few connections per instance, the pooler does the rest
-  // The Supabase pooler presents a certificate chain this runtime does not know. Acceptable for the test site; production verifies the CA.
-  ssl: process.env.DATABASE_SSL === '1' ? { rejectUnauthorized: false } : undefined,
+  // With DATABASE_SSL_CA (the database provider's public root certificate, PEM) the server's identity is verified. Without it, the connection is
+  // encrypted but not verified (DATABASE_SSL=1), which is only acceptable for the test site.
+  ssl: process.env.DATABASE_SSL_CA ? { ca: process.env.DATABASE_SSL_CA.replace(/\\n/g, '\n'), rejectUnauthorized: true }
+    : process.env.DATABASE_SSL === '1' ? { rejectUnauthorized: false } : undefined,
 });
 
 // (the mailer is created below, once the settings store exists)
