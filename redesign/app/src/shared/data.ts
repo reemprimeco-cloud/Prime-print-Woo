@@ -268,6 +268,9 @@ export const governorates: { id: string; name: L10n; areas: L10n[] }[] = [
     { en: 'Al Naeem', ar: 'النعيم' }, { en: 'Alnasseem', ar: 'النسيم' }, { en: 'Aloyoun', ar: 'العيون' }, { en: 'Alqairawan', ar: 'القيروان' }, { en: 'Alqasr', ar: 'القصر' }, { en: 'Alsulaibiya', ar: 'الصليبية' }, { en: 'Alwaha', ar: 'الواحة' }, { en: 'Jahra Area', ar: 'الجهراء' }, { en: 'Saad Al Abdullah', ar: 'سعد العبدالله' } ] },
 ];
 
+/** A governorate by its id, or by its English or Arabic name (the live orders carry the name). */
+export const findGov = (v: string | undefined) => (v ? governorates.find(g => g.id === v || g.name.en.toLowerCase() === v.toLowerCase() || g.name.ar === v) : undefined);
+
 export type Address = {
   id: string; label: string; governorate: string; area: string; block: string; street: string;
   avenue?: string; house: string; floor?: string; apartment?: string; notes?: string; isDefault?: boolean;

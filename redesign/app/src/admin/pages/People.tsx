@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Copy, MessageCircle, Plus, Tag } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
-import { governorates } from '../../shared/data';
+import { findGov } from '../../shared/data';
 import { go } from '../../shared/router';
 import { A, Card, ConfirmModal, Field, Modal, PageHead, Pill, StagePill, Toggle, useAdmin, waLink } from '../ui';
 
@@ -24,7 +24,7 @@ export function CustomersPage() {
             <tbody>{list.map(c => (
               <tr key={c.id} className="clickable" onClick={() => go(`customers/${c.id}`)}>
                 <td><span className="cell-av"><span className="av sm">{c.name[0]}</span><span><b>{lang === 'ar' ? c.nameAr : c.name}</b>{c.company && <small className="muted block">{c.company}</small>}</span></span></td>
-                <td>{c.addresses[0].area}, {tx(governorates.find(g => g.id === c.governorate)!.name)}</td>
+                <td>{[c.addresses[0]?.area, findGov(c.governorate) ? tx(findGov(c.governorate)!.name) : c.governorate].filter(Boolean).join(', ') || '—'}</td>
                 <td className="num">{c.orders}</td>
                 <td>{date(c.since)}</td>
                 <td>{c.whatsapp ? <Pill tone="ok">{t('Opted in', 'موافق')}</Pill> : <Pill tone="muted">{t('No', 'لا')}</Pill>}</td>
@@ -76,7 +76,7 @@ export function CustomerProfile({ id }: { id: number }) {
             <ul className="kv"><li><span dir="ltr" className="num">{c.phone}</span></li><li><span dir="ltr">{c.email}</span></li><li>{c.whatsapp ? t('WhatsApp updates: opted in at checkout', 'تحديثات واتساب: وافق عند الدفع') : t('WhatsApp updates: not opted in', 'تحديثات واتساب: لم يوافق')}</li></ul>
           </Card>
           <Card title={t('Saved addresses', 'العناوين المحفوظة')}>
-            {c.addresses.map(a => <div key={a.id} className="addr-mini"><b>{a.label}</b>{a.isDefault && <Pill tone="info">{t('Default', 'افتراضي')}</Pill>}<p className="muted small">{tx(governorates.find(g => g.id === a.governorate)!.name)} · {a.area} · {t('Block', 'قطعة')} {a.block} · {t('St', 'شارع')} {a.street} · {t('House', 'منزل')} {a.house}</p></div>)}
+            {c.addresses.map(a => <div key={a.id} className="addr-mini"><b>{a.label}</b>{a.isDefault && <Pill tone="info">{t('Default', 'افتراضي')}</Pill>}<p className="muted small">{findGov(a.governorate) ? tx(findGov(a.governorate)!.name) : a.governorate} · {a.area} · {t('Block', 'قطعة')} {a.block} · {t('St', 'شارع')} {a.street} · {t('House', 'منزل')} {a.house}</p></div>)}
           </Card>
         </div>
       </div>

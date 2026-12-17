@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Send, Truck, Upload, XCircle } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
-import { flowFor, governorates, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
+import { findGov, flowFor, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
 import { api } from '../../shared/api';
 import { A, Card, ConfirmModal, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
@@ -151,8 +151,8 @@ function OrderView({ o }: { o: Order }) {
   const flow = flowFor(o);
   const productProof = o.items.some(i => products.find(x => x.id === i.productId)?.proof);
   const [askProof, setAskProof] = useState(false);
-  const addr = c.addresses[0];
-  const gov = governorates.find(g => g.id === addr.governorate);
+  const addr = c.addresses[0] ?? { id: '', label: '', governorate: '', area: '', block: '', street: '', house: '' };
+  const gov = findGov(addr.governorate);
   const idx = flow.indexOf(o.stage);
   const timeline = [
     { at: o.created, l: t('Order placed and paid', 'تم الطلب والدفع') + ` · ${tx(PAY[o.payment.method])}` },
