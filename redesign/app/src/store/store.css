@@ -748,11 +748,11 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 
 /* ───────────── Category wheel (shop): site colours, quiet motion ───────────── */
 .wheel-sec { position: relative; margin: 4px 0 22px; padding: 6px 0 14px; overflow: hidden; }
-.wheel { --cw: 200px; position: relative; height: calc(var(--cw) * 1.5 + 60px); perspective: 1300px; perspective-origin: 50% 35%; transform-style: preserve-3d;
+.wheel { --cw: 200px; position: relative; height: calc(var(--cw) * 1.54 + 44px); perspective: 1300px; perspective-origin: 50% 35%; transform-style: preserve-3d;
   touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; outline: none; }
 .wheel:active { cursor: grabbing; }
 .wheel:focus-visible { box-shadow: inset 0 0 0 2px var(--sky); border-radius: 18px; }
-.wcard { position: absolute; left: 50%; top: calc(var(--cw) * .12 + 26px); width: var(--cw); margin-left: calc(var(--cw) / -2); display: flex; flex-direction: column; border-radius: 18px; overflow: hidden;
+.wcard { position: absolute; left: 50%; top: calc(var(--cw) * .2 + 14px); width: var(--cw); margin-left: calc(var(--cw) / -2); display: flex; flex-direction: column; border-radius: 18px; overflow: hidden;
   text-decoration: none; color: var(--navy); background: #fff; border: 1px solid rgba(16, 37, 74, .08);
   box-shadow: 0 10px 26px rgba(16, 37, 74, .12); transform-origin: 50% 60%; will-change: transform, opacity; -webkit-tap-highlight-color: transparent; transition: box-shadow .3s, border-color .3s; }
 .wcard-ph { display: block; aspect-ratio: 1 / .9; overflow: hidden; background: var(--sky-wash); }
