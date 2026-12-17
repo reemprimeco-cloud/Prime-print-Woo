@@ -11,9 +11,9 @@ import { fromBoard, type Board } from './live';
 /** Staff roles. Employee: check orders, move them through stages and finalize
  *  them. No adding or deleting anything, no refunds, no money figures. */
 export type Role = 'owner' | 'employee';
-export type Perm = 'orders.update' | 'orders.cancel' | 'products.edit' | 'customers' | 'offers' | 'reports' | 'revenue' | 'settings';
+export type Perm = 'orders.update' | 'orders.cancel' | 'orders.override' | 'products.edit' | 'customers' | 'offers' | 'reports' | 'revenue' | 'settings';
 const ROLE_PERMS: Record<Role, Perm[]> = {
-  owner: ['orders.update', 'orders.cancel', 'products.edit', 'customers', 'offers', 'reports', 'revenue', 'settings'],
+  owner: ['orders.update', 'orders.cancel', 'orders.override', 'products.edit', 'customers', 'offers', 'reports', 'revenue', 'settings'],
   employee: ['orders.update'],
 };
 export type BulkSet = { status?: Product['status']; category?: string | null; inStock?: boolean; addTags?: string[]; removeTags?: string[] };
@@ -40,7 +40,8 @@ type Ctx = {
   loadError: string | null;
   refresh: () => Promise<void>;
   /** Each action resolves true when it worked. Errors are shown as a toast. */
-  moveOrder: (id: number, stage: Stage) => Promise<boolean>;
+  /** `override`: the owner skips the checks (file, proof, payment, driver) and says why. */
+  moveOrder: (id: number, stage: Stage, override?: { note: string }) => Promise<boolean>;
   patchOrder: (id: number, patch: Partial<Order>) => void;
   addNote: (id: number, text: string) => Promise<boolean>;
   assignDriver: (id: number, driverId?: number) => Promise<boolean>;
@@ -126,10 +127,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       signOut: async () => { try { await api.post('/staff/logout', {}); } catch { /* the cookie is cleared on the next 401 anyway */ } setOrders([]); setCustomers([]); setSession('out'); },
       orders, customers, drivers, loadError, refresh, products, toast, notify,
       customerOf: o => customers.find(c => c.id === o.customerId) ?? customers[0] ?? fallback,
-      moveOrder: async (id, stage) => {
+      moveOrder: async (id, stage, override) => {
         if (!connected) { setOrders(list => list.map(o => (o.id === id ? { ...o, stage, proof: stage === 'proof' ? 'sent' : stage === 'approved' ? 'approved' : o.proof } : o))); return true; }
         const o = orderById(id); if (!o) return false;
-        return act(`/staff/orders/${id}/advance`, { expectedStage: o.stage, to: stage });
+        return act(`/staff/orders/${id}/advance`, { expectedStage: o.stage, to: stage, ...(override ? { override: true, note: override.note } : {}) });
       },
       patchOrder: (id, patch) => setOrders(list => list.map(o => (o.id === id ? { ...o, ...patch } : o))),
       addNote: async (id, text) => {

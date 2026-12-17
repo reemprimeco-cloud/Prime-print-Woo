@@ -141,6 +141,7 @@ function OrderView({ o }: { o: Order }) {
   const [ticket, setTicket] = useState(false);
   const [invoice, setInvoice] = useState(false);
   const [mailAsk, setMailAsk] = useState(false), [mailBusy, setMailBusy] = useState(false);
+  const [doneAsk, setDoneAsk] = useState(false), [doneNote, setDoneNote] = useState(''), [doneBusy, setDoneBusy] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [askDel, setAskDel] = useState(false), [delBusy, setDelBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -169,6 +170,7 @@ function OrderView({ o }: { o: Order }) {
         actions={<>
           <button type="button" className="btn ghost" onClick={() => setTicket(true)}><Printer size={16} />{t('Job ticket', 'بطاقة العمل')}</button>
           <button type="button" className="btn ghost" onClick={() => setInvoice(true)}><Receipt size={16} />{t('Invoice', 'الفاتورة')}</button>
+          {live && can('orders.override') && o.stage !== 'delivered' && o.stage !== 'cancelled' && <button type="button" className="btn ghost" onClick={() => { setDoneNote(''); setDoneAsk(true); }}><Check size={16} />{t('Complete now', 'إنهاء الطلب مباشرة')}</button>}
           {live && <button type="button" className="btn ghost" onClick={() => setMailAsk(true)}><Send size={16} />{t('Resend emails', 'إعادة إرسال الإيميلات')}</button>}
           {live && can('orders.cancel') && <button type="button" className="btn danger-ghost" onClick={() => setAskDel(true)}><XCircle size={16} />{t('Delete', 'حذف')}</button>}
           {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, next).then(ok => { if (ok) notify(next === 'delivered' ? live ? t('Order finalized.', 'تم إنهاء الطلب.') : t('Order finalized. Customer notified.', 'تم إنهاء الطلب وإشعار العميل.') : live ? t('Stage updated.', 'تم تحديث المرحلة.') : t('Stage updated. Customer notified.', 'تم تحديث المرحلة وإشعار العميل.')); }); }}>{next === 'delivered' ? <><Check size={16} />{t('Finalize order', 'إنهاء الطلب')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
@@ -297,6 +299,15 @@ function OrderView({ o }: { o: Order }) {
         </div>
       </Modal>
 
+      <Modal open={doneAsk} onClose={() => setDoneAsk(false)} title={t('Complete this order now', 'إنهاء الطلب مباشرة')}>
+        <p className="muted">{t('Skips the file check, proof, production and driver steps and marks the order as completed. Use it for orders that need no artwork or were handled outside the system. The reason is saved in the order history.', 'يتجاوز فحص الملف والبروفة والإنتاج والمندوب ويضع الطلب كمكتمل. استخدمه للطلبات التي لا تحتاج تصميماً أو تمت خارج النظام. يُحفظ السبب في سجل الطلب.')}</p>
+        <label className="field" style={{ display: 'grid', gap: 6, marginTop: 10 }}><span>{t('Reason', 'السبب')}</span>
+          <input className="inp" value={doneNote} maxLength={200} onChange={e => setDoneNote(e.target.value)} placeholder={t('For example: ready stock item, handed over', 'مثال: منتج جاهز من المخزون وتم تسليمه')} /></label>
+        <div className="btns" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+          <button type="button" className="btn ghost" onClick={() => setDoneAsk(false)}>{t('Cancel', 'إلغاء')}</button>
+          <button type="button" className="btn primary" disabled={doneBusy || doneNote.trim().length < 3} onClick={() => { setDoneBusy(true); void moveOrder(o.id, 'delivered', { note: doneNote.trim() }).then(ok => { if (ok) { notify(t('Order completed.', 'تم إنهاء الطلب.')); setDoneAsk(false); } }).finally(() => setDoneBusy(false)); }}><Check size={16} />{t('Complete order', 'إنهاء الطلب')}</button>
+        </div>
+      </Modal>
       <Modal open={mailAsk} onClose={() => setMailAsk(false)} title={t('Resend emails', 'إعادة إرسال الإيميلات')}>
         <p className="muted">{t('Sends the order emails again, with the invoice PDF attached. The customer email is the payment confirmation; the owner email is the new-order alert with the customer’s files.', 'يعيد إرسال إيميلات الطلب ومعها فاتورة PDF. إيميل العميل هو تأكيد الدفع، وإيميل المالكة هو تنبيه الطلب الجديد مع ملفات العميل.')}</p>
         <div className="btns" style={{ display: 'grid', gap: 8, marginTop: 12 }}>
