@@ -2,7 +2,7 @@ import { DEEMA_MIN } from '../shared/config';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
-import { ArrowRight, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package, Search, ShoppingBag, User, X, MessageCircle, Instagram } from 'lucide-react';
+import { ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package, Search, ShoppingBag, User, X, MessageCircle, Instagram } from 'lucide-react';
 import { SHOP_EMAIL, waUrl } from '../shared/contact';
 import { getConsent, needsConsent, setConsent, subscribe, track } from '../shared/track';
 import { useLang, useMoney } from '../shared/i18n';
@@ -340,4 +340,17 @@ export function DownloadList({ items }: { items: DownloadItem[] }) {
       })}
     </section>
   );
+}
+
+/** Small "back to top" button, bottom right. Shows only after the visitor has scrolled well down the page. */
+export function ToTop() {
+  const { t } = useLang();
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const f = () => setOn(window.scrollY > Math.max(600, window.innerHeight));
+    f(); window.addEventListener('scroll', f, { passive: true });
+    return () => window.removeEventListener('scroll', f);
+  }, []);
+  if (!on) return null;
+  return <button type="button" className="totop" aria-label={t('Back to top', 'العودة لأعلى الصفحة')} onClick={() => window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}><ArrowUp size={20} /></button>;
 }

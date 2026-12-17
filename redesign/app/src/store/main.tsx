@@ -10,7 +10,7 @@ import { LangProvider } from '../shared/i18n';
 import { useRoute } from '../shared/router';
 import { initRadioKeys } from '../shared/radioKeys';
 import { StoreProvider } from './state';
-import { Footer, Header, TabBar, Toast } from './ui';
+import { Footer, Header, TabBar, Toast, ToTop } from './ui';
 import HomePage from './pages/Home';
 import ShopPage from './pages/Shop';
 import ProductPage from './pages/Product';
@@ -58,6 +58,7 @@ function Router() {
         </motion.main>
       </AnimatePresence>
       {r[0] !== 'checkout' && <Footer />}
+      <ToTop />
       {chrome === 'tabs' && <TabBar route={r} />}
       <Toast />
     </>

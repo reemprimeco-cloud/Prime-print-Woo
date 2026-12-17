@@ -770,3 +770,8 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .wheel-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 16px; margin-top: 10px; }
 .wauto { display: inline-flex; align-items: center; gap: 5px; }
 @media (max-width: 640px) { .wheel { perspective: 900px; } }
+.totop { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: 24px; z-index: 44; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%;
+  border: 1px solid rgba(16, 37, 74, .15); background: rgba(255, 255, 255, .94); color: var(--navy); box-shadow: 0 6px 18px rgba(16, 37, 74, .18); cursor: pointer; }
+.totop:hover { background: var(--sky-wash); }
+.totop:focus-visible { outline: 2px solid var(--sky); outline-offset: 3px; }
+@media (max-width: 860px) { .totop { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); } }
