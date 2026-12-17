@@ -263,7 +263,7 @@ export function Footer() {
         </div>
         <div><h4>{t('Shop', 'المتجر')}</h4>{categories.slice(0, 5).map(c => <A key={c.id} to={`shop/${c.id}`}>{t(c.name.en, c.name.ar)}</A>)}</div>
         <div><h4>{t('Help', 'المساعدة')}</h4><A to="account/orders">{t('Track an order', 'تتبّع طلبك')}</A><A to="about">{t('Contact us', 'تواصل معنا')}</A><a href={waUrl()} target="_blank" rel="noreferrer">{t('WhatsApp', 'واتساب')}</a><a href={`mailto:${SHOP_EMAIL}`}>{SHOP_EMAIL}</a><A to="about">{t('Artwork guidelines', 'إرشادات الملفات')}</A><A to="about">{t('Delivery in Kuwait', 'التوصيل داخل الكويت')}</A></div>
-        <div><h4>{t('Get the app', 'حمّل التطبيق')}</h4><p className="muted-w">{t('Order and track delivery from your phone.', 'اطلب وتابع التوصيل من جوالك.')}</p><img src={img('app-store-badge.png')} alt="" className="appstore" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} /><a href="https://instagram.com" className="soc"><Instagram size={18} /> @primekw</a></div>
+        <div><h4>{t('Get the app', 'حمّل التطبيق')}</h4><p className="muted-w">{t('Order and track delivery from your phone.', 'اطلب وتابع التوصيل من جوالك.')}</p><a href="https://apps.apple.com/app/id6809028470" target="_blank" rel="noopener" aria-label={t('Download on the App Store', 'حمّل من App Store')} className="appstore-link"><img src={img('app-store-badge.png')} alt="App Store" className="appstore" /></a><a href="https://instagram.com" className="soc"><Instagram size={18} /> @primekw</a></div>
       </div>
       <div className="wrap ftr-b"><span>© 2026 Prime Printing Co.</span><span>{t('Prices in KWD · Delivery across Kuwait', 'الأسعار بالدينار الكويتي · توصيل لجميع مناطق الكويت')}</span></div>
     </footer>

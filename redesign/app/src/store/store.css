@@ -110,7 +110,8 @@ body { background: var(--bg); }
 .ftr a:hover { color: #fff; }
 .ftr-brand p, .muted-w { color: rgba(255, 255, 255, .72); font-size: 14px; margin: 14px 0; max-width: 40ch; }
 .ftr-brand .logo { height: 40px; }
-.appstore { height: 40px; margin-bottom: 10px; }
+.appstore-link { display: inline-block; margin-bottom: 10px; }
+.appstore { height: 40px; display: block; }
 .soc { display: inline-flex !important; gap: 8px; align-items: center; }
 .ftr-b { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-block: 18px calc(24px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid rgba(255, 255, 255, .14); font-size: 13px; color: rgba(255, 255, 255, .6); }
 .pay-logos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
