@@ -361,8 +361,16 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (limited(c, 'auth', 10)) return tooMany(c);
     const { email: mail, password } = z.object({ email, password: z.string().max(200) }).parse(await c.req.json());
     const row = (await pool.query<{ id: number; password_hash: string | null; active: boolean; name: string; role: Role }>('SELECT id, password_hash, active, name, role FROM staff WHERE email = $1', [mail])).rows[0];
+    // lockout kept in the database (the in-memory limiter is per serverless instance): 8 misses in 15 minutes per email
+    const misses = Number((await pool.query<{ n: string }>("SELECT count(*) AS n FROM staff_login_failures WHERE email = $1 AND at > now() - interval '15 minutes'", [mail])).rows[0]?.n ?? 0);
+    if (misses >= 8) throw new AuthError('RATE_LIMIT', 'Too many wrong attempts. Try again in 15 minutes.');
     const ok = await verifyPassword(password, row?.password_hash);
-    if (!ok || !row.active) throw new AuthError('INVALID_LOGIN', 'Email or password is not right');
+    if (!ok || !row.active) {
+      await pool.query('INSERT INTO staff_login_failures(email) VALUES ($1)', [mail]);
+      await pool.query("DELETE FROM staff_login_failures WHERE at < now() - interval '1 day'");
+      throw new AuthError('INVALID_LOGIN', 'Email or password is not right');
+    }
+    await pool.query('DELETE FROM staff_login_failures WHERE email = $1', [mail]);
     const token = await withTx(pool, db => createSession(db, { staffId: row.id }, 1, c.req.header('user-agent')));
     setCookie(c, STAFF_COOKIE, token, { ...cookieOpts, maxAge: 86400 });
     return c.json({ staff: { name: row.name, role: row.role } });

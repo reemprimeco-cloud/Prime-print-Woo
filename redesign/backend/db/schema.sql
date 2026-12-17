@@ -263,6 +263,10 @@ CREATE TABLE login_codes (
   ip          inet,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE staff_login_failures (email text NOT NULL, at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX staff_login_failures_idx ON staff_login_failures(email, at DESC);
+ALTER TABLE staff_login_failures ENABLE ROW LEVEL SECURITY;
+
 CREATE INDEX login_codes_email_idx ON login_codes(email, created_at DESC);
 
 CREATE TABLE sessions (
@@ -630,3 +634,6 @@ CREATE TABLE integration_settings (
   updated_by  bigint REFERENCES staff(id) ON DELETE SET NULL,
   PRIMARY KEY (provider, key)
 );
+
+ALTER FUNCTION touch_updated_at() SET search_path = store, pg_temp;
+ALTER FUNCTION order_fill_charge() SET search_path = store, pg_temp;

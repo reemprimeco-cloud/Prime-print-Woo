@@ -50,10 +50,22 @@ writeFileSync(join(out, 'functions/api.func/.vc-config.json'), JSON.stringify({
   runtime: 'nodejs22.x', handler: 'index.js', launcherType: 'Nodejs', shouldAddHelpers: false, supportsResponseStreaming: false, regions: ['bom1'], maxDuration: 30,
 }, null, 2));
 
+const SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+  // the built pages carry one inline module, hence 'unsafe-inline' for scripts; framing, plugins, base tag and form targets are locked
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://*.supabase.co https://www.facebook.com https://connect.facebook.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+};
 writeFileSync(join(out, 'config.json'), JSON.stringify({
   version: 3,
   crons: [{ path: '/internal/purge-files', schedule: '0 3 * * *' }, { path: '/internal/send-notifications', schedule: '0 4 * * *' }],   // 06:00 Kuwait time, once a day
   routes: [
+    // security headers on every response (HTML and API); `continue` lets the routes below still match
+    { src: '/(.*)', headers: SECURITY_HEADERS, continue: true },
     { src: '^/$', dest: '/store.html' },
     { src: '^/admin$', status: 308, headers: { Location: '/admin/' } },
     { src: '^/admin/$', dest: '/admin/index.html' },
