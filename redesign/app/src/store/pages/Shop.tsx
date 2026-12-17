@@ -34,7 +34,7 @@ export default function ShopPage({ cat }: { cat?: string }) {
 
   const kids = (id: string) => categories.filter(c => c.parent === id && c.count > 0);
   const openParent = cats.map(id => categories.find(c => c.id === id)).map(c => c?.parent ?? c?.id).find(id => id && kids(id).length);
-  const toggle = (id: string) => setCats(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
+  const toggle = (id: string) => setCats(c => (c.length === 1 && c[0] === id ? [] : [id]));   // one category at a time: tapping another one moves there
   const reset = () => { setCats([]); setMax(null); setFast(false); setDesigner(false); setQ(''); };
   const active = (max < MAXP ? 1 : 0) + (fast ? 1 : 0) + (designer ? 1 : 0);
 
@@ -62,7 +62,7 @@ export default function ShopPage({ cat }: { cat?: string }) {
 
       <div className="cat-chips" role="list">
         <button type="button" className={!cats.length ? 'chip on' : 'chip'} onClick={() => setCats([])}>{t('All', 'الكل')}</button>
-        {categories.filter(c => !c.parent).map(c => <button key={c.id} type="button" className={cats.includes(c.id) || kids(c.id).some(k => cats.includes(k.id)) ? 'chip on' : 'chip'} onClick={() => toggle(c.id)}>{tx(c.name)}</button>)}
+        {categories.filter(c => !c.parent).map(c => <button key={c.id} type="button" className={cats.includes(c.id) || kids(c.id).some(k => cats.includes(k.id)) ? 'chip on' : 'chip'} ref={el => { if (el && el.classList.contains('on')) el.scrollIntoView({ inline: 'center', block: 'nearest' }); }} onClick={() => toggle(c.id)}>{tx(c.name)}</button>)}
       </div>
       {openParent && <div className="cat-chips sub" role="list" aria-label={t('Sub-categories', 'الأقسام الفرعية')}>
         {kids(openParent).map(c => <button key={c.id} type="button" className={cats.includes(c.id) ? 'chip on' : 'chip'} onClick={() => setCats(cs => (cs.includes(c.id) ? [openParent] : [c.id]))}>{tx(c.name)}</button>)}
