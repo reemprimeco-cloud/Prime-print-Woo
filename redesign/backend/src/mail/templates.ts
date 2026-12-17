@@ -5,13 +5,29 @@ export type Mail = { subject: string; html: string; text: string; attachments?: 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const SHOP = { phone: '+965 6506 8000', email: 'sales@primekw.net' };
 
-function shell(lang: Lang, _siteUrl: string, title: string, body: string, button?: { label: string; url: string }) {
-  const rtl = lang === 'ar';
-  const btn = button ? `<p style="margin:24px 0"><a href="${esc(button.url)}" style="display:inline-block;border:1.5px solid #0C1830;border-radius:8px;padding:11px 22px;color:#0C1830;text-decoration:none;font-weight:600">${esc(button.label)}</a></p>` : '';
-  return `<!doctype html><html lang="${lang}" dir="${rtl ? 'rtl' : 'ltr'}"><body style="margin:0;background:#ffffff"><div style="max-width:560px;margin:0 auto;padding:28px 20px;font-family:-apple-system,Segoe UI,Tahoma,Arial,sans-serif;color:#0C1830;line-height:1.6;font-size:15px">
-<img src="cid:prime-logo" alt="Prime Printing Co." width="78" height="34" style="height:34px;width:auto;margin-bottom:18px">
-<h1 style="font-size:20px;margin:0 0 12px;border-bottom:1.5px solid #0C1830;padding-bottom:12px">${esc(title)}</h1>${body}${btn}
-<p style="margin-top:28px;border-top:1px solid #d9e0e8;padding-top:12px;color:#5d6b80;font-size:12.5px">Prime Printing Co. · ${SHOP.phone} · ${SHOP.email}</p></div></body></html>`;
+const APP_URL = 'https://apps.apple.com/app/id6809028470';
+const BADGE = 'https://primekw.net/img/app-store-badge.png';
+const INK = '#0C1830', PAPER = '#F4F1EA', MUTED = '#5d6b80';
+
+/** Branded layout: warm paper background, one white card, navy ink, a filled button and (for order emails) the App Store invitation. */
+function shell(lang: Lang, _siteUrl: string, title: string, body: string, button?: { label: string; url: string }, opts: { app?: boolean; lead?: string } = {}) {
+  const rtl = lang === 'ar', ar = rtl, align = rtl ? 'right' : 'left';
+  const btn = button ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:26px 0 4px"><tr><td style="background:${INK};border-radius:999px"><a href="${esc(button.url)}" style="display:inline-block;padding:14px 30px;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;letter-spacing:.2px">${esc(button.label)}</a></td></tr></table>` : '';
+  const app = opts.app ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:28px;background:${PAPER};border-radius:14px"><tr><td style="padding:18px 20px;text-align:${align}">
+<p style="margin:0 0 10px;font-size:14px;color:${INK}">${ar ? 'لتجربة أفضل، حمّل التطبيق من App Store.' : 'For a better experience, download the app from the App Store.'}</p>
+<a href="${APP_URL}"><img src="${BADGE}" alt="App Store" height="40" style="height:40px;width:auto;border:0;display:block"></a></td></tr></table>` : '';
+  return `<!doctype html><html lang="${lang}" dir="${rtl ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:${PAPER}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${PAPER}"><tr><td align="center" style="padding:28px 14px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;font-family:-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;color:${INK};line-height:1.65;font-size:15px">
+<tr><td style="padding:0 6px 16px;text-align:center"><img src="cid:prime-logo" alt="Prime Printing Co." width="92" height="40" style="height:40px;width:auto;border:0"></td></tr>
+<tr><td style="background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #e6e1d6">
+<div style="height:5px;background:${INK}"></div>
+<div style="padding:30px 28px 26px;text-align:${align}">
+<h1 style="font-size:23px;line-height:1.3;margin:0 0 6px;font-weight:600;color:${INK}">${esc(title)}</h1>
+${opts.lead ? `<p style="margin:0 0 18px;color:${MUTED};font-size:15px">${esc(opts.lead)}</p>` : '<div style="height:12px"></div>'}
+${body}${btn}${app}</div></td></tr>
+<tr><td style="padding:18px 10px 0;text-align:center;color:${MUTED};font-size:12.5px">Prime Printing Co. · <span dir="ltr">${SHOP.phone}</span> · ${SHOP.email}<br><a href="https://primekw.net" style="color:${MUTED}">primekw.net</a></td></tr>
+</table></td></tr></table></body></html>`;
 }
 const p = (s: string) => `<p style="margin:0 0 10px">${s}</p>`;
 
@@ -23,7 +39,7 @@ export function loginCodeMail(lang: Lang, siteUrl: string, code: string): Mail {
 }
 
 const ORDER: Record<string, { en: [string, string]; ar: [string, string] }> = {
-  payment_received: { en: ['We received your payment', 'Thank you. Your order is confirmed and we are starting on it.'], ar: ['استلمنا دفعتك', 'شكراً لك. تم تأكيد طلبك ونبدأ العمل عليه.'] },
+  payment_received: { en: ['We received your order', 'Thank you for your order. We are working on it now.'], ar: ['استلمنا طلبك', 'شكراً لطلبك. جاري العمل عليه الآن.'] },
   proof_ready: { en: ['Your proof is ready', 'Please check it and approve it so we can start printing, or tell us what to change.'], ar: ['بروفتك جاهزة', 'يرجى مراجعتها واعتمادها لنبدأ الطباعة، أو أخبرنا بما يجب تعديله.'] },
   order_ready: { en: ['Your order is ready', 'It is ready for pick up or on its way out. We will keep you posted.'], ar: ['طلبك جاهز', 'طلبك جاهز للاستلام أو في طريقه للتوصيل. سنوافيك بأي جديد.'] },
   order_out_for_delivery: { en: ['Your order is out for delivery', 'Our driver is on the way. Please keep your phone close.'], ar: ['طلبك خرج للتوصيل', 'المندوب في الطريق إليك. يرجى إبقاء هاتفك قريباً.'] },
@@ -35,8 +51,10 @@ export function orderMail(template: string, lang: Lang, siteUrl: string, o: { nu
   const t = ORDER[template]; if (!t) return null;
   const [title, line] = t[lang]; const ar = lang === 'ar';
   const url = `${siteUrl}/#/track/${encodeURIComponent(o.number)}/${encodeURIComponent(o.token)}`;
-  const body = p(ar ? `مرحباً ${esc(o.name || '')}،` : `Hello ${esc(o.name || '')},`) + p(esc(line)) + p(`${ar ? 'رقم الطلب' : 'Order'}: <b dir="ltr">${esc(o.number)}</b>`);
-  return { subject: `${title} · ${o.number}`, html: shell(lang, siteUrl, title, body, { label: ar ? 'تتبّع طلبك' : 'Track your order', url }), text: `${title}\n${line}\n${o.number}\n${url}` };
+  const card = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 4px;background:${PAPER};border-radius:14px"><tr><td style="padding:14px 18px;text-align:${ar ? 'right' : 'left'}"><span style="color:${MUTED};font-size:12.5px;letter-spacing:.4px">${ar ? 'رقم الطلب' : 'ORDER NUMBER'}</span><br><b dir="ltr" style="font-size:19px;letter-spacing:.5px">${esc(o.number)}</b></td></tr></table>`;
+  const track = p(ar ? 'لمتابعة طلبك في أي وقت اضغط الزر أدناه.' : 'To follow your order at any time, tap the button below.');
+  const body = (ar ? `<p style="margin:0 0 12px">مرحباً ${esc(o.name || '')}،</p>` : `<p style="margin:0 0 12px">Hello ${esc(o.name || '')},</p>`) + p(esc(line)) + card + `<div style="height:8px"></div>` + track;
+  return { subject: `${title} · ${o.number}`, html: shell(lang, siteUrl, title, body, { label: ar ? 'تتبّع طلبك' : 'Track your order', url }, { app: true }), text: `${title}\n${line}\n${ar ? 'رقم الطلب' : 'Order'}: ${o.number}\n${ar ? 'لمتابعة الطلب' : 'Track your order'}: ${url}\n${ar ? 'حمّل التطبيق' : 'Get the app'}: ${APP_URL}` };
 }
 
 /** The "new order" email for the shop owner: who ordered, what, how much, how it was paid, and a link to manage it. English first, Arabic labels beside. */
