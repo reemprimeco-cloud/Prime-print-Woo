@@ -3,7 +3,7 @@
 //   functions/api  the API, bundled into one file
 // Run from redesign/backend:  node scripts/build-vercel.mjs
 import { createRequire } from 'node:module';
-import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const here = resolve(import.meta.dirname, '..');
@@ -24,10 +24,24 @@ cpSync(join(app, 'dist-connected/admin'), join(out, 'static/admin'), { recursive
 cpSync(join(out, 'static/admin/admin.html'), join(out, 'static/admin/index.html'));
 
 // API: one CommonJS file, everything bundled in
+// The PDF library reads its own data files at run time (font tables), so it is not bundled: it ships next to the function with its dependencies.
+const PDF_LIBS = ['pdfkit'];
 await esbuild.build({
   entryPoints: [join(here, 'src/vercel-entry.ts')], bundle: true, platform: 'node', target: 'node22', format: 'cjs',
-  outfile: join(out, 'functions/api.func/index.js'), external: ['pg-native'], logLevel: 'info',
+  outfile: join(out, 'functions/api.func/index.js'), external: ['pg-native', ...PDF_LIBS], logLevel: 'info',
 });
+{
+  const nm = join(here, 'node_modules'); const seen = new Set();
+  const take = name => {
+    if (seen.has(name)) return; seen.add(name);
+    const dir = join(nm, name); if (!existsSync(join(dir, 'package.json'))) return;   // optional or peer dependency that is not installed
+    cpSync(dir, join(out, 'functions/api.func/node_modules', name), { recursive: true });
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    for (const dep of Object.keys(pkg.dependencies ?? {})) take(dep);
+  };
+  for (const l of PDF_LIBS) take(l);
+  console.log('PDF libraries copied:', [...seen].length, 'packages');
+}
 // the entry has a default export; Vercel's launcher wants module.exports to be the handler
 import { appendFileSync } from 'node:fs';
 appendFileSync(join(out, 'functions/api.func/index.js'), '\nmodule.exports = module.exports.default || module.exports;\n');

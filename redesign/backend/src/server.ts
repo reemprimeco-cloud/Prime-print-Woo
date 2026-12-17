@@ -37,7 +37,7 @@ const pool = createPool(need('DATABASE_URL'));
 const settings = createSettings(pool, createSealer(process.env.SETTINGS_KEY || pepper));
 const siteUrl = (process.env.SITE_URL ?? '').replace(/\/+$/, '');
 const payments = siteUrl ? { publicUrl: siteUrl, apiUrl: siteUrl, fetch: (u: string, i?: object) => fetch(u, { ...i, signal: AbortSignal.timeout(15000) }) as never } : undefined;
-const emailer = createMailer({ settings, siteUrl, pool, logCodes: !prod });
+const emailer = createMailer({ settings, siteUrl, pool, logCodes: !prod, orderFiles: orderFileStore });
 const mailer: Mailer = { sendLoginCode: (email, code, lang) => emailer.sendLoginCode(email, code, lang) };
 const app = buildApp({
   pool, mailer, apple,

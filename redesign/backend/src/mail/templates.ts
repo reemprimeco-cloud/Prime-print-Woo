@@ -1,6 +1,6 @@
 /** Email text in both languages. White page, one ink colour: light to print and light to load. */
 export type Lang = 'ar' | 'en';
-export type Mail = { subject: string; html: string; text: string };
+export type Mail = { subject: string; html: string; text: string; attachments?: { filename: string; content: string }[] };
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const SHOP = { phone: '+965 6506 8000', email: 'sales@primekw.net' };
@@ -37,4 +37,27 @@ export function orderMail(template: string, lang: Lang, siteUrl: string, o: { nu
   const url = `${siteUrl}/#/track/${encodeURIComponent(o.number)}/${encodeURIComponent(o.token)}`;
   const body = p(ar ? `مرحباً ${esc(o.name || '')}،` : `Hello ${esc(o.name || '')},`) + p(esc(line)) + p(`${ar ? 'رقم الطلب' : 'Order'}: <b dir="ltr">${esc(o.number)}</b>`);
   return { subject: `${title} · ${o.number}`, html: shell(lang, siteUrl, title, body, { label: ar ? 'تتبّع طلبك' : 'Track your order', url }), text: `${title}\n${line}\n${o.number}\n${url}` };
+}
+
+/** The "new order" email for the shop owner: who ordered, what, how much, how it was paid, and a link to manage it. English first, Arabic labels beside. */
+export function staffOrderMail(siteUrl: string, d: { id: number; number: string; date: Date; name: string; phone: string | null; email: string | null; method: 'delivery' | 'pickup' | 'digital'; address: { en: string; ar: string } | null;
+  payment: { method: string; status: string } | null; gatewayRef: string | null; items: { name: { en: string; ar: string }; qty: number; total: number; spec: { group: { en: string; ar: string }; value: { en: string; ar: string } }[] }[];
+  subtotal: number; discount: number; delivery: number; total: number; note: string | null; fileNames: string[] }): Mail {
+  const k = (n: number) => `${n.toFixed(3)} KWD`;
+  const pay = d.payment ? `${({ knet: 'KNET', card: 'Card', deema: 'Deema' } as Record<string, string>)[d.payment.method] ?? d.payment.method} · ${d.payment.status.toUpperCase()}` : '-';
+  const row = (a: string, b: string, bold = false) => `<tr><td style="padding:6px 0;${bold ? 'font-weight:700;' : ''}">${a}</td><td style="padding:6px 0;text-align:right;${bold ? 'font-weight:700;' : ''}">${b}</td></tr>`;
+  const items = d.items.map(i => `<tr><td style="padding:10px 0;border-top:1px solid #d9e0e8;vertical-align:top"><b>${esc(i.name.en)}</b>${i.name.ar && i.name.ar !== i.name.en ? `<br><span dir="rtl">${esc(i.name.ar)}</span>` : ''}${i.spec.map(s => `<br><span style="color:#5d6b80">${esc(s.group.en || 'Option')}: ${esc(s.value.en)}${s.value.ar && s.value.ar !== s.value.en ? ` · <span dir="rtl">${esc(s.value.ar)}</span>` : ''}</span>`).join('')}</td>
+<td style="padding:10px 12px;border-top:1px solid #d9e0e8;vertical-align:top;white-space:nowrap">× ${i.qty}</td><td style="padding:10px 0;border-top:1px solid #d9e0e8;vertical-align:top;text-align:right;white-space:nowrap">${k(i.total)}</td></tr>`).join('');
+  const where = d.method === 'pickup' ? 'Pick up from Prime Printing · استلام من المطبعة' : d.method === 'digital' ? 'Digital download · تحميل رقمي' : `${esc(d.address?.en ?? '')}<br><span dir="rtl">${esc(d.address?.ar ?? '')}</span>`;
+  const url = `${siteUrl}/admin/#/orders/${d.id}`;
+  const body = `<p style="margin:0 0 10px">You have received a new order from <b>${esc(d.name)}</b>.<br><span dir="rtl">وصلك طلب جديد من ${esc(d.name)}</span></p>
+<p style="margin:0 0 14px;color:#5d6b80">${esc(d.number)} · ${esc(d.date.toLocaleDateString('en-GB', { timeZone: 'Asia/Kuwait', day: '2-digit', month: 'short', year: 'numeric' }))}</p>
+<table style="width:100%;border-collapse:collapse;font-size:14px">${items}</table>
+<table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:8px">${row('Subtotal · المجموع', k(d.subtotal))}${d.discount > 0 ? row('Discount · الخصم', `-${k(d.discount)}`) : ''}${row('Delivery · التوصيل', k(d.delivery))}${row('Total · الإجمالي', k(d.total), true)}</table>
+<p style="margin:18px 0 4px"><b>Payment · الدفع</b><br>${esc(pay)}${d.gatewayRef ? `<br><span style="color:#5d6b80">${esc(d.gatewayRef)}</span>` : ''}</p>
+<p style="margin:14px 0 4px"><b>${d.method === 'delivery' ? 'Deliver to · التوصيل إلى' : 'Delivery · التسليم'}</b><br>${where}</p>
+<p style="margin:14px 0 4px"><b>Customer · العميل</b><br>${esc(d.name)}${d.phone ? `<br><a href="tel:${esc(d.phone)}" style="color:#0C1830">${esc(d.phone)}</a>` : ''}${d.email ? `<br>${esc(d.email)}` : ''}</p>
+${d.note ? `<p style="margin:14px 0 4px"><b>Customer note · ملاحظة العميل</b><br>${esc(d.note)}</p>` : ''}
+<p style="margin:14px 0 4px;color:#5d6b80">${d.fileNames.length ? `Attached: invoice PDF and the customer's design file${d.fileNames.length > 1 ? 's' : ''} (${esc(d.fileNames.join(', '))}).` : 'Attached: invoice PDF. The customer has not uploaded a design file yet.'}</p>`;
+  return { subject: `New order: ${d.number} · ${k(d.total)}`, html: shell('en', siteUrl, `New order: ${d.number}`, body, { label: 'Manage the order', url }), text: `New order ${d.number} from ${d.name}\nTotal ${k(d.total)}\n${url}` };
 }

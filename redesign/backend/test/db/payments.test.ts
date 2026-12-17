@@ -32,7 +32,7 @@ let pendingAmount = 0;
 let app: ReturnType<typeof buildApp>;
 const json = (cookie: string, body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
 const login = async (email: string) => (await app.request('/staff/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'a-long-password' }) })).headers.get('set-cookie')!.split(';')[0];
-const newOrder = (method: 'knet' | 'deema') => withTx(pool!, db => createOrder(db, { contact, paymentMethod: method, lines: [{ productId: 1, qty: 100 }], delivery: { method: 'delivery', address } }));
+const newOrder = (method: 'knet' | 'deema', qty = 100) => withTx(pool!, db => createOrder(db, { contact, paymentMethod: method, lines: [{ productId: 1, qty }], delivery: { method: 'delivery', address } }));
 const stageOf = async (id: number) => (await pool!.query('SELECT stage, (SELECT status FROM payments WHERE order_id = o.id) AS pay FROM orders o WHERE id = $1', [id])).rows[0];
 
 before(async () => {
@@ -121,7 +121,11 @@ test('UPayments webhook alone can pay an order, but a forged one for an unpaid o
 });
 
 test('Deema: checkout is created, the webhook names our order, and Deema is asked before it is paid', { skip }, async () => {
-  const o = await newOrder('deema'); pendingAmount = o.total;
+  const small = await newOrder('deema'); pendingAmount = small.total;   // Deema only finances orders of 50 KWD or more
+  assert.ok(small.total < 50);
+  assert.notEqual((await app.request(`/orders/${small.number}/pay?token=${small.accessToken}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 200);
+  const o = await newOrder('deema'); await pool!.query('UPDATE orders SET subtotal = subtotal + 60, total = total + 60, charge_total = charge_total + 60 WHERE id = $1', [o.orderId]); await pool!.query('UPDATE payments SET amount = amount + 60 WHERE order_id = $1', [o.orderId]);
+  o.total += 60; pendingAmount = o.total; assert.ok(o.total >= 50);   // a bigger basket: the test products are cheap
   const pay = await app.request(`/orders/${o.number}/pay?token=${o.accessToken}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(pay.status, 200);
   const create = calls.filter(c => c.url.endsWith('/purchase')).pop()!;

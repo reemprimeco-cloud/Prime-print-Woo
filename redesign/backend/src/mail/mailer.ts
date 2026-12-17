@@ -1,23 +1,60 @@
 import type { Pool } from 'pg';
 import type { Settings } from '../settings.ts';
 import { LOGO_CID, LOGO_PNG_BASE64 } from './logo.ts';
-import { loginCodeMail, orderMail, type Lang, type Mail } from './templates.ts';
+import { loginCodeMail, orderMail, staffOrderMail, type Lang, type Mail } from './templates.ts';
+import { buildInvoicePdf, loadInvoiceData } from '../invoice/pdf.ts';
+import type { FileStore } from '../storage.ts';
 
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;   // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** Sends through Resend with the key saved in the admin page. Without a key it fails (or, on the test site only, prints sign-in codes to the log). */
-export function createMailer(o: { settings: Settings; siteUrl: string; pool: Pool; fetchImpl?: FetchLike; logCodes?: boolean }) {
+export function createMailer(o: { settings: Settings; siteUrl: string; pool: Pool; fetchImpl?: FetchLike; logCodes?: boolean; orderFiles?: FileStore | null }) {
   const f: FetchLike = o.fetchImpl ?? (fetch as never);
-  async function send(to: string, mail: Mail): Promise<string> {
+  async function send(to: string | string[], mail: Mail): Promise<string> {
     const v = await o.settings.values('resend');
     if (!v.api_key) throw new Error('Email is not set up yet');
     const r = await f('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${v.api_key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: v.from || 'Prime Printing <sales@primekw.net>', to: [to], reply_to: 'sales@primekw.net', subject: mail.subject, html: mail.html, text: mail.text, attachments: [{ filename: 'prime-logo.png', content: LOGO_PNG_BASE64, content_id: LOGO_CID }] }),
+      body: JSON.stringify({ from: v.from || 'Prime Printing <sales@primekw.net>', to: Array.isArray(to) ? to : [to], reply_to: 'sales@primekw.net', subject: mail.subject, html: mail.html, text: mail.text, attachments: [{ filename: 'prime-logo.png', content: LOGO_PNG_BASE64, content_id: LOGO_CID }, ...(mail.attachments ?? [])] }),
     });
     const j = await r.json().catch(() => null);
     if (!r.ok) throw new Error(`Email provider refused the message (HTTP ${r.status}${j?.message ? `: ${String(j.message).slice(0, 120)}` : ''})`);
     return String(j?.id ?? '');
+  }
+  /** The customer's design files for an order, as email attachments (small ones only; big files stay in the admin). */
+  async function artwork(orderId: number): Promise<{ filename: string; content: string }[]> {
+    if (!o.orderFiles) return [];
+    const rows = (await o.pool.query<{ storage_key: string; original_name: string; size: string | null }>(
+      `SELECT f.storage_key, f.original_name, f.bytes::text AS size FROM order_files f JOIN order_items i ON i.id = f.order_item_id
+        WHERE i.order_id = $1 AND f.purged_at IS NULL ORDER BY f.id LIMIT 10`, [orderId]).catch(() => ({ rows: [] as { storage_key: string; original_name: string; size: string | null }[] }))).rows;
+    const out: { filename: string; content: string }[] = []; let total = 0;
+    for (const r of rows) {
+      try {
+        if (r.size && Number(r.size) > 8 * 1024 * 1024) continue;
+        const res = await o.orderFiles.serve(r.storage_key, r.original_name); if (!res) continue;
+        const loc = res.headers.get('location'); const file = loc ? await fetch(loc, { signal: AbortSignal.timeout(20000) }) : res;
+        const buf = Buffer.from(await file.arrayBuffer());
+        if (buf.length > 8 * 1024 * 1024 || total + buf.length > 18 * 1024 * 1024) continue;
+        total += buf.length; out.push({ filename: r.original_name, content: buf.toString('base64') });
+      } catch { /* a file that cannot be read is simply left out of the email */ }
+    }
+    return out;
+  }
+  /** The invoice PDF for an order, or null if it cannot be made (the email still goes without it). */
+  async function invoice(number: string) {
+    try { const d = await loadInvoiceData(o.pool, number); return d ? { d, pdf: await buildInvoicePdf(d) } : null; }
+    catch (e) { console.error('invoice pdf failed', e instanceof Error ? e.message : e); return null; }
+  }
+  /** One "new order" email to the owners, with the invoice and the customer's design files. Never throws. */
+  async function tellOwners(inv: NonNullable<Awaited<ReturnType<typeof invoice>>>) {
+    try {
+      const to = (await o.pool.query<{ email: string }>("SELECT email::text AS email FROM staff WHERE active AND role = 'owner'")).rows.map(r => r.email);
+      if (!to.length) return;
+      const files = await artwork(inv.d.id);
+      const mail = staffOrderMail(o.siteUrl, { ...inv.d, fileNames: files.map(f => f.filename) });
+      mail.attachments = [{ filename: `invoice-${inv.d.number}.pdf`, content: inv.pdf.toString('base64') }, ...files];
+      await send(to, mail);
+    } catch (e) { console.error('owner email failed', e instanceof Error ? e.message : e); }
   }
   return {
     send,
@@ -38,8 +75,10 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
       let sent = 0, failed = 0;
       for (const r of rows) {
         const mail = r.email ? orderMail(r.template, r.language, o.siteUrl, { number: r.number, token: r.token, name: r.name }) : null;
+        const inv = r.template === 'payment_received' ? await invoice(r.number) : null;   // the invoice goes to the customer and to the owners
+        if (mail && inv) mail.attachments = [{ filename: `invoice-${r.number}.pdf`, content: inv.pdf.toString('base64') }];
         if (!mail || !r.email) { await o.pool.query("UPDATE notifications SET status = 'failed', error = $2 WHERE id = $1", [r.id, r.email ? 'unknown template' : 'no email address']); failed++; continue; }
-        try { const ref = await send(r.email, mail); await o.pool.query("UPDATE notifications SET status = 'sent', channel = 'email', provider_ref = $2 WHERE id = $1", [r.id, ref]); sent++; }
+        try { const ref = await send(r.email, mail); await o.pool.query("UPDATE notifications SET status = 'sent', channel = 'email', provider_ref = $2 WHERE id = $1", [r.id, ref]); sent++; if (inv) await tellOwners(inv); }
         catch (e) { await o.pool.query("UPDATE notifications SET status = 'failed', error = $2 WHERE id = $1", [r.id, (e instanceof Error ? e.message : 'failed').slice(0, 300)]); failed++; }
       }
       return { sent, failed };
