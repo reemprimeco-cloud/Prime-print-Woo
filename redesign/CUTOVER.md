@@ -10,7 +10,7 @@ Never touch MX records (Google Workspace) or the Resend records (`resend._domain
 - [x] Resend domain verified, sign-in emails working.
 
 ## A. Before the day (can be done now)
-1. Real payment test, UPayments and Deema, smallest product; refund by hand in each dashboard. Keep the order numbers.
+1. Real payment tests are done **after** the switch (step B7), because the gateways can only call the webhooks on the public domain. Until B7 passes, do not announce the new store, do not run ads, and keep the rollback (section C) ready.
 2. Publish or keep as draft the 23 draft products (their old links go to the shop until published).
 3. Backup: Jetpack backup of the WordPress site, and keep the export XML offline. Do not cancel or let WordPress lapse until 1 week after cutover.
 4. Lower the TTL of the DNS records for `@` and `www` to 5 minutes (GoDaddy) **a day before**, so a rollback is quick.
@@ -30,7 +30,7 @@ Never touch MX records (Google Workspace) or the Resend records (`resend._domain
 4. Wait for HTTPS: Vercel issues the certificate by itself, usually within minutes. Open `https://primekw.net` on the phone and in a private tab.
 5. **Deema dashboard**: change the webhook from `https://primekw.net/wc-api/wc_deema/` to `https://primekw.net/payments/deema/webhook`.
 6. **UPayments dashboard**: check that the return and notification addresses use `primekw.net` if any are set there.
-7. **Smoke test on the real domain** (small real order, then refund): UPayments, Deema, sign-in code email, order confirmation email, track page, admin login, an old link such as `https://primekw.net/product/bag/`.
+7. **Payment and smoke test on the real domain, first hour** (smallest product, one order per gateway, then refund by hand in each dashboard; check the order turns paid by the webhook too, not only on return): UPayments, Deema, sign-in code email, order confirmation email, track page, admin login, an old link such as `https://primekw.net/product/bag/`.
 8. Meta Pixel: confirm the pixel id in Integrations and that a PageView arrives (Meta Events Manager).
 9. Google Search Console: add the property if missing, submit nothing new (old URLs redirect). Check Coverage after a few days.
 
