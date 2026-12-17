@@ -1,3 +1,4 @@
+import { DEEMA_MIN } from '../shared/config';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
@@ -62,6 +63,7 @@ export function Deema({ total, compact = false }: { total: number; compact?: boo
   const { t } = useLang();
   const money = useMoney();
   const part = Math.round((total / 4) * 1000) / 1000;
+  if (total < DEEMA_MIN) return null;
   return (
     <div className={`deema ${compact ? 'compact' : ''}`}>
       <div className="deema-row">

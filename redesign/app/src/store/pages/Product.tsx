@@ -5,6 +5,7 @@ import useEmblaCarousel from 'embla-carousel-react';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, ShieldCheck, Truck, Upload } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
+import { DEEMA_MIN } from '../../shared/config';
 import { A, Carousel, Deema, Price, ProductCard, Segmented, WaLink } from '../ui';
 import { waUrl } from '../../shared/contact';
 import BagCalculator, { type BagResult } from '../BagCalculator';
@@ -254,7 +255,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       </div>
 
       <div className="buybar only-m">
-        <div><Price value={price.total} className="bb-price" /><small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small></div>
+        <div><Price value={price.total} className="bb-price" />{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         <WaLink text={waAsk} icon className="btn ghost" />
         {quoteMode
           ? <a className="btn primary" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote', 'اطلب عرض سعر')}</a>

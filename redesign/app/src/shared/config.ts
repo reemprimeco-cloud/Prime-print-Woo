@@ -1,5 +1,7 @@
 import { api, connected } from './api';
 
+/** Deema only finances orders from this amount (KWD), set by Deema for this merchant account. */
+export const DEEMA_MIN = 50;
 export type PublicConfig = { metaPixelId: string | null; testMode: boolean; payments: { upayments: boolean; deema: boolean } };
 let cached: Promise<PublicConfig> | null = null;
 /** What the server says is switched on. Never throws: a failed call means "nothing is on". */

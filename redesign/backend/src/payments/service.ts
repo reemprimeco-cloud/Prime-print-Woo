@@ -6,6 +6,8 @@ import { deemaCreate, deemaVerify, GatewayError, upaymentsCreate, upaymentsVerif
 
 export type PaymentsConfig = { publicUrl: string; apiUrl: string; fetch: Fetcher };   // publicUrl: the storefront; apiUrl: where this API is reached from outside
 
+/** Deema's minimum order for this merchant account (KWD). */
+export const DEEMA_MIN_KWD = 50;
 type PayRow = { id: number; order_id: number; gateway: string; method: 'knet' | 'card' | 'deema'; amount: string | number; status: string; number: string; stage: string; access_token: string; name: string; email: string | null; phone: string | null; lang: string | null };
 const loadPending = async (pool: Pool, orderId: number) => (await pool.query<PayRow>(
   `SELECT p.id, p.order_id, p.gateway, p.method, p.amount, p.status, o.number, o.stage, o.access_token, o.contact_name AS name,
@@ -31,6 +33,7 @@ export async function startPayment(pool: Pool, settings: Settings, cfg: Payments
     customer: { name: p.name || 'Customer', email: p.email, phone: p.phone ?? '' }, lang: (p.lang === 'en' ? 'en' : 'ar') as 'ar' | 'en', method: p.method,
     returnUrl: `${base}/return${q}&ok=1`, cancelUrl: `${base}/return${q}&ok=0`, notifyUrl: `${base}/webhook`,
   };
+  if (p.gateway === 'deema' && Number(p.amount) < DEEMA_MIN_KWD) throw new GatewayError(`Deema is available for orders of ${DEEMA_MIN_KWD} KWD or more`, 'deema');
   const keys = await settings.values(p.gateway);
   const out = p.gateway === 'deema' ? await deemaCreate(cfg.fetch, keys, input) : await upaymentsCreate(cfg.fetch, keys, input);
   await pool.query('UPDATE payments SET gateway_ref = $2 WHERE id = $1 AND status = $3', [p.id, reference, 'pending']);

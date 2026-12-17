@@ -9,7 +9,7 @@ import { A, Arrow, Deema, Empty, WaLink } from '../ui';
 import { COUPONS, lineView, productById, useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
-import { forgetPublicConfig, payOnline, publicConfig, type PublicConfig } from '../../shared/config';
+import { DEEMA_MIN, forgetPublicConfig, payOnline, publicConfig, type PublicConfig } from '../../shared/config';
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
 
 const DELIVERY_FEE = 2;
@@ -315,14 +315,14 @@ export function CheckoutPage() {
                 <span className="pay-txt"><b>{t('KNET, card or Apple Pay', 'كي نت أو بطاقة أو Apple Pay')}</b><small className="muted">{t('Pay in full securely with UPayments', 'ادفع المبلغ كاملاً بأمان عبر UPayments')}</small></span>
                 <span className="pay-logos"><img src={img('upayments.svg')} alt="UPayments" className="upay" /><span className="knet">KNET</span><span>VISA</span><span>MC</span></span>
               </button>
-              <button type="button" role="radio" aria-checked={f.pay === 'deema'} className={`pay-row ${f.pay === 'deema' ? 'on' : ''}`} onClick={() => set('pay', 'deema')}>
+              {total >= DEEMA_MIN ? <button type="button" role="radio" aria-checked={f.pay === 'deema'} className={`pay-row ${f.pay === 'deema' ? 'on' : ''}`} onClick={() => set('pay', 'deema')}>
                 <span className="radio" />
                 <span className="pay-txt"><b>{t('Pay in 4 with Deema', 'قسّطها على 4 مع ديما')}</b><small className="muted"><span className="num">{money(total / 4)}</span> {t('today, then 3 monthly payments. No interest.', 'اليوم، ثم 3 دفعات شهرية بدون فوائد.')}</small></span>
                 <span className="pay-logos"><img src={img('deema.png')} alt="Deema" className="deema-l" /></span>
-              </button>
+              </button> : <p className="muted xsmall">{t(`Pay in 4 with Deema is available on orders of ${money(DEEMA_MIN)} or more.`, `التقسيط مع ديما متاح للطلبات من ${money(DEEMA_MIN)} فأكثر.`)}</p>}
             </div>
             {errors.pay && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.pay}</p>}
-            {f.pay === 'deema' && <Deema total={total} />}
+            {f.pay === 'deema' && total >= DEEMA_MIN && <Deema total={total} />}
             <label className={`check ${errors.terms ? 'has-err' : ''}`}><input id="f-terms" type="checkbox" checked={f.terms} onChange={e => set('terms', e.target.checked)} aria-invalid={!!errors.terms} /><span>{digitalOnly ? t('I agree to the terms.', 'أوافق على الشروط.') : t('I agree to the terms and confirm my artwork is mine to print.', 'أوافق على الشروط وأؤكد أن لدي حق طباعة التصميم.')}</span></label>
             {errors.terms && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.terms}</p>}
             {!connected && <label className="demo-toggle"><input type="checkbox" checked={payFail} onChange={e => setPayFail(e.target.checked)} /> {t('Prototype: simulate a declined payment', 'للنموذج: محاكاة رفض الدفع')}</label>}
