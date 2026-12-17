@@ -83,14 +83,8 @@ export default function ShopPage({ cat }: { cat?: string }) {
           </div>
           <p className="muted small"><span className="num">{list.length}</span> {t('products', 'منتج')}</p>
           {list.length ? (
-            <motion.div layout className="grid">
-              <AnimatePresence mode="popLayout">
-                {list.map(p => (
-                  <motion.div key={p.id} layout initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .96 }} transition={{ duration: .3 }}>
-                    <ProductCard p={p} />
-                  </motion.div>
-                ))}
-              </AnimatePresence>
+            <motion.div key={`${cats.join(',')}|${sort}|${q}`} className="grid" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .22 }}>
+              {list.map(p => <ProductCard key={p.id} p={p} />)}
             </motion.div>
           ) : (
             <Empty title={t('Nothing matches those filters', 'لا توجد منتجات تطابق الفلاتر')} body={t('Try a wider price or fewer options.', 'جرّب نطاق سعر أوسع أو خيارات أقل.')} action={<button type="button" className="btn ghost" onClick={reset}>{t('Clear filters', 'مسح الفلاتر')}</button>} />
