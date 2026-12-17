@@ -7,12 +7,14 @@ import { A, Empty, ProductCard } from '../ui';
 
 type Sort = 'popular' | 'low' | 'high' | 'fast';
 
-const MAXP = 60;   // top of the price filter, KWD
 export default function ShopPage({ cat }: { cat?: string }) {
   const { t, tx } = useLang();
   const [q, setQ] = useState('');
   const [cats, setCats] = useState<string[]>(cat ? [cat] : []);
-  const [max, setMax] = useState(MAXP);
+  // the price slider reaches the dearest product, and "any" (its far end) hides nothing
+  const MAXP = Math.max(60, Math.ceil(Math.max(0, ...products.filter(p => p.status === 'published').map(fromPrice)) / 10) * 10);
+  const [maxSel, setMax] = useState<number | null>(null);
+  const max = maxSel ?? MAXP;
   const [fast, setFast] = useState(false);
   const [designer, setDesigner] = useState(false);
   const [sort, setSort] = useState<Sort>('popular');
@@ -23,21 +25,21 @@ export default function ShopPage({ cat }: { cat?: string }) {
     const s = q.trim().toLowerCase();
     const r = products.filter(p => p.status === 'published')
       .filter(p => !cats.length || cats.includes(p.cat))
-      .filter(p => fromPrice(p) <= max)
+      .filter(p => max >= MAXP || fromPrice(p) <= max)
       .filter(p => !fast || p.turnaround <= 2)
       .filter(p => !designer || p.designer)
       .filter(p => !s || p.name.en.toLowerCase().includes(s) || p.name.ar.includes(s));
     return r.sort((a, b) => sort === 'low' ? fromPrice(a) - fromPrice(b) : sort === 'high' ? fromPrice(b) - fromPrice(a) : sort === 'fast' ? a.turnaround - b.turnaround : b.sold - a.sold);
-  }, [q, cats, max, fast, designer, sort]);
+  }, [q, cats, max, MAXP, fast, designer, sort]);
 
   const toggle = (id: string) => setCats(c => (c.includes(id) ? c.filter(x => x !== id) : [...c, id]));
-  const reset = () => { setCats([]); setMax(MAXP); setFast(false); setDesigner(false); setQ(''); };
+  const reset = () => { setCats([]); setMax(null); setFast(false); setDesigner(false); setQ(''); };
   const active = (max < MAXP ? 1 : 0) + (fast ? 1 : 0) + (designer ? 1 : 0);
 
   const filters = (
     <div className="filters">
       <fieldset><legend>{t('Starting price', 'السعر الابتدائي')}</legend>
-        <input type="range" min={5} max={MAXP} step={1} value={max} onChange={e => setMax(+e.target.value)} aria-label={t('Maximum starting price', 'أعلى سعر ابتدائي')} />
+        <input type="range" min={5} max={MAXP} step={MAXP > 100 ? 5 : 1} value={max} onChange={e => setMax(+e.target.value)} aria-label={t('Maximum starting price', 'أعلى سعر ابتدائي')} />
         <div className="range-l muted"><span>{t('Up to', 'حتى')} <b className="num">{max === MAXP ? t('any', 'الكل') : `${max}.000`}</b> {max < MAXP && t('KWD', 'د.ك')}</span></div>
       </fieldset>
       <fieldset><legend>{t('Options', 'خيارات')}</legend>
