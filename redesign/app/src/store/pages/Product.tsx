@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, ShieldCheck, Truck, Upload } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
+import { categories, defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
 import { DEEMA_MIN } from '../../shared/config';
 import { A, Carousel, Deema, Price, ProductCard, Segmented, WaLink } from '../ui';
 import { waUrl } from '../../shared/contact';
@@ -143,9 +143,11 @@ export default function ProductPage({ slug }: { slug: string }) {
   const chosenImage = designGroup?.values.find(v => v.id === sel[designGroup.id])?.image;
   const related = products.filter(x => x.id !== p.id && x.status === 'published' && (x.cat === p.cat || x.sold > 400)).slice(0, 6);
 
+  const cat = categories.find(c => c.id === p.cat), top = cat?.parent ? categories.find(c => c.id === cat.parent) : undefined;
+  const trail = [top, cat].filter((c): c is NonNullable<typeof c> => !!c);
   return (
     <div className="wrap page">
-      <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to={`shop/${p.cat}`}>{t('Shop', 'المتجر')}</A><span>/</span><span>{tx(p.name)}</span></nav>
+      <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to="shop">{t('Shop', 'المتجر')}</A>{trail.map(c => <span key={c.id} className="crumb"><span>/</span> <A to={`shop/${c.id}`}>{tx(c.name)}</A></span>)}<span>/</span><span>{tx(p.name)}</span></nav>
       <div className="pdp">
         <div className="pdp-media"><Gallery images={designImages.length ? [...designImages, ...p.images.filter(x => !designImages.includes(x))] : p.images} name={tx(p.name)} focus={chosenImage} /></div>
 

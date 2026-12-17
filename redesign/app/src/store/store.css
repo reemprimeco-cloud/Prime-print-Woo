@@ -744,3 +744,4 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .rich p, .rich ul { margin: 0; }
 .rich ul { padding-inline-start: 20px; display: grid; gap: 4px; }
 .cat-chips.sub { margin-top: -8px; }
+.crumbs .crumb { display: inline-flex; gap: 8px; }
