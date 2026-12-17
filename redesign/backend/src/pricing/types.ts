@@ -8,6 +8,7 @@ export type PricingModel = 'tiered' | 'area_formula' | 'paper_bag' | 'diecut_car
 export type ExtraField = {
   key: string; type: 'note' | 'text' | 'textarea' | 'date' | 'choice' | 'multi';
   label: { en: string; ar: string }; required?: boolean;
+  minDays?: number;   // date fields: the earliest date is this many days after the order (time to make it)
   options?: { key: string; label: { en: string; ar: string }; price: number }[];   // choice and multi: a fixed fee per order line for each option picked
 };
 

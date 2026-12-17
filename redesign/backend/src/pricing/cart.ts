@@ -9,7 +9,7 @@ export function priceLine(p: CatalogProduct | undefined, input: LineInput): Pric
   return applyExtras(p!, input, priced);
 }
 
-const TODAY = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);   // today in Kuwait (UTC+3)
+const TODAY = (plusDays = 0) => new Date(Date.now() + 3 * 3600_000 + plusDays * 86400_000).toISOString().slice(0, 10);   // today in Kuwait (UTC+3)
 
 /** Checks what the customer filled in for the product's extra fields and adds the fixed fees of the options they picked. Prices come from the product, never from the browser. */
 function applyExtras(p: CatalogProduct, input: LineInput, priced: PricedLine): PricedLine {
@@ -27,7 +27,7 @@ function applyExtras(p: CatalogProduct, input: LineInput, priced: PricedLine): P
       lines.push({ group: label, value: v.trim(), delta: 0 });
     } else if (f.type === 'date') {
       if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v))) throw new PricingError('UNKNOWN_VALUE', `${label}: choose a valid date`, f.key);
-      if (v < TODAY()) throw new PricingError('UNKNOWN_VALUE', `${label}: the date has passed`, f.key);
+      if (v < TODAY(f.minDays ?? 0)) throw new PricingError('UNKNOWN_VALUE', f.minDays ? `${label}: the earliest date is ${TODAY(f.minDays)} (${f.minDays} days to make it)` : `${label}: the date has passed`, f.key);
       lines.push({ group: label, value: v, delta: 0 });
     } else {
       const keys = f.type === 'multi' ? (Array.isArray(v) ? v : [v]) : [Array.isArray(v) ? v[0] : v];

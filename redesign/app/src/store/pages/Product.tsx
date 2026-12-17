@@ -14,6 +14,9 @@ import { useStore, type CartLine } from '../state';
 
 const ACCEPT = ['pdf', 'ai', 'eps', 'png', 'jpg', 'jpeg', 'tif', 'tiff'];
 
+/** The earliest date a customer can pick: today in Kuwait plus the days needed to make the product. */
+const earliest = (days: number) => new Date(Date.now() + 3 * 3600_000 + days * 86400_000).toISOString().slice(0, 10);
+
 function Gallery({ images, name, focus }: { images: string[]; name: string; focus?: string }) {
   const { lang } = useLang();
   const [ref, api] = useEmblaCarousel({ direction: lang === 'ar' ? 'rtl' : 'ltr' });
@@ -225,7 +228,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                   <div className="opt-h"><span>{tx(f.label)}{f.required ? ' *' : ''}</span></div>
                   {f.type === 'text' && <input className="inp" value={(ex[f.key] as string) ?? ''} maxLength={120} onChange={e => setEx(s => ({ ...s, [f.key]: e.target.value }))} />}
                   {f.type === 'textarea' && <textarea className="inp" rows={3} value={(ex[f.key] as string) ?? ''} maxLength={600} onChange={e => setEx(s => ({ ...s, [f.key]: e.target.value }))} />}
-                  {f.type === 'date' && <input className="inp" type="date" min={new Date().toISOString().slice(0, 10)} value={(ex[f.key] as string) ?? ''} onChange={e => setEx(s => ({ ...s, [f.key]: e.target.value }))} />}
+                  {f.type === 'date' && <><input className="inp" type="date" min={earliest(f.minDays ?? 0)} value={(ex[f.key] as string) ?? ''} onChange={e => setEx(s => ({ ...s, [f.key]: e.target.value }))} />{!!f.minDays && <small className="muted">{t(`Earliest date: ${earliest(f.minDays)} (we need ${f.minDays} days to make it).`, `أقرب موعد: ${earliest(f.minDays)} (نحتاج ${f.minDays} أيام للتصنيع).`)}</small>}</>}
                   {(f.type === 'choice' || f.type === 'multi') && <div className="ex-opts" role={f.type === 'choice' ? 'radiogroup' : 'group'}>
                     {f.options?.map(o => { const cur = ([] as string[]).concat(ex[f.key] ?? []); const on = cur.includes(o.key);
                       return <button key={o.key} type="button" aria-pressed={on} className={on ? 'on' : ''} onClick={() => setEx(s => ({ ...s, [f.key]: f.type === 'multi' ? (on ? cur.filter(k => k !== o.key) : [...cur, o.key]) : (on && !f.required ? '' : o.key) }))}>

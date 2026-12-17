@@ -7,10 +7,11 @@ const backdrop: CatalogProduct = {
   extras: [
     { key: 'note', type: 'note', label: { en: 'Balloons not included', ar: 'غير شامل البالون' } },
     { key: 'text', type: 'text', label: { en: 'Text', ar: 'الكلام' } },
-    { key: 'date', type: 'date', label: { en: 'Event date', ar: 'موعد المناسبة' }, required: true },
+    { key: 'date', type: 'date', label: { en: 'Event date', ar: 'موعد المناسبة' }, required: true, minDays: 3 },
     { key: 'table', type: 'multi', label: { en: 'Table', ar: 'طاولة' }, options: [{ key: 'o0', label: { en: 'Table 90', ar: '90' }, price: 30 }, { key: 'o1', label: { en: 'Table 70', ar: '70' }, price: 21 }] },
   ],
 };
+const soon = new Date(Date.now() + 3600_000 * 3 + 2 * 86400_000).toISOString().slice(0, 10);
 const future = new Date(Date.now() + 10 * 86400_000).toISOString().slice(0, 10);
 
 test('extras: the fee of the picked options is added, once per line, from the product (never from the browser)', () => {
@@ -22,6 +23,7 @@ test('extras: a required field is required, a past date and an unknown option or
   const code = (fn: () => unknown) => { try { fn(); return 'none'; } catch (e) { return e instanceof PricingError ? e.code : 'other'; } };
   assert.equal(code(() => priceLine(backdrop, { productId: 1, qty: 1, extras: {} })), 'MISSING_OPTION');
   assert.equal(code(() => priceLine(backdrop, { productId: 1, qty: 1, extras: { date: '2020-01-01' } })), 'UNKNOWN_VALUE');
+  assert.equal(code(() => priceLine(backdrop, { productId: 1, qty: 1, extras: { date: soon } })), 'UNKNOWN_VALUE');   // inside the 3 days needed to make it
   assert.equal(code(() => priceLine(backdrop, { productId: 1, qty: 1, extras: { date: future, table: ['o9'] } })), 'UNKNOWN_VALUE');
   assert.equal(code(() => priceLine(backdrop, { productId: 1, qty: 1, extras: { date: future, hack: 'x' } })), 'UNKNOWN_OPTION');
 });

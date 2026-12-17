@@ -8,7 +8,7 @@ import type { L10n } from './i18n';
 
 export const img = (f: string) => (/^https?:/.test(f) ? f : `./img/${f}`);
 
-export type ExtraField = { key: string; type: 'note' | 'text' | 'textarea' | 'date' | 'choice' | 'multi'; label: L10n; required?: boolean; options?: { key: string; label: L10n; price: number }[] };
+export type ExtraField = { key: string; type: 'note' | 'text' | 'textarea' | 'date' | 'choice' | 'multi'; label: L10n; required?: boolean; minDays?: number; options?: { key: string; label: L10n; price: number }[] };
 export type OptionValue = { id: string; label: string; mult?: number; add?: number; image?: string };
 export type OptionGroup = { id: string; label: string; values: OptionValue[] };
 /** simple: one price, no choices. variable: choices (size, paper, finish…) and quantity tiers. digital: a file the customer downloads after paying; nothing is printed or delivered. */
