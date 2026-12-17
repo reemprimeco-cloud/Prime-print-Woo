@@ -42,7 +42,7 @@ export type AppConfig = {
   fileRetentionDays?: number;     // how long artwork is kept after upload (default 90)
   cronSecret?: string;            // lets the scheduler call /internal/purge-files
   photoStore?: PhotoStore;        // public bucket for product photos (copied from the old site)
-  mail?: { flush(): Promise<unknown> };   // sends queued order emails (Resend)
+  mail?: { flush(): Promise<unknown>; resendOrder?(number: string, who: 'customer' | 'owners' | 'both'): Promise<unknown> };   // sends queued order emails (Resend)
   settings?: Settings;            // keys entered in the admin page (encrypted in the database)
   payments?: PaymentsConfig;      // real payment gateways; absent = only the test button / staff-recorded payments
   testMode?: boolean;             // TEST SITE: enables the fake payment button. Must be off in production.
@@ -453,6 +453,15 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const moved = await withTx(pool, db => advance(db, actor, Number(c.req.param('id')), b as never));
     await flushMail();
     return c.json(moved);
+  });
+  /** Sends the order's emails again (customer, owners, or both): for checking how they look, or when one went missing. */
+  app.post('/staff/orders/:id/resend-emails', async c => {
+    await requireStaff(c);
+    const b = z.object({ who: z.enum(['customer', 'owners', 'both']) }).parse(await c.req.json());
+    const row = (await pool.query<{ number: string }>('SELECT number FROM orders WHERE id = $1', [Number(c.req.param('id'))])).rows[0];
+    if (!row) return c.json({ error: 'NOT_FOUND', message: 'Order not found' }, 404);
+    if (!config.mail?.resendOrder) return c.json({ error: 'UNAVAILABLE', message: 'Email is not set up' }, 503);
+    return c.json(await config.mail.resendOrder(row.number, b.who));
   });
   app.post('/staff/orders/:id/driver', async c => {
     const { actor } = await requireStaff(c);

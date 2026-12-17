@@ -46,18 +46,40 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
     catch (e) { console.error('invoice pdf failed', e instanceof Error ? e.message : e); return null; }
   }
   /** One "new order" email to the owners, with the invoice and the customer's design files. Never throws. */
-  async function tellOwners(inv: NonNullable<Awaited<ReturnType<typeof invoice>>>) {
+  async function tellOwners(inv: NonNullable<Awaited<ReturnType<typeof invoice>>>): Promise<{ ok: boolean; to: string[]; error?: string }> {
     try {
       const to = (await o.pool.query<{ email: string }>("SELECT email::text AS email FROM staff WHERE active AND role = 'owner'")).rows.map(r => r.email);
-      if (!to.length) return;
+      if (!to.length) return { ok: false, to, error: 'No active owner account to send to' };
       const files = await artwork(inv.d.id);
       const mail = staffOrderMail(o.siteUrl, { ...inv.d, fileNames: files.map(f => f.filename) });
       mail.attachments = [{ filename: `invoice-${inv.d.number}.pdf`, content: inv.pdf.toString('base64') }, ...files];
       await send(to, mail);
-    } catch (e) { console.error('owner email failed', e instanceof Error ? e.message : e); }
+      return { ok: true, to };
+    } catch (e) { console.error('owner email failed', e instanceof Error ? e.message : e); return { ok: false, to: [], error: e instanceof Error ? e.message : 'failed' }; }
   }
   return {
     send,
+    /** Sends an order's emails again, on a staff member's request (for checking the emails, or when one went missing). */
+    async resendOrder(number: string, who: 'customer' | 'owners' | 'both') {
+      if (!(await o.settings.get('resend', 'api_key'))) return { customer: null, owners: null, error: 'Email is not set up yet' };
+      const row = (await o.pool.query<{ token: string; name: string; email: string | null; language: Lang | null }>(
+        `SELECT o.access_token AS token, o.contact_name AS name, coalesce(o.guest_email::text, c.email::text) AS email,
+                (SELECT n.language FROM notifications n WHERE n.order_id = o.id ORDER BY n.id DESC LIMIT 1) AS language
+           FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.number = $1`, [number])).rows[0];
+      if (!row) return { customer: null, owners: null, error: 'Order not found' };
+      const inv = await invoice(number);
+      const out: { customer: { ok: boolean; to?: string; error?: string } | null; owners: { ok: boolean; to?: string[]; error?: string } | null } = { customer: null, owners: null };
+      if (who !== 'owners') {
+        const mail = row.email ? orderMail('payment_received', row.language ?? 'ar', o.siteUrl, { number, token: row.token, name: row.name }) : null;
+        if (!mail || !row.email) out.customer = { ok: false, error: 'The order has no customer email' };
+        else {
+          if (inv) mail.attachments = [{ filename: `invoice-${number}.pdf`, content: inv.pdf.toString('base64') }];
+          try { await send(row.email, mail); out.customer = { ok: true, to: row.email }; } catch (e) { out.customer = { ok: false, error: e instanceof Error ? e.message : 'failed' }; }
+        }
+      }
+      if (who !== 'customer') out.owners = inv ? await tellOwners(inv) : { ok: false, error: 'Could not prepare the invoice' };
+      return out;
+    },
     async sendLoginCode(email: string, code: string, lang: Lang) {
       if (!(await o.settings.get('resend', 'api_key'))) {
         if (o.logCodes) { console.log(`[test-site] sign-in code for ${email}: ${code}`); return; }

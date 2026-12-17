@@ -5,6 +5,7 @@ import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, 
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { flowFor, governorates, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
+import { api } from '../../shared/api';
 import { A, Card, ConfirmModal, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
 
 const PAY: Record<Order['payment']['method'], { en: string; ar: string }> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema', ar: 'ديما' } };
@@ -139,6 +140,7 @@ function OrderView({ o }: { o: Order }) {
   const c = customerOf(o);
   const [ticket, setTicket] = useState(false);
   const [invoice, setInvoice] = useState(false);
+  const [mailAsk, setMailAsk] = useState(false), [mailBusy, setMailBusy] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [askDel, setAskDel] = useState(false), [delBusy, setDelBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -167,6 +169,7 @@ function OrderView({ o }: { o: Order }) {
         actions={<>
           <button type="button" className="btn ghost" onClick={() => setTicket(true)}><Printer size={16} />{t('Job ticket', 'بطاقة العمل')}</button>
           <button type="button" className="btn ghost" onClick={() => setInvoice(true)}><Receipt size={16} />{t('Invoice', 'الفاتورة')}</button>
+          {live && <button type="button" className="btn ghost" onClick={() => setMailAsk(true)}><Send size={16} />{t('Resend emails', 'إعادة إرسال الإيميلات')}</button>}
           {live && can('orders.cancel') && <button type="button" className="btn danger-ghost" onClick={() => setAskDel(true)}><XCircle size={16} />{t('Delete', 'حذف')}</button>}
           {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, next).then(ok => { if (ok) notify(next === 'delivered' ? live ? t('Order finalized.', 'تم إنهاء الطلب.') : t('Order finalized. Customer notified.', 'تم إنهاء الطلب وإشعار العميل.') : live ? t('Stage updated.', 'تم تحديث المرحلة.') : t('Stage updated. Customer notified.', 'تم تحديث المرحلة وإشعار العميل.')); }); }}>{next === 'delivered' ? <><Check size={16} />{t('Finalize order', 'إنهاء الطلب')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
           {o.stage === 'ready' && o.shipping.method === 'pickup' && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, 'delivered').then(ok => { if (ok) notify(t('Picked up. Order finalized.', 'تم الاستلام وإنهاء الطلب.')); }); }}><Check size={16} />{t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب')}</button>}
@@ -294,6 +297,20 @@ function OrderView({ o }: { o: Order }) {
         </div>
       </Modal>
 
+      <Modal open={mailAsk} onClose={() => setMailAsk(false)} title={t('Resend emails', 'إعادة إرسال الإيميلات')}>
+        <p className="muted">{t('Sends the order emails again, with the invoice PDF attached. The customer email is the payment confirmation; the owner email is the new-order alert with the customer’s files.', 'يعيد إرسال إيميلات الطلب ومعها فاتورة PDF. إيميل العميل هو تأكيد الدفع، وإيميل المالكة هو تنبيه الطلب الجديد مع ملفات العميل.')}</p>
+        <div className="btns" style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+          {([['both', t('Send both', 'إرسال الاثنين')], ['customer', t('Customer only', 'للعميل فقط')], ['owners', t('Owner only', 'للمالكة فقط')]] as const).map(([who, label]) => (
+            <button key={who} type="button" className={`btn ${who === 'both' ? 'primary' : 'ghost'}`} disabled={mailBusy} onClick={() => {
+              setMailBusy(true);
+              void api.post<{ customer: { ok: boolean; error?: string } | null; owners: { ok: boolean; error?: string } | null; error?: string }>(`/staff/orders/${o.id}/resend-emails`, { who })
+                .then(r => { const bad = [r.customer, r.owners].find(x => x && !x.ok); notify(r.error ?? bad?.error ?? t('Emails sent.', 'تم إرسال الإيميلات.')); setMailAsk(false); })
+                .catch(e => notify(e instanceof Error ? e.message : t('Could not send', 'تعذّر الإرسال')))
+                .finally(() => setMailBusy(false));
+            }}><Send size={16} />{label}</button>
+          ))}
+        </div>
+      </Modal>
       <Modal open={invoice} onClose={() => setInvoice(false)} title={t('Invoice', 'الفاتورة')} wide footer={<><span className="xs muted">{t('In the print window choose “Save as PDF”.', 'من نافذة الطباعة اختر «حفظ بصيغة PDF».')}</span><button type="button" className="btn primary" onClick={() => window.print()}><Download size={16} />{t('Save as PDF', 'حفظ PDF')}</button></>}>
         <InvoiceDoc o={o} c={c} />
       </Modal>
