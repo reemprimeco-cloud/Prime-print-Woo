@@ -17,6 +17,16 @@ const ACCEPT = ['pdf', 'ai', 'eps', 'png', 'jpg', 'jpeg', 'tif', 'tiff'];
 /** The earliest date a customer can pick: today in Kuwait plus the days needed to make the product. */
 const earliest = (days: number) => new Date(Date.now() + 3 * 3600_000 + days * 86400_000).toISOString().slice(0, 10);
 
+/** Plain text with paragraphs and bullets (never HTML). */
+function Rich({ text }: { text: string }) {
+  const blocks = text.split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
+  return <div className="rich">{blocks.map((b, i) => {
+    const lines = b.split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length && lines.every(l => l.startsWith('- '))) return <ul key={i}>{lines.map((l, k) => <li key={k}>{l.slice(2)}</li>)}</ul>;
+    return <p key={i}>{lines.map((l, k) => <span key={k}>{l.startsWith('- ') ? `• ${l.slice(2)}` : l}{k < lines.length - 1 && <br />}</span>)}</p>;
+  })}</div>;
+}
+
 function Gallery({ images, name, focus }: { images: string[]; name: string; focus?: string }) {
   const { lang } = useLang();
   const [ref, api] = useEmblaCarousel({ direction: lang === 'ar' ? 'rtl' : 'ltr' });
@@ -143,6 +153,7 @@ export default function ProductPage({ slug }: { slug: string }) {
           {p.badge && <span className="badge static">{tx(p.badge)}</span>}
           <h1>{tx(p.name)}</h1>
           <p className="lead muted">{tx(p.short)}</p>
+          {p.desc && <Rich text={tx(p.desc)} />}
           <ul className="pdp-meta">
             {kind !== 'digital' && <li><Clock size={16} />{p.proof ? t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`) : t(`Ready ${p.turnaround} working days after we check your file`, `جاهز خلال ${p.turnaround} أيام عمل من مراجعة ملفك`)}</li>}
             {kind === 'digital' ? <li><FileDown size={16} />{t('Download right after payment', 'تحميل مباشرة بعد الدفع')}</li> : <li><Truck size={16} />{t('Delivery anywhere in Kuwait, or pick up', 'توصيل لكل مناطق الكويت، أو استلام من المحل')}</li>}

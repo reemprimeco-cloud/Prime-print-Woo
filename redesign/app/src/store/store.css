@@ -737,3 +737,8 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .ex-opts button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1.5px solid var(--line, #d9e0e8); border-radius: 12px; background: #fff; color: var(--navy); font-size: 14px; }
 .ex-opts button.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; font-weight: 600; }
 .ex-opts button small { color: var(--ink-2); }
+
+/* long product description */
+.rich { display: grid; gap: 10px; margin: 6px 0 14px; color: var(--ink); font-size: 15px; line-height: 1.7; }
+.rich p, .rich ul { margin: 0; }
+.rich ul { padding-inline-start: 20px; display: grid; gap: 4px; }

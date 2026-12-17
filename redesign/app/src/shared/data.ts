@@ -18,6 +18,8 @@ export type Product = {
   kind?: ProductKind;
   /** The design is Prime's own (cups, themes…): no customer file to upload. */
   readyMade?: boolean;
+  /** Long description: plain text, a blank line starts a paragraph and a line starting with "- " is a bullet. */
+  desc?: L10n;
   /** Extra fields at checkout (custom text, event date, add-ons with a price) and whether a design can be sent with a simple product. */
   extras?: ExtraField[]; allowArtwork?: boolean;
   /** Free labels for filtering in the back office. */

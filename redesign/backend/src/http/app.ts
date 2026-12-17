@@ -24,6 +24,7 @@ import { GatewayError, testDeema, testUpayments } from '../payments/gateways.ts'
 import { ARTWORK_EXT, MAX_FILES_PER_ITEM, purgeExpiredFiles, UPLOAD_STAGES } from '../orderFiles.ts';
 import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../deletion.ts';
 import { legacyTarget } from '../legacyUrls.ts';
+import { importProductTexts } from '../importTexts.ts';
 import { copyPhotos, photoStatus, type PhotoStore } from '../mediaCopy.ts';
 
 export type Mailer = { sendLoginCode(email: string, code: string, lang: 'ar' | 'en'): Promise<void> };
@@ -551,6 +552,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     });
     return c.json({ ok: true, changed: out });
   });
+  /** Owner only: copies names, short texts and descriptions from the old WordPress site's export into the catalogue. Safe to repeat. */
+  app.post('/staff/products/import-texts', async c => { await needProducts(c); return c.json({ ok: true, ...(await importProductTexts(pool)) }); });
   app.get('/staff/digital-products', async c => {
     await needProducts(c);
     const rows = (await pool.query<{ id: number; name_en: string; name_ar: string | null; status: string; digital: { storageKey?: string; fileName?: string; size?: number; downloadLimit?: number; expiryDays?: number } | null }>("SELECT id, name_en, name_ar, status, digital FROM products WHERE kind = 'digital' ORDER BY id")).rows;

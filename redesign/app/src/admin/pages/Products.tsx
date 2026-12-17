@@ -6,7 +6,8 @@ import { GLOSSARY, glossaryAr } from '../../shared/glossary';
 import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type Product, type ProductKind, type Selection } from '../../shared/data';
 import { Download, FileDown, Layers, Tag } from 'lucide-react';
 import { go } from '../../shared/router';
-import { A, Card, ConfirmModal, Field, PageHead, Pill, Tabs, Toggle, useAdmin, type BulkSet } from '../ui';
+import { api } from '../../shared/api';
+import { A, Card, ConfirmModal, Field, Modal, PageHead, Pill, Tabs, Toggle, useAdmin, type BulkSet } from '../ui';
 
 /* ---------- glossary-only fallback (used when Claude is not reachable) ----------
    Production: on save, the server sends the English text plus GLOSSARY to a
@@ -113,7 +114,8 @@ function BulkBar({ ids, shown, onSelectShown, onClear, allTags }: { ids: number[
 export function ProductsPage() {
   const { t, tx } = useLang();
   const money = useMoney();
-  const { products } = useAdmin();
+  const { products, live, can, notify, refresh } = useAdmin();
+  const [textsAsk, setTextsAsk] = useState(false), [textsBusy, setTextsBusy] = useState(false);
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<'all' | 'published' | 'draft' | 'private'>('all');
   const [catF, setCatF] = useState('all');
@@ -132,7 +134,12 @@ export function ProductsPage() {
   return (
     <>
       <PageHead title={t('Products', 'المنتجات')} sub={t('Write each product once, in English. Arabic is generated automatically.', 'اكتب المنتج مرة واحدة بالإنجليزي، والعربي يُولَّد تلقائياً.')}
-        actions={<button type="button" className="btn primary" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button>} />
+        actions={<>{live && can('products.edit') && <button type="button" className="btn ghost" onClick={() => setTextsAsk(true)}><Download size={16} />{t('Import texts from WordPress', 'استيراد النصوص من ووردبريس')}</button>}<button type="button" className="btn primary" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button></>} />
+      <Modal open={textsAsk} onClose={() => setTextsAsk(false)} title={t('Import product texts from WordPress?', 'استيراد نصوص المنتجات من ووردبريس؟')}
+        footer={<><button type="button" className="btn ghost" onClick={() => setTextsAsk(false)}>{t('Cancel', 'إلغاء')}</button>
+          <button type="button" className="btn primary" disabled={textsBusy} onClick={() => { setTextsBusy(true); void api.post<{ updated: number }>('/staff/products/import-texts', {}).then(r => { notify(t(`${r.updated} products updated`, `تم تحديث ${r.updated} منتج`)); setTextsAsk(false); void refresh(); }).catch(e => notify(e instanceof Error ? e.message : t('Could not import', 'تعذّر الاستيراد'))).finally(() => setTextsBusy(false)); }}>{textsBusy ? t('Importing…', 'جارٍ الاستيراد…') : t('Import', 'استيراد')}</button></>}>
+        <p className="muted">{t('Copies the Arabic names, short texts and descriptions (both languages) from the old WordPress site. It only fills what WordPress has, and replaces the current text of those products. Safe to repeat.', 'ينسخ الأسماء العربية والنصوص المختصرة والأوصاف (باللغتين) من موقع ووردبريس القديم. يملأ فقط ما هو موجود في ووردبريس ويستبدل النص الحالي لهذه المنتجات. يمكن تكراره.')}</p>
+      </Modal>
       <div className="filters">
         <Tabs value={tab} onChange={setTab} items={[{ id: 'all', label: t('All', 'الكل'), n: products.length }, { id: 'published', label: t('Live', 'منشور'), n: products.filter(p => p.status === 'published').length }, { id: 'private', label: t('Private', 'خاص'), n: products.filter(p => p.status === 'private').length }, { id: 'draft', label: t('Drafts', 'مسودات'), n: products.filter(p => p.status === 'draft').length }]} />
         <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Search products', 'ابحث عن منتج')} aria-label={t('Search products', 'ابحث عن منتج')} />
