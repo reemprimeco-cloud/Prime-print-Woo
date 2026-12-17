@@ -31,7 +31,7 @@ const STAGE_MESSAGE: Partial<Record<Stage, string>> = { ready: 'order_ready', de
 
 async function artworkReady(db: Db, orderId: number) {
   const items = (await db.query<{ id: number; artwork_kind: string; ok: number }>(
-    `SELECT i.id, i.artwork_kind, (SELECT count(*)::int FROM order_files f WHERE f.order_item_id = i.id AND f.check_status = 'ok') AS ok FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND coalesce(p.kind::text, '') <> 'digital'`, [orderId])).rows;   // downloads need no artwork
+    `SELECT i.id, i.artwork_kind, (SELECT count(*)::int FROM order_files f WHERE f.order_item_id = i.id AND f.check_status = 'ok') AS ok FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND coalesce(p.kind::text, '') <> 'digital' AND NOT coalesce(p.ready_made, false)`, [orderId])).rows;   // downloads and ready-made designs need no customer file
   return items.every(i => i.ok > 0 || i.artwork_kind === 'designer');
 }
 const isPaid = async (db: Db, o: OrderRow) =>

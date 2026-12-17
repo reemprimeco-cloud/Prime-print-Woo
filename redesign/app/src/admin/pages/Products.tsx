@@ -70,11 +70,12 @@ function BulkBar({ ids, shown, onSelectShown, onClear, allTags }: { ids: number[
   const [status, setStatus] = useState('');
   const [cat, setCat] = useState('');
   const [stock, setStock] = useState('');
+  const [ready_, setReady_] = useState('');
   const [addTag, setAddTag] = useState('');
   const [delTag, setDelTag] = useState('');
   const [busy, setBusy] = useState(false);
   const set: BulkSet = {
-    ...(status ? { status: status as BulkSet['status'] } : {}), ...(cat ? { category: cat === '__none' ? null : cat } : {}), ...(stock ? { inStock: stock === 'in' } : {}),
+    ...(status ? { status: status as BulkSet['status'] } : {}), ...(cat ? { category: cat === '__none' ? null : cat } : {}), ...(stock ? { inStock: stock === 'in' } : {}), ...(ready_ ? { readyMade: ready_ === 'yes' } : {}),
     ...(addTag.trim() ? { addTags: addTag.split(',').map(x => x.trim()).filter(Boolean) } : {}), ...(delTag ? { removeTags: [delTag] } : {}),
   };
   const ready = Object.keys(set).length > 0;
@@ -84,7 +85,7 @@ function BulkBar({ ids, shown, onSelectShown, onClear, allTags }: { ids: number[
     setBusy(true);
     const n = await bulkProducts(ids, set);
     setBusy(false);
-    if (n != null) { notify(t(`${n} products updated`, `تم تحديث ${n} منتج`)); setStatus(''); setCat(''); setStock(''); setAddTag(''); setDelTag(''); onClear(); }
+    if (n != null) { notify(t(`${n} products updated`, `تم تحديث ${n} منتج`)); setStatus(''); setCat(''); setStock(''); setReady_(''); setAddTag(''); setDelTag(''); onClear(); }
   };
   return (
     <div className="bulk-bar" role="region" aria-label={t('Bulk edit', 'تعديل جماعي')}>
@@ -99,6 +100,7 @@ function BulkBar({ ids, shown, onSelectShown, onClear, allTags }: { ids: number[
         <label>{t('Status', 'الحالة')}<select className="inp" value={status} onChange={e => setStatus(e.target.value)}><option value="">{t('No change', 'بدون تغيير')}</option><option value="published">{t('Publish', 'نشر')}</option><option value="draft">{t('Draft', 'مسودة')}</option><option value="private">{t('Private', 'خاص')}</option></select></label>
         <label>{t('Category', 'الفئة')}<select className="inp" value={cat} onChange={e => setCat(e.target.value)}><option value="">{t('No change', 'بدون تغيير')}</option>{categories.map(c => <option key={c.id} value={c.id}>{tx(c.name)}</option>)}<option value="__none">{t('No category', 'بدون فئة')}</option></select></label>
         <label>{t('Availability', 'التوفر')}<select className="inp" value={stock} onChange={e => setStock(e.target.value)}><option value="">{t('No change', 'بدون تغيير')}</option><option value="in">{t('Available', 'متاح')}</option><option value="out">{t('Out of stock', 'غير متاح')}</option></select></label>
+        <label>{t('Customer file', 'ملف العميل')}<select className="inp" value={ready_} onChange={e => setReady_(e.target.value)}><option value="">{t('No change', 'بدون تغيير')}</option><option value="yes">{t('Ready design: no upload', 'تصميم جاهز: بدون رفع')}</option><option value="no">{t('Needs the customer’s file', 'يحتاج ملف العميل')}</option></select></label>
         <label>{t('Add tags', 'إضافة وسوم')}<input className="inp" value={addTag} onChange={e => setAddTag(e.target.value)} placeholder={t('ramadan, gift', 'رمضان، هدية')} /></label>
         <label>{t('Remove tag', 'حذف وسم')}<select className="inp" value={delTag} onChange={e => setDelTag(e.target.value)}><option value="">{t('None', 'لا شيء')}</option>{allTags.map(g => <option key={g} value={g}>{g}</option>)}</select></label>
         <button type="button" className="btn primary" disabled={!ready || busy} onClick={() => { void apply(); }}>{busy ? t('Applying…', 'جارٍ التطبيق…') : t(`Apply to ${ids.length}`, `تطبيق على ${ids.length}`)}</button>

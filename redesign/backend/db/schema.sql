@@ -84,6 +84,7 @@ CREATE TABLE products (
   turnaround_days int  NOT NULL DEFAULT 2 CHECK (turnaround_days >= 0),  -- working days after file approval
   requires_proof  boolean NOT NULL DEFAULT false,       -- optional proof, per product
   designer_enabled boolean NOT NULL DEFAULT false,      -- "Design online" available
+  ready_made      boolean NOT NULL DEFAULT false,       -- the design is ours (cups, themes…): the customer picks options and buys, no file to upload
   min_order_total numeric(10,3),
   ship_weight_g   int CHECK (ship_weight_g IS NULL OR ship_weight_g > 0),   -- weight of one unit; international rates need it
   ship_dims_mm    jsonb,                                                      -- packed size {l,w,h}

@@ -16,7 +16,7 @@ const ROLE_PERMS: Record<Role, Perm[]> = {
   owner: ['orders.update', 'orders.cancel', 'orders.override', 'products.edit', 'customers', 'offers', 'reports', 'revenue', 'settings'],
   employee: ['orders.update'],
 };
-export type BulkSet = { status?: Product['status']; category?: string | null; inStock?: boolean; addTags?: string[]; removeTags?: string[] };
+export type BulkSet = { status?: Product['status']; category?: string | null; inStock?: boolean; readyMade?: boolean; addTags?: string[]; removeTags?: string[] };
 type StaffProduct = { tags?: string[]; id: number; slug: string; status: Product['status']; kind: 'simple' | 'variable' | 'digital'; inStock: boolean; name: { en: string; ar: string }; short: { en: string; ar: string }; category: string | null; turnaround: number; designer: boolean; proof: boolean; arStatus: Product['arStatus']; sold: number; tiers: [number, number][]; images: string[] };
 const fromStaffProduct = (p: StaffProduct): Product => ({
   id: p.id, slug: p.slug, cat: p.category ?? '', name: p.name, short: p.short, images: p.images, tiers: p.tiers.length ? p.tiers : [[1, 0]], options: [], turnaround: p.turnaround, proof: p.proof, designer: p.designer,
@@ -157,7 +157,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       eraseCustomer: async email => act('/staff/customers/erase', { email }),
       bulkProducts: async (ids, set) => {
         const apply = (x: Product): Product => ({
-          ...x, ...(set.status ? { status: set.status } : {}), ...(set.category !== undefined ? { cat: set.category ?? '' } : {}), ...(set.inStock !== undefined ? { stock: set.inStock ? 'in' as const : 'out' as const } : {}),
+          ...x, ...(set.status ? { status: set.status } : {}), ...(set.category !== undefined ? { cat: set.category ?? '' } : {}), ...(set.inStock !== undefined ? { stock: set.inStock ? 'in' as const : 'out' as const } : {}), ...(set.readyMade !== undefined ? { readyMade: set.readyMade } : {}),
           tags: [...new Set([...(x.tags ?? []), ...(set.addTags ?? [])])].filter(g => !(set.removeTags ?? []).includes(g)).sort(),
         });
         if (!connected) { setProducts(list => list.map(x => (ids.includes(x.id) ? apply(x) : x))); return ids.length; }

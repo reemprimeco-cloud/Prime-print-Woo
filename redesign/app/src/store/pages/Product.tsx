@@ -81,7 +81,8 @@ export default function ProductPage({ slug }: { slug: string }) {
     const id = window.setInterval(() => { pr = Math.min(100, pr + 12 + Math.random() * 18); setFile(x => (x ? { ...x, progress: pr } : x)); if (pr >= 100) window.clearInterval(id); }, 160);
   };
 
-  const canAdd = single || art !== 'upload' || (file && file.progress >= 100);
+  const noFile = single || !!p.readyMade;   // ready-made designs are bought as they are
+  const canAdd = noFile || art !== 'upload' || (file && file.progress >= 100);
   const onAdd = () => {
     if (single) { add(p, sel, { kind: 'later' }, { total: price.total, qty: qty1, spec: [], api: {} }); showToast(t('Added to cart', 'أُضيف إلى السلة')); return; }
     if (calc && st && !st.valid) { setErr(st.error); return; }
@@ -91,7 +92,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       return;
     }
-    add(p, sel, { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : undefined);
+    add(p, sel, p.readyMade ? { kind: 'later' } : { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -124,6 +125,14 @@ export default function ProductPage({ slug }: { slug: string }) {
             : calc ? <StickerCalculator key={p.id} model={calc} onChange={setSt} /> : isBag ? <BagCalculator onChange={setBag} /> : <>
             <div className="cfg" role="list">
               {p.options.map(o => {
+                // a ready-made design with several looks: show every look at once, so the customer sees what they can pick
+                if (p.readyMade && o.values.length >= 2) return (
+                  <div className="opt" role="listitem" key={o.id}>
+                    <div className="opt-h"><span>{tx(o.label)}</span></div>
+                    <Segmented label={tx(o.label)} value={sel[o.id]} onChange={v => { setSel(s => ({ ...s, [o.id]: v })); }}
+                      options={o.values.map(v => ({ id: v.id, label: tx(v.label), hint: v.add ? `+${money(v.add, { bare: true })}` : undefined }))} />
+                  </div>
+                );
                 const cur = tx(o.values.find(v => v.id === sel[o.id])?.label ?? '');
                 if (o.values.length < 2) return <div className="cfg-row fixed" role="listitem" key={o.id}><div className="cfg-h static"><span className="cfg-l">{tx(o.label)}</span><span className="cfg-v">{cur}</span></div></div>;
                 const open = openOpt === o.id;
@@ -171,7 +180,7 @@ export default function ProductPage({ slug }: { slug: string }) {
             </div>
             </>}
 
-            {!single && <div className="opt" id="artwork">
+            {!noFile && <div className="opt" id="artwork">
               <div className="opt-h"><span>{t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}</span></div>
               <div className="art-tabs" role="radiogroup" aria-label={t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}>
                 <button type="button" role="radio" aria-checked={art === 'upload'} className={art === 'upload' ? 'on' : ''} onClick={() => setArt('upload')}><FileUp size={20} /><b>{t('Upload my file', 'ارفع ملفي')}</b><small>{t('PDF, AI or image', 'PDF أو AI أو صورة')}</small></button>

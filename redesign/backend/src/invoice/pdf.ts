@@ -26,7 +26,7 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
   const { default: PDFDocument } = await import('pdfkit');
   return new Promise((resolve, reject) => {
     const regular = Buffer.from(TAJAWAL_REGULAR_BASE64, 'base64');
-    const doc = new PDFDocument({ font: regular as never, size: 'A4', margin: 40, info: { Title: `Invoice ${d.number}`, Author: 'Prime Printing Co.' }, bufferPages: true });
+    const doc = new PDFDocument({ font: regular as never, size: 'A4', margins: { top: 40, left: 40, right: 40, bottom: 0 }, info: { Title: `Invoice ${d.number}`, Author: 'Prime Printing Co.' }, bufferPages: true });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);
     doc.registerFont('R', regular); doc.registerFont('B', Buffer.from(TAJAWAL_BOLD_BASE64, 'base64'));
@@ -114,7 +114,7 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
     row('Delivery', 'التوصيل', kwd(d.delivery));
     rule(y, INK, 1); y += 6; row('Total (KWD)', 'الإجمالي', kwd(d.total), true);
 
-    put('Prime Printing Co. · Kuwait · +965 6506 8000 · sales@primekw.net · primekw.net', L, 800, { w: W, size: 8, color: SOFT, right: false });
+    put('Prime Printing Co. · Kuwait · +965 6506 8000 · sales@primekw.net · primekw.net', L, 806, { w: W, size: 8, color: SOFT, right: false });
     doc.end();
   });
 }

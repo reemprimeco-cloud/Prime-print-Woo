@@ -525,7 +525,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await needProducts(c);
     const b = z.object({
       ids: z.array(z.number().int().positive()).max(1000).optional(), category: z.string().max(100).optional(), all: z.boolean().optional(),
-      set: z.object({ status: z.enum(['published', 'draft', 'private']).optional(), category: z.string().max(100).nullable().optional(), inStock: z.boolean().optional(), addTags: z.array(z.string().trim().min(1).max(40)).max(10).optional(), removeTags: z.array(z.string().trim().min(1).max(40)).max(10).optional() }).strict(),
+      set: z.object({ status: z.enum(['published', 'draft', 'private']).optional(), category: z.string().max(100).nullable().optional(), inStock: z.boolean().optional(), readyMade: z.boolean().optional(), addTags: z.array(z.string().trim().min(1).max(40)).max(10).optional(), removeTags: z.array(z.string().trim().min(1).max(40)).max(10).optional() }).strict(),
     }).strict().parse(await c.req.json());
     if (!b.ids?.length && !b.category && !b.all) throw new FlowError('BAD_TRANSITION', 'Choose which products to change');
     if (!Object.values(b.set).some(v => v !== undefined)) throw new FlowError('BAD_TRANSITION', 'Choose what to change');
@@ -542,6 +542,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       if (b.set.status) add("status = $#::product_status", b.set.status);
       if (catId !== undefined) add('category_id = $#', catId);
       if (b.set.inStock !== undefined) add('in_stock = $#', b.set.inStock);
+      if (b.set.readyMade !== undefined) add('ready_made = $#', b.set.readyMade);
       if (b.set.addTags?.length) add('tags = (SELECT coalesce(array_agg(DISTINCT t ORDER BY t), \'{}\') FROM unnest(tags || $#::text[]) t)', b.set.addTags);
       if (b.set.removeTags?.length) add('tags = array(SELECT t FROM unnest(tags) t WHERE t <> ALL($#::text[]))', b.set.removeTags);
       const r = await db.query(`UPDATE products SET ${sets.join(', ')} WHERE ${where} AND status <> 'archived'`, vals);

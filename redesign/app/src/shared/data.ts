@@ -15,6 +15,8 @@ export type ProductKind = 'simple' | 'variable' | 'digital';
 export type Product = {
   /** Missing means variable, which is how every product started. */
   kind?: ProductKind;
+  /** The design is Prime's own (cups, themes…): no customer file to upload. */
+  readyMade?: boolean;
   /** Free labels for filtering in the back office. */
   tags?: string[];
   /** Priced by the paper-bag calculator (size, paper, handle). */
