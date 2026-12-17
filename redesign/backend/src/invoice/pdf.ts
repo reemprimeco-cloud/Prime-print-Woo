@@ -1,4 +1,3 @@
-import PDFDocument from 'pdfkit';
 import type { Pool } from 'pg';
 import { LOGO_PNG_BASE64 } from '../mail/logo.ts';
 import { TAJAWAL_BOLD_BASE64, TAJAWAL_REGULAR_BASE64 } from './fonts.ts';
@@ -22,7 +21,9 @@ const PAY_STATUS: Record<string, L> = { paid: { en: 'Paid', ar: 'مدفوع' }, 
 const kwd = (n: number) => n.toFixed(3);
 const hasArabic = (s: string) => /[\u0600-\u06FF]/.test(s);
 
-export function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
+export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
+  // Loaded only when an invoice is made, with import(): the library is ES-module only, and a failure here must never stop the API from starting.
+  const { default: PDFDocument } = await import('pdfkit');
   return new Promise((resolve, reject) => {
     const regular = Buffer.from(TAJAWAL_REGULAR_BASE64, 'base64');
     const doc = new PDFDocument({ font: regular as never, size: 'A4', margin: 40, info: { Title: `Invoice ${d.number}`, Author: 'Prime Printing Co.' }, bufferPages: true });
