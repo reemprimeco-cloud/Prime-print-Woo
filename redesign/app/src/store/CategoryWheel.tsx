@@ -3,14 +3,13 @@ import { useReducedMotion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Play, RotateCw } from 'lucide-react';
 import { useLang } from '../shared/i18n';
 import { categories, img } from '../shared/data';
-import { go } from '../shared/router';
 
 /**
  * A 3D wheel of categories. Drag or swipe to turn it, tap a side card to bring it to the front, tap the front card to open the category.
  * Cards sit on a ring; the one facing the visitor grows and glows. Motion is written straight to the cards (no re-render per frame).
  * The wheel is laid out the same in both languages so it always follows the finger. Reduced motion: no spinning, no inertia.
  */
-export function CategoryWheel() {
+export function CategoryWheel({ onOpen, onAll, active }: { onOpen: (id: string) => void; onAll?: () => void; active?: string }) {
   const { t, tx, lang } = useLang();
   const reduce = useReducedMotion();
   const rtl = lang === 'ar';
@@ -19,9 +18,10 @@ export function CategoryWheel() {
   const step = 360 / Math.max(n, 1);
   const stage = useRef<HTMLDivElement>(null);
   const cards = useRef<(HTMLAnchorElement | null)[]>([]);
-  const st = useRef({ angle: 0, target: 0, vel: 0, drag: false, lastX: 0, lastT: 0, moved: 0, auto: !reduce, w: 800, raf: 0, hold: 0 });
+  const st = useRef({ angle: 0, target: 0, vel: 0, drag: false, lastX: 0, lastT: 0, moved: 0, auto: false, w: 800, raf: 0, hold: 0 });
   const [front, setFront] = useState(0);
-  const [auto, setAuto] = useState(!reduce);
+  useEffect(() => { const i = items.findIndex(c => c.id === active); if (i > 0) { st.current.angle = st.current.target = i * step; } }, [n]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [auto, setAuto] = useState(false);
 
   const layout = () => {
     const s = st.current, w = s.w, narrow = w < 640;
@@ -98,39 +98,38 @@ export function CategoryWheel() {
   const open = (e: React.MouseEvent, i: number, id: string) => {
     e.preventDefault();
     if (st.current.moved > 8) return;                           // it was a drag, not a tap
-    if (i === front) go(`shop/${id}`); else turnTo(i);
+    if (i === front) onOpen(id); else turnTo(i);
   };
   const key = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowRight') { e.preventDefault(); turnBy(1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); turnBy(-1); }
-    else if (e.key === 'Enter' && items[front]) go(`shop/${items[front].id}`);
+    else if (e.key === 'Enter' && items[front]) onOpen(items[front].id);
   };
   if (!n) return null;
   const cur = items[front];
 
   return (
-    <section className="wheel-sec" aria-label={t('Categories', 'الفئات')}>
-      <div className="wheel-glow" aria-hidden />
-      <div className="wrap wheel-head">
-        <h2>{t('Choose what you want to print', 'اختر ما تريد طباعته')}</h2>
-        <p>{t('An interactive way to explore our products', 'تجربة تفاعلية لاكتشاف منتجاتنا بسهولة')}</p>
-      </div>
-      <div ref={stage} className="wheel" tabIndex={0} role="group" aria-roledescription="carousel" aria-label={t('Category wheel. Use the arrow keys to turn it and Enter to open.', 'عجلة الفئات. استخدم الأسهم للتدوير وEnter للفتح.')}
+    <section className="wheel-sec" aria-label={t('Categories', 'الأقسام')}>
+      <div ref={stage} className="wheel" tabIndex={0} role="group" aria-roledescription="carousel" aria-label={t('Category wheel. Use the arrow keys to turn it and Enter to open.', 'عجلة الأقسام. استخدم الأسهم للتدوير وEnter للفتح.')}
         onPointerDown={down} onKeyDown={key} dir="ltr">
         {items.map((c, i) => (
           <a key={c.id} ref={el => { cards.current[i] = el; }} href={`#/shop/${c.id}`} className="wcard" onClick={e => open(e, i, c.id)} draggable={false} aria-label={tx(c.name)}>
-            <span className="wcard-ph"><img src={img(c.img)} alt="" draggable={false} loading="lazy" /></span>
+            <span className="wcard-ph"><img src={img(c.img)} alt="" draggable={false} loading="lazy" onError={e => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} /></span>
             <span className="wcard-l"><b>{rtl ? c.name.ar : c.name.en}</b><small>{rtl ? c.name.en : c.name.ar}</small></span>
           </a>
         ))}
       </div>
-      <div className="wheel-base" aria-hidden><i /><i /></div>
+      <div className="wheel-base" aria-hidden />
       <div className="wheel-ctl" dir="ltr">
-        <button type="button" className="wbtn" onClick={() => turnBy(-1)} aria-label={t('Previous', 'السابق')}><ChevronLeft size={26} /></button>
-        <button type="button" className={`wbtn core${auto ? ' spin' : ''}`} onClick={toggleAuto} aria-pressed={auto} aria-label={auto ? t('Pause turning', 'إيقاف الدوران') : t('Turn automatically', 'دوران تلقائي')}>{auto ? <RotateCw size={30} /> : <Play size={28} />}</button>
-        <button type="button" className="wbtn" onClick={() => turnBy(1)} aria-label={t('Next', 'التالي')}><ChevronRight size={26} /></button>
+        <button type="button" className="wbtn" onClick={() => turnBy(-1)} aria-label={t('Previous', 'السابق')}><ChevronLeft size={20} /></button>
+        <button type="button" className="btn primary wgo" onClick={() => cur && onOpen(cur.id)}>{t('Explore category', 'اكتشف القسم')}</button>
+        <button type="button" className="wbtn" onClick={() => turnBy(1)} aria-label={t('Next', 'التالي')}><ChevronRight size={20} /></button>
       </div>
-      <p className="wheel-hint" aria-live="polite"><span>{cur ? t(`Tap “${cur.name.en}” to open it`, `اضغط على «${cur.name.ar}» لفتحه`) : ''}</span><em>{t('Turn the wheel or swipe to choose', 'حرّك العجلة أو اسحب لاختيار القسم')}</em></p>
+      <div className="wheel-foot">
+        <span className="muted xsmall">{t('Swipe or drag to choose', 'اسحب لاختيار القسم')}</span>
+        <button type="button" className={`linkbtn wauto${auto ? ' on' : ''}`} onClick={toggleAuto} aria-pressed={auto}>{auto ? <RotateCw size={14} /> : <Play size={14} />}{auto ? t('Stop turning', 'إيقاف الدوران') : t('Turn automatically', 'دوران تلقائي')}</button>
+        {onAll && <button type="button" className="linkbtn" onClick={onAll}>{t('View all categories', 'عرض كل الأقسام')}</button>}
+      </div>
     </section>
   );
 }

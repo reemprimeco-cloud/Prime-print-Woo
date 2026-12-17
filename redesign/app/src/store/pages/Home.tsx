@@ -3,10 +3,9 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Check, Clock, FileUp, Palette, ShieldCheck, Truck } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
 import { waUrl } from '../../shared/contact';
-import { img, products } from '../../shared/data';
-import { A, Arrow, Carousel, ProductCard, Reveal } from '../ui';
+import { categories, img, products } from '../../shared/data';
+import { A, Arrow, Carousel, CategoryTile, ProductCard, Reveal } from '../ui';
 import { CatalogBook } from '../CatalogBook';
-import { CategoryWheel } from '../CategoryWheel';
 
 function Steps() {
   const { t } = useLang();
@@ -66,7 +65,10 @@ export default function HomePage() {
         </div>
       </section>
 
-      <CategoryWheel />
+      <section className="sec wrap">
+        <Reveal className="sec-h"><h2>{t('Shop by category', 'تسوّق حسب الفئة')}</h2><A to="shop" className="link">{t('All products', 'كل المنتجات')}<Arrow size={16} /></A></Reveal>
+        <Carousel label={t('Categories', 'الفئات')} className="cats">{categories.filter(c => !c.parent).map(c => <CategoryTile key={c.id} c={c} />)}</Carousel>
+      </section>
 
       <section className="sec wrap">
         <Reveal className="sec-h"><h2>{t('Best sellers', 'الأكثر مبيعاً')}</h2><A to="shop" className="link">{t('See all', 'عرض الكل')}<Arrow size={16} /></A></Reveal>

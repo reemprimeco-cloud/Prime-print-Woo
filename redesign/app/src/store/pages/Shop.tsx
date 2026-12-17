@@ -4,6 +4,7 @@ import { SlidersHorizontal, X, Search } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
 import { categories, fromPrice, products } from '../../shared/data';
 import { A, Empty, ProductCard } from '../ui';
+import { CategoryWheel } from '../CategoryWheel';
 
 type Sort = 'popular' | 'low' | 'high' | 'fast';
 
@@ -19,6 +20,8 @@ export default function ShopPage({ cat }: { cat?: string }) {
   const [designer, setDesigner] = useState(false);
   const [sort, setSort] = useState<Sort>('popular');
   const [sheet, setSheet] = useState(false);
+  const wheel = typeof location !== 'undefined' && location.hash.includes('wheel=1');   // preview only, until the design is approved
+  const [listMode, setListMode] = useState(false);
 
   const current = categories.find(c => c.id === cat);
   const list = useMemo(() => {
@@ -60,10 +63,13 @@ export default function ShopPage({ cat }: { cat?: string }) {
         <p className="muted">{t('Every price is calculated live from your options. No surprises at checkout.', 'كل سعر يُحسب مباشرة من اختياراتك، بلا مفاجآت عند الدفع.')}</p>
       </div>
 
+      {wheel && !listMode && <CategoryWheel active={openParent ?? cats[0]} onOpen={id => setCats([id])} onAll={() => setListMode(true)} />}
+      {(!wheel || listMode) && <>
       <div className="cat-chips" role="list">
         <button type="button" className={!cats.length ? 'chip on' : 'chip'} onClick={() => setCats([])}>{t('All', 'الكل')}</button>
         {categories.filter(c => !c.parent).map(c => <button key={c.id} type="button" className={cats.includes(c.id) || kids(c.id).some(k => cats.includes(k.id)) ? 'chip on' : 'chip'} ref={el => { if (el && el.classList.contains('on')) el.scrollIntoView({ inline: 'center', block: 'nearest' }); }} onClick={() => toggle(c.id)}>{tx(c.name)}</button>)}
       </div>
+      </>}
       {openParent && <div className="cat-chips sub" role="list" aria-label={t('Sub-categories', 'الأقسام الفرعية')}>
         {kids(openParent).map(c => <button key={c.id} type="button" className={cats.includes(c.id) ? 'chip on' : 'chip'} onClick={() => setCats(cs => (cs.includes(c.id) ? [openParent] : [c.id]))}>{tx(c.name)}</button>)}
       </div>}
