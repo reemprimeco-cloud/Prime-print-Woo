@@ -46,7 +46,7 @@ function load() {
   f.push = f; f.loaded = true; f.version = '2.0'; f.queue = [];
   const s = document.createElement('script'); s.async = true; s.src = 'https://connect.facebook.net/en_US/fbevents.js';
   document.head.appendChild(s);
-  f('init', pixelId); f('track', 'PageView'); lastPage = here();
+  f('init', pixelId); lastPage = here(); track('PageView');
 }
 
 export async function initTracking() {
@@ -57,14 +57,30 @@ export async function initTracking() {
   emit();
 }
 
+const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+const SERVER_EVENTS = ['PageView', 'ViewContent', 'AddToCart', 'InitiateCheckout', 'Contact'];
+/** The same event, sent to our server for Meta's Conversions API with the same id (Meta counts the pair once). Best effort: never blocks or breaks the page. */
+function mirror(name: string, id: string, data: Record<string, unknown>) {
+  if (!SERVER_EVENTS.includes(name)) return;
+  const d: Record<string, unknown> = {};
+  if (Array.isArray(data.content_ids)) d.content_ids = data.content_ids.map(String).slice(0, 50);
+  if (typeof data.content_name === 'string') d.content_name = data.content_name.slice(0, 200);
+  if (typeof data.value === 'number') d.value = data.value;
+  if (typeof data.num_items === 'number') d.num_items = data.num_items;
+  const fbp = cookie('_fbp'), fbc = cookie('_fbc');
+  void api.post('/marketing/event', { name, id, url: (location.href.split('#')[0] + location.hash).slice(0, 600), ...(fbp ? { fbp } : {}), ...(fbc ? { fbc } : {}), ...(Object.keys(d).length ? { data: d } : {}) }).catch(() => { /* optional */ });
+}
+
 export function track(event: string, data: Record<string, unknown> = {}, eventID?: string) {
   if (!loaded || !window.fbq) return;
-  window.fbq('track', event, data, eventID ? { eventID } : undefined);
+  const id = eventID ?? newId();
+  window.fbq('track', event, data, { eventID: id });
+  mirror(event, id, data);
 }
 /** SPA page changes. The first PageView is sent by the pixel itself when it loads. */
 let lastPage = '';
 const here = () => location.pathname + location.hash.split('?')[0];
-export const trackPage = () => { if (!loaded || !window.fbq || here() === lastPage) return; lastPage = here(); window.fbq('track', 'PageView'); };
+export const trackPage = () => { if (!loaded || !window.fbq || here() === lastPage) return; lastPage = here(); track('PageView'); };
 
 /** Sent with the order so the server can report the purchase to Meta. Only exists when the visitor consented. */
 export function trackingForOrder() {

@@ -15,7 +15,7 @@ import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, s
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
 import { reorderLines } from '../reorder.ts';
-import { metaFeedXml, notifyPurchase, type MarketingConfig } from '../marketing/meta.ts';
+import { BROWSER_EVENTS, browserEvent, metaFeedXml, notifyPurchase, sendMetaEvents, type MarketingConfig } from '../marketing/meta.ts';
 import { customerOrderView, mediaRef, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
 import { ALL_STAGES } from '../flow.ts';
 import { providerDef, type Settings } from '../settings.ts';
@@ -167,6 +167,22 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.get('/config/public', async c => {
     const ready = async (id: string) => !!(config.payments && config.settings && (await config.settings.get(id, 'api_key')));
     return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, testMode: !!config.testMode, payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
+  });
+  /** The browser reports each pixel event here too (only after the visitor accepted tracking), and we pass it to Meta's Conversions API with the same id. */
+  app.post('/marketing/event', async c => {
+    if (limited(c, 'mkt', 120)) return tooMany(c);
+    const b = z.object({
+      name: z.enum(BROWSER_EVENTS), id: z.string().regex(/^[\w.-]{8,80}$/), url: z.string().max(600).optional(),
+      fbp: z.string().regex(/^fb\.[\w.-]{5,120}$/).optional(), fbc: z.string().regex(/^fb\.[\w.-]{5,400}$/).optional(),
+      data: z.object({ value: z.number().min(0).max(100000).optional(), content_ids: z.array(z.string().max(20)).max(50).optional(), content_name: z.string().max(200).optional(), num_items: z.number().int().min(0).max(10000).optional() }).strict().optional(),
+    }).strict().parse(await c.req.json());
+    const m = await marketingNow();
+    if (!m?.metaPixelId || !m.metaCapiToken) return c.body(null, 204);
+    const site = (() => { try { return new URL(m.siteUrl || `https://${c.req.header('host')}`).host; } catch { return ''; } })();
+    const url = (() => { try { return b.url && new URL(b.url).host === site ? b.url : undefined; } catch { return undefined; } })();   // only our own pages
+    const ip = config.trustProxy ? c.req.header('x-forwarded-for')?.split(',')[0].trim() : undefined;
+    await sendMetaEvents(m, [browserEvent({ ...b, url, ip, ua: c.req.header('user-agent')?.slice(0, 400) })]);
+    return c.body(null, 204);
   });
   app.get('/marketing/meta-feed.xml', async c => {
     const m = await marketingNow();

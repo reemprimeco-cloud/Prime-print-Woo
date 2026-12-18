@@ -41,6 +41,27 @@ export function purchaseEvent(o: PurchaseInput) {
   };
 }
 
+export const BROWSER_EVENTS = ['PageView', 'ViewContent', 'AddToCart', 'InitiateCheckout', 'Contact'] as const;
+export type BrowserEventInput = { name: (typeof BROWSER_EVENTS)[number]; id: string; url?: string; fbp?: string; fbc?: string; ip?: string; ua?: string; data?: { value?: number; content_ids?: string[]; content_name?: string; num_items?: number }; at?: number };
+/** The server copy of an event the browser pixel also sent. Same event_id, so Meta counts it once. No personal details: only what the pixel itself sends. */
+export function browserEvent(e: BrowserEventInput) {
+  const user: Record<string, unknown> = { country: [sha('kw')] };
+  if (e.fbp) user.fbp = e.fbp;
+  if (e.fbc) user.fbc = e.fbc;
+  if (e.ip) user.client_ip_address = e.ip;
+  if (e.ua) user.client_user_agent = e.ua;
+  const d = e.data ?? {};
+  const custom: Record<string, unknown> = {};
+  if (d.content_ids?.length) { custom.content_ids = d.content_ids; custom.content_type = 'product'; }
+  if (d.content_name) custom.content_name = d.content_name;
+  if (typeof d.value === 'number') { custom.value = Number(d.value.toFixed(3)); custom.currency = 'KWD'; }
+  if (typeof d.num_items === 'number') custom.num_items = d.num_items;
+  return {
+    event_name: e.name, event_time: e.at ?? Math.floor(Date.now() / 1000), event_id: e.id, action_source: 'website',
+    ...(e.url ? { event_source_url: e.url } : {}), user_data: user, ...(Object.keys(custom).length ? { custom_data: custom } : {}),
+  };
+}
+
 export async function sendMetaEvents(cfg: MarketingConfig, events: unknown[], fetchImpl: typeof fetch = fetch, timeoutMs = 2500): Promise<boolean> {
   if (!cfg.metaPixelId || !cfg.metaCapiToken || !events.length) return false;
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), timeoutMs);

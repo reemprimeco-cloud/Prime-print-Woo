@@ -25,3 +25,12 @@ test('the access token goes in the body, and a failure never throws', async () =
   assert.equal(await sendMetaEvents({ metaPixelId: '123', metaCapiToken: 'x', siteUrl: '' }, [{}], (async () => { throw new Error('offline'); }) as never), false);
   assert.equal(await sendMetaEvents({ siteUrl: '' }, [{}]), false);   // not configured: quiet no-op
 });
+
+test('a browser event is mirrored with the same id and only what the pixel itself sends', async () => {
+  const { browserEvent } = await import('../src/marketing/meta.ts');
+  const e = browserEvent({ name: 'AddToCart', id: 'abc12345-xyz', url: 'https://primekw.net/#/product/p-1', fbp: 'fb.1.1.2', ip: '1.2.3.4', ua: 'UA', data: { value: 37.5, content_ids: ['116'], content_name: 'Box' }, at: 100 }) as Record<string, any>;
+  assert.equal(e.event_name, 'AddToCart'); assert.equal(e.event_id, 'abc12345-xyz'); assert.equal(e.action_source, 'website');
+  assert.deepEqual(e.custom_data, { content_ids: ['116'], content_type: 'product', content_name: 'Box', value: 37.5, currency: 'KWD' });
+  assert.equal(e.user_data.fbp, 'fb.1.1.2'); assert.equal(e.user_data.em, undefined);   // no personal details
+  assert.equal((browserEvent({ name: 'PageView', id: 'abc12345' }) as Record<string, any>).custom_data, undefined);
+});
