@@ -46,7 +46,7 @@ function load() {
   f.push = f; f.loaded = true; f.version = '2.0'; f.queue = [];
   const s = document.createElement('script'); s.async = true; s.src = 'https://connect.facebook.net/en_US/fbevents.js';
   document.head.appendChild(s);
-  f('init', pixelId); f('track', 'PageView');
+  f('init', pixelId); f('track', 'PageView'); lastPage = here();
 }
 
 export async function initTracking() {
@@ -62,7 +62,9 @@ export function track(event: string, data: Record<string, unknown> = {}, eventID
   window.fbq('track', event, data, eventID ? { eventID } : undefined);
 }
 /** SPA page changes. The first PageView is sent by the pixel itself when it loads. */
-export const trackPage = () => { if (loaded && window.fbq) window.fbq('track', 'PageView'); };
+let lastPage = '';
+const here = () => location.pathname + location.hash.split('?')[0];
+export const trackPage = () => { if (!loaded || !window.fbq || here() === lastPage) return; lastPage = here(); window.fbq('track', 'PageView'); };
 
 /** Sent with the order so the server can report the purchase to Meta. Only exists when the visitor consented. */
 export function trackingForOrder() {
