@@ -26,6 +26,7 @@ import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../dele
 import { legacyTarget } from '../legacyUrls.ts';
 import { importProductTexts } from '../importTexts.ts';
 import { prepareUvFile } from '../uvPrep.ts';
+import { checkFileLink, primeFlowStatus, runPrimeFlow } from '../primeFlow.ts';
 import { authUrl, disconnect as qbDisconnect, finishConnect, makeState, qbStatus, readState, runSync as qbRun } from '../quickbooks.ts';
 import { copyPhotos, photoStatus, type PhotoStore } from '../mediaCopy.ts';
 
@@ -196,7 +197,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const qbDeps = () => (config.settings ? { pool, settings: config.settings } : null);
   /** Sends paid orders to QuickBooks. Never lets a slow or failing QuickBooks hold up (or break) the payment; failures stay queued and the scheduler retries. */
   const toQuickBooks = async () => { const d = qbDeps(); if (!d) return; try { await Promise.race([qbRun(d, { limit: 3 }), new Promise(r => setTimeout(r, 12_000))]); } catch (e) { console.error('quickbooks hook failed', e instanceof Error ? e.message : e); } };
-  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await toQuickBooks(); };
+  const pfDeps = () => (config.settings ? { pool, settings: config.settings, siteUrl: config.payments?.publicUrl ?? config.marketing?.siteUrl ?? '', linkSecret: config.codePepper } : null);
+  /** Pushes paid orders to the Prime Flow production board. Same rule as QuickBooks: never in the way of the payment; failures stay queued. */
+  const toPrimeFlow = async () => { const d = pfDeps(); if (!d || !d.siteUrl) return; try { await Promise.race([runPrimeFlow(d, { limit: 3 }), new Promise(r => setTimeout(r, 12_000))]); } catch (e) { console.error('primeflow hook failed', e instanceof Error ? e.message : e); } };
+  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await Promise.all([toQuickBooks(), toPrimeFlow()]); };
   /** Sends whatever the order flow queued. Never lets an email problem break the request that triggered it. */
   const flushMail = async () => { try { await config.mail?.flush(); } catch (e) { console.error('email flush failed', e instanceof Error ? e.message : e); } };
 
@@ -867,6 +871,30 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
     const d = qbDeps(); if (!d) return c.json({ skipped: 'no_settings' });
     return c.json(await qbRun(d, { limit: 10 }));
+  });
+
+  // ───────────── Prime Flow: every paid order is pushed to the production board ─────────────
+  app.get('/staff/primeflow/status', async c => { const { settings } = await needSettings(c); return c.json(await primeFlowStatus({ pool, settings })); });
+  app.post('/staff/primeflow/sync', async c => {
+    await needSettings(c);
+    if (limited(c, 'integrations', 30)) return tooMany(c);
+    const b = z.object({ retryFailed: z.boolean().default(false) }).parse(await c.req.json().catch(() => ({})));
+    const d = pfDeps(); if (!d || !d.siteUrl) return c.json({ skipped: 'not_ready', queued: 0, sent: 0, failed: 0 });
+    return c.json(await runPrimeFlow(d, { limit: 10, retryFailed: b.retryFailed }));
+  });
+  app.get('/internal/primeflow-sync', async c => {
+    if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
+    const d = pfDeps(); if (!d || !d.siteUrl) return c.json({ skipped: 'no_settings' });
+    return c.json(await runPrimeFlow(d, { limit: 10 }));
+  });
+  /** A design file for Prime Flow: no sign-in, but only through a signed link that we put in the order we sent, and only for a limited time. */
+  app.get('/pf/files/:fileId/:exp/:sig/:name', async c => {
+    if (limited(c, 'pf-file', 120)) return tooMany(c);
+    const fileId = Number(c.req.param('fileId')), exp = Number(c.req.param('exp'));
+    if (!ofStore || !checkFileLink(config.codePepper, fileId, exp, c.req.param('sig'))) return c.text('Not found', 404);
+    const f = (await pool.query<{ storage_key: string; original_name: string }>("SELECT storage_key, original_name FROM order_files WHERE id = $1 AND kind = 'artwork' AND purged_at IS NULL", [fileId])).rows[0];
+    const out = f ? await ofStore.serve(f.storage_key, f.original_name) : null;
+    return out ?? c.text('Not found', 404);
   });
 
   // ───────────── product photos: copy from the old site into our own storage (owner only) ─────────────

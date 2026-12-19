@@ -1,0 +1,95 @@
+// Paid orders are pushed to Prime Flow once, in the WooCommerce shape it reads, signed over the exact body (npm run test:db).
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { createPool, withTx } from '../../src/db/pool.ts';
+import { createOrder } from '../../src/orders.ts';
+import { createSealer } from '../../src/secrets.ts';
+import { createSettings } from '../../src/settings.ts';
+import { buildPayload, checkFileLink, fileLink, primeFlowStatus, runPrimeFlow } from '../../src/primeFlow.ts';
+import { ensureSeed } from './seed.ts';
+
+const url = process.env.DATABASE_URL;
+const pool = url ? createPool(url) : null;
+const skip = !url && 'DATABASE_URL not set (run npm run test:db)';
+const contact = { email: 'pf@example.com', name: 'Sara Ali Khan', phone: '+96555501234' };
+const address = { governorateId: 1, areaId: 1, block: '9', street: '908', house: '4', recipient: 'Sara', phone: '+96555501234' };
+const SECRET = 'a-shared-webhook-secret';
+
+const calls: { url: string; body: string; headers: Record<string, string> }[] = [];
+let answer = 200;
+const fakeFetch = (async (u: string, i: { body?: string; headers?: Record<string, string> } = {}) => { calls.push({ url: u, body: i.body ?? '', headers: i.headers ?? {} }); return { status: answer, body: null }; }) as unknown as typeof fetch;
+
+let settings: ReturnType<typeof createSettings>;
+const deps = () => ({ pool: pool!, settings, siteUrl: 'https://primekw.net', linkSecret: 'link-secret', fetch: fakeFetch });
+before(async () => {
+  if (!pool) return;
+  await ensureSeed(pool);
+  settings = createSettings(pool, createSealer('a-server-secret-for-tests'));
+  await pool.query("INSERT INTO primeflow_sync (order_id, status) SELECT id, 'sent' FROM orders ON CONFLICT DO NOTHING");   // orders made by the other test files are not part of this one
+});
+after(async () => { await pool?.end(); });
+const paidOrder = async (method: 'delivery' | 'pickup' = 'delivery') => {
+  const o = await withTx(pool!, db => createOrder(db, { contact, paymentMethod: 'knet', lines: [{ productId: 1, qty: 100 }], delivery: method === 'delivery' ? { method, address } : { method } } as never));
+  await pool!.query("UPDATE payments SET status = 'paid', paid_at = now(), gateway = 'upayments' WHERE order_id = $1", [o.orderId]);
+  return o;
+};
+
+test('nothing is sent until the address and secret are saved', { skip }, async () => {
+  await paidOrder();
+  assert.equal((await runPrimeFlow(deps())).skipped, 'not_ready');
+  assert.equal(calls.length, 0);
+});
+
+test('a paid order is pushed once: WooCommerce shape, id above the old store, signature over the exact body, design file as a signed link', { skip }, async () => {
+  await settings.save('primeflow', 1, { webhook_url: 'https://flow.example/api/webhooks/woocommerce', secret: SECRET, sync_from: '2020-01-01' }, []);
+  const o = await paidOrder();
+  const item = (await pool!.query('SELECT id FROM order_items WHERE order_id = $1', [o.orderId])).rows[0].id as number;
+  const fileId = (await pool!.query("INSERT INTO order_files (order_item_id, storage_key, original_name, bytes) VALUES ($1,$2,'My Logo.PDF',1000) RETURNING id", [item, `orders/${o.orderId}/${item}/logo.pdf`])).rows[0].id as number;
+  await pool!.query("INSERT INTO order_files (order_item_id, storage_key, original_name, bytes) VALUES ($1,$2,'notes.tif',1000)", [item, `orders/${o.orderId}/${item}/notes.tif`]);   // not a type Prime Flow fetches
+  calls.length = 0;
+  const r = await runPrimeFlow(deps(), { limit: 100 });
+  assert.equal(r.failed, 0); assert.ok(r.sent >= 1);
+  const call = calls.find(c => JSON.parse(c.body).number === o.number)!;
+  assert.equal(call.url, 'https://flow.example/api/webhooks/woocommerce');
+  assert.equal(call.headers['x-wc-webhook-signature'], createHmac('sha256', SECRET).update(call.body, 'utf8').digest('base64'));
+  assert.equal(call.headers['x-wc-webhook-topic'], 'order.created');
+  const b = JSON.parse(call.body);
+  assert.equal(b.id, Number(o.number.replace(/\D/g, ''))); assert.ok(b.id >= 7000);
+  assert.deepEqual([b.status, b.currency, typeof b.total, b.billing.first_name, b.billing.last_name, b.billing.phone], ['processing', 'KWD', 'string', 'Sara', 'Ali Khan', '+96555501234']);
+  assert.match(b.total, /^\d+\.\d{3}$/);
+  assert.equal(b.shipping_lines.length, 1); assert.ok(!/pickup/i.test(b.shipping_lines[0].method_id + b.shipping_lines[0].method_title));
+  assert.match(b.shipping.address_1, /Block 9, Street 908/); assert.match(b.shipping.address_2, /House 4/); assert.equal(b.shipping.country, 'KW');
+  assert.equal(b.line_items[0].quantity, 100);
+  const links = b.line_items[0].meta_data.filter((m: { key: string }) => m.key === '_design_file_url').map((m: { value: string }) => m.value);
+  assert.equal(links.length, 1);
+  assert.match(links[0], new RegExp(`^https://primekw\\.net/pf/files/${fileId}/\\d+/[\\w-]+/My_Logo\\.PDF$`));
+  const [, , , , , id, exp, sig] = links[0].split('/');
+  assert.equal(checkFileLink('link-secret', Number(id), Number(exp), sig), true);
+  assert.equal(checkFileLink('link-secret', Number(id) + 1, Number(exp), sig), false);              // another file
+  assert.equal(checkFileLink('link-secret', Number(id), Number(exp), sig, (Number(exp) + 1) * 1000), false);   // after it expired
+  const n = calls.length; await runPrimeFlow(deps(), { limit: 100 });
+  assert.equal(calls.length, n);                                                                    // never sent twice
+});
+
+test('pick up has no shipping line; a refused signature is kept, shown, and retried on request', { skip }, async () => {
+  const o = await paidOrder('pickup');
+  answer = 403; calls.length = 0;
+  const r = await runPrimeFlow(deps(), { limit: 100 });
+  assert.ok(r.failed >= 1);
+  assert.deepEqual(JSON.parse(calls.find(c => JSON.parse(c.body).number === o.number)!.body).shipping_lines, []);
+  const st = await primeFlowStatus(deps());
+  assert.ok(st.errors.some(e => e.number === o.number && /signature/.test(e.error)));
+  answer = 200;
+  assert.ok((await runPrimeFlow(deps(), { limit: 100, retryFailed: true })).sent >= 1);
+  assert.equal((await pool!.query('SELECT status FROM primeflow_sync WHERE order_id = $1', [o.orderId])).rows[0].status, 'sent');
+});
+
+test('the payload builder: specs go into the item name, the note carries how it was paid', () => {
+  const p = buildPayload({ id: 1, number: 'PP-10600', placed_at: new Date('2026-12-19T07:15:00Z'), total: 45.5, name: 'Sara', phone: null, note: 'Match the brand blue', delivery_method: 'pickup', shipping_label: null, address: null, payment: 'upayments' },
+    [{ name: 'Labels', qty: 160, spec: [{ group: { en: 'Size' }, value: { en: '5 x 5 cm' } }], files: [] }], () => 'x');
+  assert.deepEqual([p.id, p.number, p.total, p.date_created, p.billing.phone], [10600, 'PP-10600', '45.500', '2026-12-19T10:15:00', '']);
+  assert.equal(p.line_items[0].name, 'Labels · Size: 5 x 5 cm');
+  assert.match(p.customer_note, /Match the brand blue\nPaid: upayments/);
+  assert.equal(fileLink('https://primekw.net/', 's', 5, 'a b.png', 0).startsWith('https://primekw.net/pf/files/5/'), true);
+});

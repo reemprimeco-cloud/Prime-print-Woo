@@ -62,7 +62,7 @@ const SECURITY_HEADERS = {
 };
 writeFileSync(join(out, 'config.json'), JSON.stringify({
   version: 3,
-  crons: [{ path: '/internal/purge-files', schedule: '0 3 * * *' }, { path: '/internal/send-notifications', schedule: '0 4 * * *' }, { path: '/internal/quickbooks-sync', schedule: '*/15 * * * *' }],   // 06:00 Kuwait time, once a day
+  crons: [{ path: '/internal/purge-files', schedule: '0 3 * * *' }, { path: '/internal/send-notifications', schedule: '0 4 * * *' }, { path: '/internal/quickbooks-sync', schedule: '*/15 * * * *' }, { path: '/internal/primeflow-sync', schedule: '*/15 * * * *' }],   // 06:00 Kuwait time, once a day
   routes: [
     // security headers on every response (HTML and API); `continue` lets the routes below still match
     { src: '/(.*)', headers: SECURITY_HEADERS, continue: true },
@@ -70,7 +70,7 @@ writeFileSync(join(out, 'config.json'), JSON.stringify({
     { src: '^/admin$', status: 308, headers: { Location: '/admin/' } },
     { src: '^/admin/$', dest: '/admin/index.html' },
     { handle: 'filesystem' },
-    { src: '^/(quickbooks|products|categories|price|orders|auth|me|staff|test|health|config|payments|downloads|marketing|internal|product|product-category|ar|shop|cart|checkout|my-account|my-account-2|privacy-policy|terms-conditions|terms-conditions-2|contact-us|about-us-2|our-profile|logo-design|design-editor|image-lab|home|home-2|enquiry-cart)(/.*)?$', dest: '/api' },
+    { src: '^/(pf|quickbooks|products|categories|price|orders|auth|me|staff|test|health|config|payments|downloads|marketing|internal|product|product-category|ar|shop|cart|checkout|my-account|my-account-2|privacy-policy|terms-conditions|terms-conditions-2|contact-us|about-us-2|our-profile|logo-design|design-editor|image-lab|home|home-2|enquiry-cart)(/.*)?$', dest: '/api' },
   ],
 }, null, 2));
 console.log('Build output ready at', out);

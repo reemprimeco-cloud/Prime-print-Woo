@@ -655,3 +655,16 @@ CREATE TABLE quickbooks_sync (
 );
 CREATE INDEX quickbooks_sync_due_idx ON quickbooks_sync(status, next_try_at);
 ALTER TABLE quickbooks_sync ENABLE ROW LEVEL SECURITY;
+
+-- Prime Flow (production board): one row per paid order, from queued to sent (see src/primeFlow.ts). Failed rows retry with back-off.
+CREATE TABLE primeflow_sync (
+  order_id    bigint PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+  status      text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','failed')),
+  attempts    int NOT NULL DEFAULT 0,
+  last_error  text,
+  next_try_at timestamptz NOT NULL DEFAULT now(),
+  sent_at     timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX primeflow_sync_due_idx ON primeflow_sync(status, next_try_at);
+ALTER TABLE primeflow_sync ENABLE ROW LEVEL SECURITY;

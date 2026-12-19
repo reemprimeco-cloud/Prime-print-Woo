@@ -44,6 +44,13 @@ PROVIDERS.push({ id: 'quickbooks', name: 'QuickBooks', usedBy: 'accounting',
     { key: 'deposit_account_id', label: { en: 'Deposit account ID (blank = Undeposited Funds)', ar: 'رقم حساب الإيداع (فارغ = Undeposited Funds)' }, optional: true },
     { key: 'sync_from', label: { en: 'Send orders paid from (YYYY-MM-DD)', ar: 'إرسال الطلبات المدفوعة من تاريخ' }, placeholder: '2026-12-17', optional: true },
   ] });
+PROVIDERS.push({ id: 'primeflow', name: 'Prime Flow', usedBy: 'accounting',
+  purpose: { en: 'Every paid order is pushed once to the Prime Flow production board, in the same format the old store used.', ar: 'كل طلب مدفوع يُرسل مرة واحدة إلى لوحة الإنتاج Prime Flow، بنفس صيغة المتجر القديم.' },
+  fields: [
+    { key: 'webhook_url', label: { en: 'Webhook address', ar: 'رابط الاستقبال (Webhook)' }, placeholder: 'https://flow.primekw.net/api/webhooks/woocommerce' },
+    { key: 'secret', label: { en: 'Shared secret (WOOCOMMERCE_WEBHOOK_SECRET)', ar: 'السر المشترك (WOOCOMMERCE_WEBHOOK_SECRET)' }, secret: true },
+    { key: 'sync_from', label: { en: 'Send orders paid from (YYYY-MM-DD)', ar: 'إرسال الطلبات المدفوعة من تاريخ' }, placeholder: '2026-12-19', optional: true },
+  ] });
 export const providerDef = (id: string) => PROVIDERS.find(p => p.id === id);
 
 const TTL_MS = 30_000;

@@ -10,10 +10,10 @@ type Provider = { id: string; name: string; purpose: { en: string; ar: string };
 type Payload = { integrations: Provider[]; urls: { upaymentsWebhook: string; deemaWebhook: string } | null; testMode: boolean };
 
 const GROUPS: { id: Provider['usedBy']; en: string; ar: string }[] = [
-  { id: 'accounting', en: 'Accounting', ar: 'المحاسبة' },
+  { id: 'accounting', en: 'Accounting and production', ar: 'المحاسبة والإنتاج' },
   { id: 'payments', en: 'Payment gateways', ar: 'بوابات الدفع' }, { id: 'email', en: 'Email', ar: 'البريد الإلكتروني' }, { id: 'marketing', en: 'Marketing and tracking', ar: 'التسويق والتتبّع' },
 ];
-const MARK: Record<string, { m: string; c: string }> = { upayments: { m: 'U', c: '#1A73E8' }, deema: { m: 'D', c: '#D9576A' }, resend: { m: '@', c: '#10254A' }, meta: { m: 'f', c: '#1877F2' }, quickbooks: { m: 'Q', c: '#2CA01C' } };
+const MARK: Record<string, { m: string; c: string }> = { upayments: { m: 'U', c: '#1A73E8' }, deema: { m: 'D', c: '#D9576A' }, resend: { m: '@', c: '#10254A' }, meta: { m: 'f', c: '#1877F2' }, quickbooks: { m: 'Q', c: '#2CA01C' }, primeflow: { m: 'P', c: '#10254A' } };
 const OPTION_LABEL: Record<string, { en: string; ar: string }> = {
   test: { en: 'Test mode', ar: 'وضع الاختبار' }, live: { en: 'Live', ar: 'مباشر' }, sandbox: { en: 'Sandbox (test)', ar: 'تجريبي' }, production: { en: 'Production (live)', ar: 'مباشر' },
   hosted: { en: 'UPayments page', ar: 'صفحة UPayments' }, whitelabel: { en: 'Our own buttons (white-label)', ar: 'أزرارنا (white-label)' },
@@ -47,6 +47,38 @@ function QuickBooksPanel({ refreshKey }: { refreshKey: number }) {
         {st.failed > 0 && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => sync(true)}>{t('Retry failed', 'إعادة المحاولة للفاشل')}</button>}
         {st.connected && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => act(() => api.post('/staff/quickbooks/disconnect', {}), t('Disconnected', 'تم فصل الربط'))}>{t('Disconnect', 'فصل')}</button>}
       </div>
+    </div></div>
+  );
+}
+
+type PfState = { ready: boolean; syncFrom: string; sent: number; pending: number; failed: number; lastSentAt: string | null; errors: { number: string; error: string; attempts: number }[] };
+/** Prime Flow: paid orders are pushed to the production board by themselves. This shows what went, what is waiting, and what was refused. */
+function PrimeFlowPanel({ refreshKey }: { refreshKey: number }) {
+  const { t } = useLang();
+  const { notify } = useAdmin();
+  const [st, setSt] = useState<PfState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => { api.get<PfState>('/staff/primeflow/status').then(setSt).catch(() => setSt(null)); }, []);
+  useEffect(load, [load, refreshKey]);
+  if (!st) return null;
+  const sync = async (retryFailed: boolean) => {
+    setBusy(true);
+    try { const r = await api.post<{ sent: number; failed: number; skipped?: string }>('/staff/primeflow/sync', { retryFailed }); notify(r.skipped ? t('Save the address and the secret first', 'احفظي الرابط والسر أولًا') : t(`Sent ${r.sent}, failed ${r.failed}`, `أُرسل ${r.sent}، فشل ${r.failed}`)); }
+    catch (e) { notify(e instanceof ApiError ? e.message : t('Something went wrong', 'حدث خطأ')); }
+    setBusy(false); load();
+  };
+  return (
+    <div className="info-card" style={{ marginTop: 10 }} role="status"><div style={{ width: '100%' }}>
+      <b>{st.ready ? t('Sending paid orders to Prime Flow', 'الطلبات المدفوعة تُرسل إلى Prime Flow') : t('Not set up yet', 'غير مُعدّ بعد')}</b>
+      {st.ready && <p className="small">{t(`Sent ${st.sent} · waiting ${st.pending} · failed ${st.failed}`, `أُرسل ${st.sent} · بالانتظار ${st.pending} · فشل ${st.failed}`)}{st.lastSentAt ? ` · ${t('last', 'آخر إرسال')} ${new Date(st.lastSentAt).toLocaleString()}` : ''}</p>}
+      <p className="xs muted">{st.ready
+        ? t(`Orders paid from ${st.syncFrom} go once, when paid. Anything refused is retried every 15 minutes. Download-only orders are not sent.`, `الطلبات المدفوعة من ${st.syncFrom} تُرسل مرة واحدة عند الدفع، وما يُرفض يُعاد كل 15 دقيقة. طلبات التحميل الرقمي لا تُرسل.`)
+        : t('Add the webhook address and the shared secret (the same value as WOOCOMMERCE_WEBHOOK_SECRET in Prime Flow).', 'أضيفي رابط الاستقبال والسر المشترك (نفس قيمة WOOCOMMERCE_WEBHOOK_SECRET في Prime Flow).')}</p>
+      {st.errors.length > 0 && <ul className="small" style={{ margin: '8px 0', paddingInlineStart: 18 }}>{st.errors.map(e => <li key={e.number} dir="ltr"><b>{e.number}</b> · {e.error} ({e.attempts})</li>)}</ul>}
+      {st.ready && <div className="btns" style={{ marginTop: 8 }}>
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => { void sync(false); }}>{t('Send now', 'إرسال الآن')}</button>
+        {st.failed > 0 && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => { void sync(true); }}>{t('Retry failed', 'إعادة المحاولة للفاشل')}</button>}
+      </div>}
     </div></div>
   );
 }
@@ -139,6 +171,7 @@ export function LiveIntegrationsPage() {
                 <p className="muted small">{tx(p.purpose)}</p>
                 {p.id === 'resend' && <p className="xs muted">{t('Order emails are not sent yet; this saves the key for when they are switched on.', 'رسائل الطلبات لا تُرسل بعد؛ هذا يحفظ المفتاح لحين تفعيلها.')}</p>}
                 {p.id === 'quickbooks' && <QuickBooksPanel refreshKey={qbKey} />}
+                {p.id === 'primeflow' && <PrimeFlowPanel refreshKey={qbKey} />}
                 <div className="btns"><button type="button" className="btn ghost sm" onClick={() => start(p)}>{p.ready ? t('Configure', 'إعدادات') : t('Add keys', 'إضافة المفاتيح')}</button></div>
               </article>
             ))}
