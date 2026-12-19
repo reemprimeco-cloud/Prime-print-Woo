@@ -7,8 +7,11 @@ const HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light only">
 <title>موقع برايم الجديد صار جاهز</title>
 <style>
+  :root{color-scheme:light only;supported-color-schemes:light only}
   body{margin:0;padding:0;background:#EEF3F7}
   a{text-decoration:none}
   @media (max-width:620px){
@@ -30,7 +33,7 @@ const HTML = `<!doctype html>
 
   <!-- Logo -->
   <tr><td align="center" style="padding:36px 40px 8px;">
-    <img src="https://primekw.net/img/logo-navy.png" width="150" alt="Prime Printing Co." style="display:block;width:150px;height:auto;border:0;">
+    <img src="https://primekw.net/img/email-logo.png" width="200" height="94" alt="Prime Printing Co." style="display:block;width:200px;height:auto;border:0;border-radius:14px;">
   </td></tr>
 
   <!-- Hero (Arabic) -->
@@ -47,7 +50,7 @@ const HTML = `<!doctype html>
   <tr><td class="px" style="padding:24px 48px 0;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#EEF3F7;border-radius:16px;">
       <tr><td dir="rtl" align="right" style="padding:20px 24px;text-align:right;">
-        <img src="https://primekw.net/img/deema.png" width="111" height="28" alt="Deema · ديما" style="display:block;width:111px;height:28px;border:0;margin:0 0 12px auto;">
+        <img src="https://primekw.net/img/email-deema.png" width="130" height="39" alt="Deema · ديما" style="display:block;width:130px;height:auto;border:0;border-radius:10px;margin:0 0 12px auto;">
         <p style="margin:0 0 6px;font-size:13px;color:#5A7A92;font-weight:bold;">جديد مع ديما</p>
         <p style="margin:0 0 6px;font-size:20px;color:#1A2541;font-weight:bold;">اطلب الحين وقسّطها على 4 دفعات</p>
         <p style="margin:0;font-size:15px;line-height:1.8;color:#3B4763;">ادفع الربع اليوم، والباقي على ثلاثة أشهر بدون فوائد.</p>
