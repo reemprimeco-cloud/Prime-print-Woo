@@ -361,7 +361,7 @@ export function ProductEditor({ id }: { id: string }) {
       <PageHead title={p.name.en || t('New product', 'منتج جديد')} sub={(existing?.status ?? p.status) === 'draft' ? t('Draft · not visible in the store', 'مسودة · غير ظاهرة في المتجر') : (existing?.status ?? p.status) === 'private' ? t('Private · hidden from the store, kept for later', 'خاص · مخفي عن المتجر ومحفوظ لوقت لاحق') : t('Live in the store', 'منشور في المتجر')}
         actions={<>
           {dirty && <span className="muted small">{t('Unsaved changes', 'تغييرات غير محفوظة')}</span>}
-          {!live && <button type="button" className="btn ghost" onClick={() => save()}>{t('Save', 'حفظ')}</button>}
+          {(!live || existing) && <button type="button" className={dirty ? 'btn primary' : 'btn ghost'} disabled={live && !dirty} onClick={() => save()}>{live ? t('Save texts', 'حفظ النصوص') : t('Save', 'حفظ')}</button>}
           {existing ? <><StatusSwitch product={existing} /><DeleteProduct product={existing} label after={() => go('products')} /></> : <button type="button" className="btn primary" disabled={!p.name.en} onClick={() => save(true)}>{t('Publish', 'نشر')}</button>}
         </>} />
       {live && <div className="banner info"><Info size={18} />{t('Editing product details is not connected to the server yet. The status buttons above work now.', 'تعديل تفاصيل المنتج غير مربوط بالخادم بعد. أزرار الحالة أعلاه تعمل الآن.')}</div>}
