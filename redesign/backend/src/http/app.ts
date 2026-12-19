@@ -563,6 +563,47 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await audit(actor.id, 'product.texts', String(id), { name: b.name.en });
     return c.json({ ok: true });
   });
+  /** The rest of the product page: where it is listed, how fast it is made, the switches, its labels, and its prices (quantity tiers, or one price for a simple product). */
+  app.post('/staff/products/:id/details', async c => {
+    const actor = await needProducts(c);
+    const b = z.object({
+      category: z.string().max(100).nullable().optional(), turnaround: z.number().int().min(0).max(120).optional(), designer: z.boolean().optional(), proof: z.boolean().optional(), inStock: z.boolean().optional(),
+      tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
+      tiers: z.array(z.tuple([z.number().int().min(1).max(1_000_000), z.number().min(0).max(100_000)])).min(1).max(40).optional(),
+    }).strict().parse(await c.req.json());
+    const id = Number(c.req.param('id'));
+    if (b.tiers && new Set(b.tiers.map(t => t[0])).size !== b.tiers.length) throw new FlowError('BAD_TRANSITION', 'Two price tiers have the same quantity');
+    const out = await withTx(pool, async db => {
+      const cur = (await db.query<{ pricing_model: string; kind: string }>("SELECT pricing_model::text, kind::text FROM products WHERE id = $1 AND status <> 'archived' FOR UPDATE", [id])).rows[0];
+      if (!cur) throw new FlowError('NOT_FOUND', 'Product not found');
+      const sets: string[] = []; const vals: unknown[] = [id];
+      const add = (sql: string, v: unknown) => { vals.push(v); sets.push(sql.replace('$#', `$${vals.length}`)); };
+      if (b.category !== undefined) {
+        if (b.category === null || b.category === '') add('category_id = $#', null);
+        else { const r = (await db.query<{ id: number }>('SELECT id FROM categories WHERE slug = $1', [b.category])).rows[0]; if (!r) throw new FlowError('NOT_FOUND', 'Category not found'); add('category_id = $#', r.id); }
+      }
+      if (b.turnaround !== undefined) add('turnaround_days = $#', b.turnaround);
+      if (b.designer !== undefined) add('designer_enabled = $#', b.designer);
+      if (b.proof !== undefined) add('requires_proof = $#', b.proof);
+      if (b.inStock !== undefined) add('in_stock = $#', b.inStock);
+      if (b.tags !== undefined) add('tags = $#::text[]', [...new Set(b.tags)].sort());
+      if (sets.length) await db.query(`UPDATE products SET ${sets.join(', ')} WHERE id = $1`, vals);
+      // prices: only products priced from a table. Calculator products (bags, stickers, UV DTF) keep their formula.
+      let prices: 'saved' | 'calculator' | 'unchanged' = 'unchanged';
+      if (b.tiers) {
+        if (cur.pricing_model !== 'tiered') prices = 'calculator';
+        else {
+          const tiers = cur.kind === 'variable' ? [...b.tiers].sort((x, y) => x[0] - y[0]) : [[1, b.tiers[0][1]] as [number, number]];
+          await db.query('DELETE FROM price_tiers WHERE product_id = $1', [id]);
+          for (const [qty, price] of tiers) await db.query('INSERT INTO price_tiers (product_id, qty, base_price) VALUES ($1,$2,$3)', [id, qty, Math.round(price * 1000) / 1000]);
+          prices = 'saved';
+        }
+      }
+      return { prices };
+    });
+    await audit(actor.id, 'product.details', String(id), { ...b, tiers: b.tiers?.length });
+    return c.json({ ok: true, ...out });
+  });
   /** One change applied to many products at once: the ones selected in the list, or every product in a category, or all of them. */
   app.post('/staff/products/bulk', async c => {
     await needProducts(c);

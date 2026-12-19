@@ -345,10 +345,17 @@ export function ProductEditor({ id }: { id: string }) {
     const slug = p.slug === 'new' ? (p.name.en || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : p.slug;
     const out: Product = { ...p, slug, kind, status: publish ? 'published' as const : p.status, ...(single ? { tiers: [[1, price]] as [number, number][], options: [] } : {}) };
     saveProduct(out); setP(out); setDirty(false);
-    if (live && p.slug !== 'new') {   // connected site: the texts are stored on the server (other fields on this page are not saved there yet)
-      void api.post(`/staff/products/${p.id}/texts`, { name: out.name, short: out.short, description: { en: out.desc?.en ?? '', ar: out.desc?.ar ?? '' } })
-        .then(() => notify(t('Name and descriptions saved', 'تم حفظ الاسم والأوصاف')))
-        .catch(e => notify(e instanceof ApiError ? e.message : t('Could not save', 'تعذّر الحفظ')));
+    if (live && p.slug !== 'new') {   // connected site: texts, details and table prices are stored on the server (print options and photos are not yet)
+      void (async () => {
+        try {
+          await api.post(`/staff/products/${p.id}/texts`, { name: out.name, short: out.short, description: { en: out.desc?.en ?? '', ar: out.desc?.ar ?? '' } });
+          const r = await api.post<{ prices: 'saved' | 'calculator' | 'unchanged' }>(`/staff/products/${p.id}/details`, {
+            category: out.cat || null, turnaround: Math.max(0, Math.round(out.turnaround || 0)), designer: !!out.designer, proof: !!out.proof, inStock: out.stock === 'in', tags: out.tags ?? [],
+            tiers: out.tiers.filter(x => x[0] >= 1).map(x => [Math.round(x[0]), Math.max(0, +x[1] || 0)]),
+          });
+          notify(r.prices === 'calculator' ? t('Saved. This product is priced by its calculator, so its prices were not changed.', 'تم الحفظ. هذا المنتج يُسعَّر بحاسبته، فلم تتغير أسعاره.') : t('Saved', 'تم الحفظ'));
+        } catch (e) { setDirty(true); notify(e instanceof ApiError ? e.message : t('Could not save', 'تعذّر الحفظ')); }
+      })();
       return;
     }
     notify(publish ? t('Published in English and Arabic', 'نُشر بالإنجليزي والعربي') : t('Saved', 'تم الحفظ'));
@@ -361,10 +368,10 @@ export function ProductEditor({ id }: { id: string }) {
       <PageHead title={p.name.en || t('New product', 'منتج جديد')} sub={(existing?.status ?? p.status) === 'draft' ? t('Draft · not visible in the store', 'مسودة · غير ظاهرة في المتجر') : (existing?.status ?? p.status) === 'private' ? t('Private · hidden from the store, kept for later', 'خاص · مخفي عن المتجر ومحفوظ لوقت لاحق') : t('Live in the store', 'منشور في المتجر')}
         actions={<>
           {dirty && <span className="muted small">{t('Unsaved changes', 'تغييرات غير محفوظة')}</span>}
-          {(!live || existing) && <button type="button" className={dirty ? 'btn primary' : 'btn ghost'} disabled={live && !dirty} onClick={() => save()}>{live ? t('Save texts', 'حفظ النصوص') : t('Save', 'حفظ')}</button>}
+          {(!live || existing) && <button type="button" className={dirty ? 'btn primary' : 'btn ghost'} disabled={live && !dirty} onClick={() => save()}>{t('Save', 'حفظ')}</button>}
           {existing ? <><StatusSwitch product={existing} /><DeleteProduct product={existing} label after={() => go('products')} /></> : <button type="button" className="btn primary" disabled={!p.name.en} onClick={() => save(true)}>{t('Publish', 'نشر')}</button>}
         </>} />
-      {live && <div className="banner info"><Info size={18} />{t('Editing product details is not connected to the server yet. The status buttons above work now.', 'تعديل تفاصيل المنتج غير مربوط بالخادم بعد. أزرار الحالة أعلاه تعمل الآن.')}</div>}
+      {live && <div className="banner info"><Info size={18} />{t('Save stores the texts, category, ready-in days, the switches, tags and prices. Print options and photos on this page are not saved yet.', 'الحفظ يخزّن النصوص والفئة ومدة التجهيز والمفاتيح والوسوم والأسعار. خيارات الطباعة والصور في هذه الصفحة لا تُحفظ بعد.')}</div>}
       <Tabs value={tab} onChange={setTab} items={[{ id: 'details', label: t('Details', 'التفاصيل') }, ...(single ? [] : [{ id: 'options' as const, label: t('Print options', 'خيارات الطباعة'), n: p.options.length }]), { id: 'pricing', label: t('Pricing', 'التسعير') }]} />
 
       <AnimatePresence mode="wait">
