@@ -257,6 +257,22 @@ test('the staff board carries what the back office needs, and only staff see it'
   assert.ok(!JSON.stringify(b.body).includes('password_hash'));
 });
 
+test('opening an order marks it seen for that staff member only', { skip }, async () => {
+  const emp = await staffLogin('staff@example.com');
+  const owner = await staffLogin('owner@example.com');
+  const placed = (await post('/orders', orderBody('seen@example.com'))).body.order;
+  const row = async (cookie?: string) => (await get('/staff/board', cookie)).body.orders.find((x: { number: string }) => x.number === placed.number);
+  const seenBy = async (cookie?: string) => (await row(cookie)).seen;
+  placed.id = (await row(emp.cookie)).id;
+  assert.equal(await seenBy(emp.cookie), false);
+  assert.equal((await post(`/staff/orders/${placed.id}/seen`, {})).status, 401);
+  assert.equal((await post(`/staff/orders/${placed.id}/seen`, {}, emp.cookie)).status, 200);
+  assert.equal((await post(`/staff/orders/${placed.id}/seen`, {}, emp.cookie)).status, 200);        // opening it again is fine
+  assert.equal(await seenBy(emp.cookie), true);
+  assert.equal(await seenBy(owner.cookie), false);                                                 // someone else still sees it as new
+  assert.equal((await post('/staff/orders/99999999/seen', {}, emp.cookie)).status, 404);
+});
+
 test('tracking is stored only with consent, the feed lists products, public config exposes only the pixel id', { skip }, async () => {
   const r = await post('/orders', orderBody('trk@example.com', { tracking: { consent: true, fbp: 'fb.1.1.2', utm: { utm_source: 'meta' } } }));
   assert.equal(r.status, 201);

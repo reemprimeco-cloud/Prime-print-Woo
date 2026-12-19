@@ -681,3 +681,12 @@ CREATE TABLE primeflow_sync (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX primeflow_sync_due_idx ON primeflow_sync(status, next_try_at);
+
+-- Which orders each staff member has opened, so the new-orders count drops as soon as they look at one.
+CREATE TABLE staff_order_views (
+  staff_id  bigint NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  order_id  bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  seen_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (staff_id, order_id)
+);
+CREATE INDEX ON staff_order_views (order_id);

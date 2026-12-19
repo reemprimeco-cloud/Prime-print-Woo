@@ -58,14 +58,14 @@ function Gate() {
 function Shell() {
   const r = useRoute();
   const { t, lang, setLang } = useLang();
-  const { orders, role, setRole, can, live, staffName, signOut } = useAdmin();
+  const { unseen, role, setRole, can, live, staffName, signOut } = useAdmin();
   const [theme, setTheme] = useTheme();
   const [nav, setNav] = useState(false);
   const push = usePush();
   const [alerts, setAlerts] = useState(false);
   const [hideAsk, setHideAsk] = useState(() => { try { return localStorage.getItem('pp-alerts-ask') === 'no'; } catch { return false; } });
   useEffect(() => { setNav(false); }, [r.join('/')]);
-  const pending = orders.filter(o => o.stage === 'new' || o.stage === 'artwork').length;
+  const pending = unseen;
   const items = [
     { id: '', icon: <Home size={19} />, l: t('Home', 'الرئيسية') },
     { id: 'orders', icon: <ShoppingCart size={19} />, l: t('Orders', 'الطلبات'), n: pending },

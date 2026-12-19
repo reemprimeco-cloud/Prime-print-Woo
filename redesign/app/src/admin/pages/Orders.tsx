@@ -211,8 +211,10 @@ function OrderFiles({ orderId }: { orderId: number }) {
 
 export function OrderDetail({ id }: { id: number }) {
   const { t } = useLang();
-  const { orders } = useAdmin();
+  const { orders, markSeen } = useAdmin();
   const o = orders.find(x => x.id === id);
+  const found = !!o;
+  useEffect(() => { if (found) markSeen(id); }, [id, found, markSeen]);
   if (!o) return <><button type="button" className="back" onClick={() => go('orders')}><ArrowLeft size={16} className="flip" />{t('Orders', 'الطلبات')}</button><p className="muted">{t('Order not found.', 'لم يُعثر على الطلب.')}</p></>;
   return <OrderView o={o} />;
 }

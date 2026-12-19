@@ -16,6 +16,8 @@ self.addEventListener('push', e => {
       const shown = await self.registration.getNotifications();
       self.navigator.setAppBadge(shown.length).catch(() => undefined);
     }
+    // An open back office reloads its orders now instead of waiting for its next check.
+    for (const w of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) w.postMessage({ type: 'order-alert' });
   })());
 });
 

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dropPushOnThisDevice } from './push';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
@@ -58,6 +58,9 @@ type Ctx = {
   /** Owner only, connected store only. Each resolves true when the server deleted it. */
   removeProducts: (ids: number[]) => Promise<boolean>;
   removeOrder: (id: number) => Promise<boolean>;
+  /** New orders this staff member has not opened yet (the number on the Orders tab and the app icon). */
+  unseen: number;
+  markSeen: (id: number) => void;
   eraseCustomer: (email: string) => Promise<boolean>;
   toast: string | null;
   notify: (m: string) => void;
@@ -76,12 +79,16 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const notify = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(t => (t === m ? null : t)), 2600); }, []);
 
-  const refresh = useCallback(async () => {
-    if (!connected) return;
-    try {
+  /** Orders opened on this device whose "seen" may not have reached the server yet, so a refresh in between cannot bring the count back. */
+  const seenHere = useRef(new Set<number>());
+  const loading = useRef<Promise<void> | null>(null);
+  const refresh = useCallback((): Promise<void> => {
+    if (!connected) return Promise.resolve();
+    if (loading.current) return loading.current;   // one request at a time; callers share it
+    const run = (async () => { try {
       const b = await api.get<Board>('/staff/board');
       const m = fromBoard(b);
-      setOrders(m.orders); setCustomers(m.customers); setDrivers(b.drivers); setLoadError(null);
+      setOrders(m.orders.map(o => (seenHere.current.has(o.id) ? { ...o, seen: true } : o))); setCustomers(m.customers); setDrivers(b.drivers); setLoadError(null);
       const [cats, prods] = await Promise.all([
         api.get<{ categories: { id: string; name: { en: string; ar: string }; img: string | null; count: number }[] }>('/categories'),
         api.get<{ products: StaffProduct[] }>('/staff/products').catch(() => null),
@@ -91,7 +98,9 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setSession('out');
       else setLoadError(e instanceof Error ? e.message : 'Could not load orders');
-    }
+    } })();
+    loading.current = run.finally(() => { loading.current = null; });
+    return loading.current;
   }, []);
   useEffect(() => {
     if (!connected) return;
@@ -101,9 +110,43 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
   useEffect(() => {
     if (!connected || session !== 'in') return;
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, 30000);
-    return () => window.clearInterval(id);
+    // Keep the screen current: every 15 s while it is on screen, at once when the app comes back to the front, and when an order alert arrives.
+    const now = () => { if (document.visibilityState === 'visible') void refresh(); };
+    const id = window.setInterval(now, 15000);
+    document.addEventListener('visibilitychange', now);
+    window.addEventListener('focus', now);
+    window.addEventListener('online', now);
+    const onSw = (e: MessageEvent) => { if ((e.data as { type?: string } | null)?.type === 'order-alert') void refresh(); };
+    navigator.serviceWorker?.addEventListener('message', onSw);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', now);
+      window.removeEventListener('focus', now);
+      window.removeEventListener('online', now);
+      navigator.serviceWorker?.removeEventListener('message', onSw);
+    };
   }, [session, refresh]);
+
+  const unseen = useMemo(() => orders.filter(o => (o.stage === 'new' || o.stage === 'artwork') && !o.seen).length, [orders]);
+  // The number on the Home Screen icon follows the same count.
+  useEffect(() => {
+    if (!connected || session !== 'in') return;
+    const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    try { void (unseen ? nav.setAppBadge?.(unseen) : nav.clearAppBadge?.())?.catch(() => undefined); } catch { /* not supported here */ }
+  }, [unseen, session]);
+
+  const markSeen = useCallback((id: number) => {
+    if (seenHere.current.has(id)) return;
+    seenHere.current.add(id);
+    let number = '';
+    setOrders(list => list.map(o => { if (o.id !== id) return o; number = o.number; return o.seen ? o : { ...o, seen: true }; }));
+    if (!connected) return;
+    api.post(`/staff/orders/${id}/seen`, {}).catch(() => { seenHere.current.delete(id); });
+    // Take this order's alert off the lock screen / notification centre too.
+    void navigator.serviceWorker?.getRegistration().then(reg => reg?.getNotifications()).then(list => {
+      for (const n of list ?? []) if (number && n.tag === number) n.close();
+    }).catch(() => undefined);
+  }, []);
 
   /** Run a server action, then reload the board so the screen shows what the server now says. */
   const act = useCallback(async (path: string, body: unknown): Promise<boolean> => {
@@ -126,7 +169,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         setStaffName(r.staff.name); setRole(r.staff.role); setSession('in'); await refresh();
       },
       signOut: async () => { await dropPushOnThisDevice(); try { await api.post('/staff/logout', {}); } catch { /* the cookie is cleared on the next 401 anyway */ } setOrders([]); setCustomers([]); setSession('out'); },
-      orders, customers, drivers, loadError, refresh, products, toast, notify,
+      orders, customers, drivers, loadError, refresh, products, toast, notify, unseen, markSeen,
       customerOf: o => customers.find(c => c.id === o.customerId) ?? customers[0] ?? fallback,
       moveOrder: async (id, stage, override) => {
         if (!connected) { setOrders(list => list.map(o => (o.id === id ? { ...o, stage, proof: stage === 'proof' ? 'sent' : stage === 'approved' ? 'approved' : o.proof } : o))); return true; }
@@ -172,7 +215,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       },
       saveProduct: p => setProducts(list => (list.some(x => x.id === p.id) ? list.map(x => (x.id === p.id ? p : x)) : [p, ...list])),
     };
-  }, [role, orders, customers, drivers, products, toast, notify, session, staffName, loadError, refresh, act]);
+  }, [role, orders, customers, drivers, products, toast, notify, session, staffName, loadError, refresh, act, unseen, markSeen]);
   return <AdminCtx.Provider value={value}>{children}</AdminCtx.Provider>;
 }
 export function useAdmin() { const c = useContext(AdminCtx); if (!c) throw new Error('useAdmin outside provider'); return c; }

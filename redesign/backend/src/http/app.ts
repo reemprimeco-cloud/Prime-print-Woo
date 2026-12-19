@@ -504,7 +504,16 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json({ ok: true });
   });
 
-  app.get('/staff/board', async c => { await requireStaff(c); return c.json(await staffBoard(pool)); });
+  app.get('/staff/board', async c => { const { actor } = await requireStaff(c); return c.json(await staffBoard(pool, 300, actor.id)); });
+  /** The signed-in staff member opened this order: it no longer counts as new for them. */
+  app.post('/staff/orders/:id/seen', async c => {
+    const { actor } = await requireStaff(c);
+    const id = Number(c.req.param('id'));
+    if (!Number.isSafeInteger(id) || id <= 0) return c.json({ error: 'BAD_REQUEST', message: 'Bad order id' }, 400);
+    const r = await pool.query('INSERT INTO staff_order_views (staff_id, order_id) SELECT $1, id FROM orders WHERE id = $2 ON CONFLICT (staff_id, order_id) DO UPDATE SET seen_at = now()', [actor.id, id]);
+    if (!r.rowCount) return c.json({ error: 'NOT_FOUND', message: 'Order not found' }, 404);
+    return c.json({ ok: true });
+  });
   app.get('/staff/orders', async c => {
     await requireStaff(c);
     const stage = c.req.query('stage');
