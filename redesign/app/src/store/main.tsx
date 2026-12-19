@@ -10,6 +10,7 @@ document.documentElement.style.setProperty('--paper-bg', `url(${new URL('./img/p
 import { LangProvider } from '../shared/i18n';
 import { useRoute } from '../shared/router';
 import { initRadioKeys } from '../shared/radioKeys';
+import { initDigits } from '../shared/digits';
 import { StoreProvider } from './state';
 import { Footer, Header, TabBar, Toast, ToTop } from './ui';
 import HomePage from './pages/Home';
@@ -67,6 +68,7 @@ function Router() {
 }
 
 initRadioKeys();
+initDigits();
 // Connected site: load the real catalogue first. If the server is unreachable, say so instead of showing sample data as if it were real.
 void initTracking();
 const boot = connected ? hydrateCatalog() : Promise.resolve();

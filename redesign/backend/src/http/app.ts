@@ -56,7 +56,9 @@ const CUSTOMER_COOKIE = 'ps', STAFF_COOKIE = 'ps_staff';
 
 // ───────────── request shapes ─────────────
 const email = z.string().trim().toLowerCase().email().max(200);
-const phone = z.string().trim().max(30);
+/** Arabic-Indic and Persian digits are accepted anywhere a number is typed and stored as 0-9. */
+const latinDigits = (v: string) => v.replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[\u06f0-\u06f9]/g, c => String(c.charCodeAt(0) - 0x6f0));
+const phone = z.string().trim().max(30).transform(latinDigits);
 const line = z.object({
   productId: z.number().int().positive(), qty: z.number().int().positive().max(1_000_000),
   options: z.record(z.string(), z.string()).optional(),
@@ -209,7 +211,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   app.post('/auth/code/verify', async c => {
     if (limited(c, 'auth', 10)) return tooMany(c);
-    const { email: mail, code } = z.object({ email, code: z.string().regex(/^\d{6}$/) }).parse(await c.req.json());
+    const { email: mail, code } = z.object({ email, code: z.string().max(12).transform(latinDigits).pipe(z.string().regex(/^\d{6}$/)) }).parse(await c.req.json());
     // A wrong guess must be committed (so the attempt counts), then refused: hence the id is null, not an exception, inside the transaction.
     const id = await withTx(pool, async db => {
       if (!(await verifyLoginCode(db, config.codePepper, mail, code))) return null;

@@ -5,6 +5,8 @@ import { BarChart3, Bell, Info, Home, Lock, Menu, Monitor, Moon, Package, Plug, 
 import '../shared/tokens.css';
 import './admin.css';
 import { LangProvider, useLang } from '../shared/i18n';
+import { initDigits } from '../shared/digits';
+initDigits();
 import { go, useRoute } from '../shared/router';
 import { img } from '../shared/data';
 import { A, AdminProvider, Field, Toast, useAdmin, useTheme } from './ui';
