@@ -139,7 +139,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     };
   }, [session, refresh]);
 
-  const unseen = useMemo(() => orders.filter(o => (o.stage === 'new' || o.stage === 'artwork') && !o.seen).length, [orders]);
+  // Orders move to In production by themselves once Prime Flow has them, so "new" here means not opened yet, at any open stage.
+  const unseen = useMemo(() => orders.filter(o => !o.seen && !['delivered', 'cancelled', 'failed'].includes(o.stage)).length, [orders]);
   // The number on the Home Screen icon follows the same count.
   useEffect(() => {
     if (!connected || session !== 'in') return;

@@ -111,6 +111,9 @@ export async function runPrimeFlow(d: PfDeps, opts: { limit?: number; retryFaile
       } finally { clearTimeout(timer); }
       if (status !== 200) throw new Error(status === 403 ? 'Prime Flow refused the signature (403): check the shared secret' : `Prime Flow answered HTTP ${status}`);
       await d.pool.query("UPDATE primeflow_sync SET status = 'sent', last_error = NULL, sent_at = now() WHERE order_id = $1", [r.order_id]);
+      // Production starts in Prime Flow: a received order moves to "In production" by itself (one waiting for a proof stays where it is).
+      await d.pool.query(`WITH m AS (UPDATE orders SET stage = 'production' WHERE id = $1 AND stage = 'new' AND NOT proof_required RETURNING id)
+        INSERT INTO order_events (order_id, kind, from_stage, to_stage, note) SELECT id, 'stage_changed', 'new', 'production', 'Sent to Prime Flow' FROM m`, [r.order_id]);
       sent++;
     } catch (e) {
       const msg = (e instanceof Error ? (e.name === 'AbortError' ? 'Prime Flow did not answer in time' : e.message) : String(e)).slice(0, 300), n = r.attempts + 1;

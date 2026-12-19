@@ -282,23 +282,26 @@ export type Address = {
 };
 
 /* ---------------- Orders, customers ---------------- */
-export const STAGES = ['new', 'artwork', 'proof', 'approved', 'production', 'ready', 'delivery', 'delivered'] as const;
-/** The proof stages are optional: an order without a proof goes from Artwork check straight to In production. */
+/** Every stage the database knows. artwork, ready and delivery are kept only so older orders still read. */
+const STAGE_KEYS = ['new', 'artwork', 'proof', 'approved', 'production', 'ready', 'delivery', 'delivered'] as const;
+/** The stages in use: production, pickup and delivery run in Prime Flow, so the store shows Received → In production → Completed. */
+export const STAGES: Stage[] = ['new', 'proof', 'approved', 'production', 'delivered'];
+/** The proof stages are optional: an order without a proof goes from Received straight to In production. */
 export const PROOF_STAGES: Stage[] = ['proof', 'approved'];
 export function flowFor(o: { proof: 'none' | 'sent' | 'approved' | 'changes'; stage: Stage }): Stage[] {
   const withProof = o.proof !== 'none' || PROOF_STAGES.includes(o.stage);
-  return (STAGES as readonly Stage[]).filter(s => withProof || !PROOF_STAGES.includes(s));
+  return STAGES.filter(s => withProof || !PROOF_STAGES.includes(s));
 }
-export type Stage = typeof STAGES[number] | 'cancelled' | 'failed';
+export type Stage = typeof STAGE_KEYS[number] | 'cancelled' | 'failed';
 export const stageLabel: Record<Stage, L10n> = {
-  new: { en: 'New', ar: 'جديد' },
+  new: { en: 'Received', ar: 'تم الاستلام' },
   artwork: { en: 'Artwork check', ar: 'مراجعة التصميم' },
   proof: { en: 'Proof sent', ar: 'تم إرسال البروفة' },
   approved: { en: 'Approved', ar: 'تمت الموافقة' },
-  production: { en: 'In production', ar: 'قيد الطباعة' },
+  production: { en: 'In production', ar: 'قيد الإنتاج' },
   ready: { en: 'Ready', ar: 'جاهز' },
   delivery: { en: 'Out for delivery', ar: 'خرج للتوصيل' },
-  delivered: { en: 'Delivered', ar: 'تم التوصيل' },
+  delivered: { en: 'Completed', ar: 'مكتمل' },
   cancelled: { en: 'Cancelled', ar: 'ملغي' },
   failed: { en: 'Failed payment', ar: 'فشل الدفع' },
 };
@@ -374,7 +377,8 @@ const seeds: Seed[] = [
   [10479, 2, 'failed', -3, [item(101, 500, ['Gloss 350gsm', 'Single-sided'], 9.25)], 'card', 'failed', 'none'],
 ];
 
-export const orders: Order[] = seeds.map(([num, cid, stage, h, items, method, status, proof, late, ship]) => {
+export const orders: Order[] = seeds.map(([num, cid, seedStage, h, items, method, status, proof, late, ship]) => {
+  const stage: Stage = seedStage === 'artwork' ? 'new' : seedStage === 'ready' || seedStage === 'delivery' ? 'production' : seedStage;   // demo data predates the 3-stage flow
   const subtotal = Math.round(items.reduce((s, i) => s + i.total, 0) * 1000) / 1000;
   const delivery = ship === 'pickup' ? 0 : 2;
   const discount = num % 5 === 0 ? Math.round(subtotal * 0.1 * 1000) / 1000 : 0;
@@ -383,7 +387,7 @@ export const orders: Order[] = seeds.map(([num, cid, stage, h, items, method, st
     id: num, number: `PP-${num}`, customerId: cid, created: day(h), due: day(h + 24 * Math.max(...items.map(i => p(i.productId).turnaround)) + 24),
     stage, items, subtotal, delivery, discount, total: Math.round((subtotal + delivery - discount) * 1000) / 1000,
     payment: { method, status, ref: method === 'deema' ? `DM-${num * 7}` : `UP-${num}${method === 'knet' ? 'K' : 'C'}`, instalmentsPaid: method === 'deema' ? 1 : undefined },
-    shipping: { method: ship ?? 'delivery', ...(stage === 'delivery' ? { tracking: `DL-${num}`, driver: 'Mohammed A.', eta: '35' } : {}) },
+    shipping: { method: ship ?? 'delivery',  },
     proof: PROOF_STAGES.includes(stage) || items.some(i => p(i.productId).proof) ? proof : 'none', late, notes: num % 3 === 0 ? [{ by: 'Reem', at: day(h + 2), text: 'Customer asked for the logo 10% larger.' }] : [],
     companyInvoice: c.company && num % 2 === 0 ? { name: c.company, crn: '' } : undefined,
   };

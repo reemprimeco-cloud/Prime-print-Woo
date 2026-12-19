@@ -17,8 +17,8 @@ type View = {
 };
 const LABEL: Record<string, { en: string; ar: string }> = {
   new: { en: 'Order received', ar: 'استلمنا الطلب' }, artwork: { en: 'Artwork check', ar: 'مراجعة الملف' }, proof: { en: 'Proof for your approval', ar: 'بروفة لموافقتك' },
-  approved: { en: 'Proof approved', ar: 'تم اعتماد البروفة' }, production: { en: 'Printing', ar: 'الطباعة' }, ready: { en: 'Ready', ar: 'جاهز' },
-  delivery: { en: 'Out for delivery', ar: 'خرج للتوصيل' }, delivered: { en: 'Delivered', ar: 'تم التسليم' }, cancelled: { en: 'Cancelled', ar: 'ملغي' },
+  approved: { en: 'Proof approved', ar: 'تم اعتماد البروفة' }, production: { en: 'In production', ar: 'قيد الإنتاج' }, ready: { en: 'Ready', ar: 'جاهز' },
+  delivery: { en: 'Out for delivery', ar: 'خرج للتوصيل' }, delivered: { en: 'Completed', ar: 'مكتمل' }, cancelled: { en: 'Cancelled', ar: 'ملغي' },
 };
 
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.svg,.psd,.ai,.eps,.tif,.tiff,.zip';

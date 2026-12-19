@@ -96,7 +96,7 @@ test('a guest places an order and follows it with the tracking link only', { ski
   const view = await get(`/orders/${number}?token=${accessToken}`);
   assert.equal(view.status, 200);
   assert.equal(view.body.order.stage, 'new');
-  assert.deepEqual(view.body.order.flow, ['new', 'artwork', 'production', 'ready', 'delivery', 'delivered']);
+  assert.deepEqual(view.body.order.flow, ['new', 'production', 'delivered']);
   assert.equal(view.body.order.items[0].name.ar, 'بطاقات أعمال');
   const text = JSON.stringify(view.body);
   assert.ok(!text.includes('actor') && !text.includes('driver') && !text.includes('http-guest@example.com'), 'staff-only data must not appear');
@@ -198,12 +198,10 @@ test('staff: sign-in, roles, and a separate session from customers', { skip }, a
   const detail = await get(`/staff/orders/${id}`, emp.cookie);
   assert.equal(detail.body.order.contact.email, 'staffflow@example.com');         // staff see contact details, customers' tracking view does not
 
-  const moved = await post(`/staff/orders/${id}/advance`, { expectedStage: 'new' }, emp.cookie);
-  assert.deepEqual([moved.status, moved.body.to], [200, 'artwork']);
-  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'new' }, emp.cookie)).status, 409);              // stale
-  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'artwork', to: 'ready' }, emp.cookie)).status, 403);   // employees go one step
+  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'new' }, emp.cookie)).body.error, 'PAYMENT_REQUIRED');   // unpaid orders do not go to production
+  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'new', to: 'delivered' }, emp.cookie)).status, 403);   // employees go one step
+  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'production' }, emp.cookie)).status, 409);       // stale: it is still Received
   assert.equal((await post(`/staff/orders/${id}/cancel`, { reason: 'x' }, emp.cookie)).status, 403);                         // and never cancel
-  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'artwork' }, emp.cookie)).body.error, 'PAYMENT_REQUIRED');   // the artwork check is optional; payment is not
   assert.equal((await post(`/staff/orders/${id}/notes`, { text: 'Called the customer' }, emp.cookie)).status, 201);
   assert.deepEqual((await post(`/staff/orders/${id}/cancel`, { reason: 'customer called' }, own.cookie)).body.refundDue, false);
   assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'cancelled' }, own.cookie)).status, 400);          // not a valid stage to advance from

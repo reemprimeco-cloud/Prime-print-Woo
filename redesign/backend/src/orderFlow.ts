@@ -27,7 +27,8 @@ async function notify(db: Db, o: OrderRow, template: string) {
   const lang = o.customer_id ? (await db.query<{ language: 'ar' | 'en' }>('SELECT language FROM customers WHERE id = $1', [o.customer_id])).rows[0]?.language ?? 'ar' : 'ar';
   await db.query("INSERT INTO notifications (customer_id, order_id, channel, template, language) VALUES ($1,$2,$3,$4,$5)", [o.customer_id, o.id, o.whatsapp_optin ? 'whatsapp' : 'email', template, lang]);
 }
-const STAGE_MESSAGE: Partial<Record<Stage, string>> = { ready: 'order_ready', delivery: 'order_out_for_delivery', delivered: 'order_delivered' };
+// Prime Flow tells the customer when to pick up and when the driver is coming; the store only sends "your order is complete" with a feedback ask.
+const STAGE_MESSAGE: Partial<Record<Stage, string>> = { delivered: 'order_completed' };
 
 const isPaid = async (db: Db, o: OrderRow) =>
   Number((await db.query<{ s: number | null }>("SELECT sum(amount_kwd) AS s FROM payments WHERE order_id = $1 AND status IN ('paid','partially_refunded')", [o.id])).rows[0].s ?? 0) >= o.total - 0.0005;
@@ -97,7 +98,7 @@ export async function sendProof(db: Db, actor: Actor, orderId: number, storageKe
   const a = staff(actor);
   if (!can(a.role, 'orders.update')) throw new FlowError('FORBIDDEN', 'You cannot change orders');
   const o = await lock(db, orderId);
-  if (o.stage !== 'artwork' && o.stage !== 'proof') throw new FlowError('BAD_TRANSITION', 'A proof is sent while the artwork is being checked');
+  if (!['new', 'artwork', 'proof'].includes(o.stage)) throw new FlowError('BAD_TRANSITION', 'A proof is sent before production starts');
   const v = (await db.query<{ v: number }>('SELECT coalesce(max(version), 0) + 1 AS v FROM proofs WHERE order_id = $1', [o.id])).rows[0].v;
   await db.query("INSERT INTO proofs (order_id, version, storage_key, status) VALUES ($1,$2,$3,'sent')", [o.id, v, storageKey]);
   await db.query("UPDATE orders SET proof_required = true, proof_status = 'sent', stage = 'proof' WHERE id = $1", [o.id]);
@@ -113,12 +114,12 @@ export async function decideProof(db: Db, actor: Actor, orderId: number, decisio
   if (o.stage !== 'proof') throw new FlowError('BAD_TRANSITION', 'There is no proof waiting for a decision');
   if (decision === 'changes' && !comment?.trim()) throw new FlowError('NOTE_REQUIRED', 'Say what should change');
   await db.query("UPDATE proofs SET status = $2, customer_comment = $3, decided_at = now() WHERE order_id = $1 AND version = (SELECT max(version) FROM proofs WHERE order_id = $1)", [o.id, decision, comment ?? null]);
-  const to: Stage = decision === 'approved' ? 'approved' : 'artwork';
+  const to: Stage = decision === 'approved' ? 'approved' : 'new';   // changes asked: back to Received until the next proof
   await db.query('UPDATE orders SET proof_status = $2, stage = $3 WHERE id = $1', [o.id, decision, to]);
   await event(db, o, actor, decision === 'approved' ? 'proof_approved' : 'proof_changes', { from: 'proof', to, note: comment, data: actor.kind === 'staff' ? { onBehalfOfCustomer: true } : undefined });
 }
 
-/** Owner cancels any open order. A customer can cancel their own order only before artwork checking starts. */
+/** Owner cancels any open order. A customer can cancel their own order only while it is still Received. */
 export async function cancelOrder(db: Db, actor: Actor, orderId: number, reason?: string) {
   const o = await lock(db, orderId);
   if (isFinal(o.stage)) throw new FlowError('ALREADY_FINAL', 'This order is closed');

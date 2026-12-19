@@ -415,10 +415,9 @@ export function ConfirmationPage() {
   ] : [
 
     { h: t('Order received', 'استلمنا طلبك'), p: connected && !paid ? t('Waiting for payment (test site).', 'بانتظار الدفع (موقع تجريبي).') : t('Paid and confirmed.', 'تم الدفع والتأكيد.'), done: true },
-    { h: t('Artwork check', 'مراجعة الملف'), p: t('Our team checks the size, margins and colours.', 'نراجع المقاس والهوامش والألوان.') },
     ...(needsProof ? [{ h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('Sent to your email and WhatsApp, usually the same day.', 'تصلك على الإيميل وواتساب، غالباً في نفس اليوم.') }] : []),
-    { h: t('Printing', 'الطباعة'), p: needsProof ? t('Starts as soon as you approve.', 'تبدأ فور موافقتك.') : t('Starts as soon as we have checked your file.', 'تبدأ فور مراجعتنا لملفك.') },
-    { h: o.pickup ? t('Ready for pick up', 'جاهز للاستلام') : t('Out for delivery', 'خرج للتوصيل'), p: o.pickup ? t('We will message you.', 'سنراسلك.') : t('Track the driver live from your account.', 'تابع المندوب مباشرة من حسابك.') },
+    { h: t('In production', 'قيد الإنتاج'), p: o.pickup ? t('We print your order and message you when it is ready to collect.', 'نطبع طلبك ونراسلك عندما يصبح جاهزاً للاستلام.') : t('We print your order, then our driver brings it to you. We message you when it is on the way.', 'نطبع طلبك ثم يوصله مندوبنا إليك، ونراسلك عندما يكون في الطريق.') },
+    { h: t('Completed', 'مكتمل'), p: t('We email you once you have it, and we would love your feedback.', 'نراسلك بالبريد بعد استلامك له، ويسعدنا سماع رأيك.') },
   ], [t, o.pickup, needsProof, paid, digitalOrder]);
   return (
     <div className="wrap page narrow">

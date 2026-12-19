@@ -135,14 +135,14 @@ function Auth() {
 }
 
 /* ============================== ORDERS ============================== */
-const CUSTOMER_STEPS: Stage[] = ['new', 'artwork', 'proof', 'production', 'delivery', 'delivered'];
+const CUSTOMER_STEPS: Stage[] = ['new', 'proof', 'production', 'delivered'];
 const custLabel = (s: Stage, t: (e: string, a: string) => string) => ({
   new: t('Received', 'تم الاستلام'), artwork: t('Checking file', 'مراجعة الملف'), proof: t('Proof ready', 'البروفة جاهزة'), approved: t('Approved', 'تمت الموافقة'),
-  production: t('Printing', 'قيد الطباعة'), ready: t('Ready', 'جاهز'), delivery: t('On the way', 'في الطريق'), delivered: t('Delivered', 'تم التوصيل'), cancelled: t('Cancelled', 'ملغي'), failed: t('Payment failed', 'فشل الدفع'),
+  production: t('In production', 'قيد الإنتاج'), ready: t('Ready', 'جاهز'), delivery: t('On the way', 'في الطريق'), delivered: t('Completed', 'مكتمل'), cancelled: t('Cancelled', 'ملغي'), failed: t('Payment failed', 'فشل الدفع'),
 }[s]);
 /** The proof step exists only for orders that have a proof. */
 const stepsFor = (o: Order): Stage[] => (o.proof === 'none' && o.stage !== 'proof' ? CUSTOMER_STEPS.filter(s => s !== 'proof') : CUSTOMER_STEPS);
-const stepIndex = (s: Stage, steps: Stage[]) => steps.indexOf(s === 'approved' || s === 'ready' ? 'production' : s);
+const stepIndex = (s: Stage, steps: Stage[]) => steps.indexOf(s === 'approved' || s === 'ready' || s === 'delivery' ? 'production' : s === 'artwork' ? 'new' : s);
 
 function Pill({ s }: { s: Stage }) {
   const { t } = useLang();

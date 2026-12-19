@@ -83,6 +83,7 @@ test('pick up has no shipping line; a refused signature is kept, shown, and retr
   answer = 200;
   assert.ok((await runPrimeFlow(deps(), { limit: 100, retryFailed: true })).sent >= 1);
   assert.equal((await pool!.query('SELECT status FROM primeflow_sync WHERE order_id = $1', [o.orderId])).rows[0].status, 'sent');
+  assert.equal((await pool!.query('SELECT stage FROM orders WHERE id = $1', [o.orderId])).rows[0].stage, 'production');   // production starts in Prime Flow
 });
 
 test('the payload builder: specs go into the item name, the note carries how it was paid', () => {

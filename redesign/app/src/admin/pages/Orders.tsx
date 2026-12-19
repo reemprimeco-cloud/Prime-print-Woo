@@ -1,7 +1,7 @@
 import { InvoiceDoc } from '../InvoiceDoc';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, Truck, Upload, XCircle } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, Upload, XCircle } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { findGov, flowFor, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -47,7 +47,7 @@ export function OrdersPage() {
 
   return (
     <>
-      <PageHead title={t('Orders', 'الطلبات')} sub={t('Drag a card to move it to the next stage. “Proof sent” and “Approved” are used only when an order needs a proof.', 'اسحب البطاقة لنقلها للمرحلة التالية. مرحلتا «تم إرسال البروفة» و«تمت الموافقة» تُستخدمان فقط عندما يحتاج الطلب بروفة.')}
+      <PageHead title={t('Orders', 'الطلبات')} sub={t('Paid orders go to Prime Flow and move to In production by themselves. Mark an order completed once the customer has it.', 'الطلبات المدفوعة تذهب إلى Prime Flow وتنتقل إلى «قيد الإنتاج» تلقائياً. علّم الطلب مكتملاً بعد أن يستلمه العميل.')}
         actions={<div className="seg-sm" role="radiogroup" aria-label={t('View', 'العرض')}>
           <button type="button" role="radio" aria-checked={view === 'board'} className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}><Kanban size={16} />{t('Board', 'لوحة')}</button>
           <button type="button" role="radio" aria-checked={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}><List size={16} />{t('Table', 'جدول')}</button>
@@ -223,8 +223,7 @@ function OrderView({ o }: { o: Order }) {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { moveOrder, queueMoves, addNote, assignDriver, sendProof, cancelOrder, removeOrder, markPaid, drivers, notify, can, customerOf, live } = useAdmin();
-  const [driverId, setDriverId] = useState<number | ''>('');
+  const { moveOrder, queueMoves, addNote, sendProof, cancelOrder, removeOrder, markPaid, notify, can, customerOf, live } = useAdmin();
   const [cancelReason, setCancelReason] = useState('');
   const [payNote, setPayNote] = useState('');
   const c = customerOf(o);
@@ -234,7 +233,7 @@ function OrderView({ o }: { o: Order }) {
   const [doneAsk, setDoneAsk] = useState(false), [doneNote, setDoneNote] = useState(''), [doneBusy, setDoneBusy] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [askDel, setAskDel] = useState(false), [delBusy, setDelBusy] = useState(false);
-  const [finAsk, setFinAsk] = useState<null | 'ship' | 'pickup'>(null), [finBusy, setFinBusy] = useState(false);
+  const [finAsk, setFinAsk] = useState<null | 'ship'>(null), [finBusy, setFinBusy] = useState(false);
   const [note, setNote] = useState('');
   const [proofFile, setProofFile] = useState<string | null>(o.proof !== 'none' ? `${o.number}-proof-v1.pdf` : null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -265,8 +264,7 @@ function OrderView({ o }: { o: Order }) {
           {live && <button type="button" className="btn ghost" onClick={() => setMailAsk(true)}><Send size={16} />{t('Resend emails', 'إعادة إرسال الإيميلات')}</button>}
           {live && can('orders.cancel') && <button type="button" className="btn danger-ghost" onClick={() => setAskDel(true)}><XCircle size={16} />{t('Delete', 'حذف')}</button>}
           {can('orders.update') && sideStages(o).map(s => <button key={s} type="button" className="btn ghost" onClick={() => queueMoves([{ id: o.id, to: s }], t(`Moved to ${stageLabel[s].en}`, `نُقل إلى ${stageLabel[s].ar}`))}>{t(`${stageLabel[s].en} (optional)`, `${stageLabel[s].ar} (اختياري)`)}</button>)}
-          {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { if (next === 'delivered') setFinAsk('ship'); else queueMoves([{ id: o.id, to: next }], t(`${o.number} → ${stageLabel[next].en}`, `${o.number} ← ${stageLabel[next].ar}`)); }}>{next === 'delivered' ? <><Check size={16} />{t('Finalize order', 'إنهاء الطلب')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
-          {o.stage === 'ready' && o.shipping.method === 'pickup' && can('orders.update') && <button type="button" className="btn primary" onClick={() => setFinAsk('pickup')}><Check size={16} />{t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب')}</button>}
+          {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { if (next === 'delivered') setFinAsk('ship'); else queueMoves([{ id: o.id, to: next }], t(`${o.number} → ${stageLabel[next].en}`, `${o.number} ← ${stageLabel[next].ar}`)); }}>{next === 'delivered' ? <><Check size={16} />{t('Mark completed', 'تعليم كمكتمل')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
         </>} />
 
       {o.stage !== 'cancelled' && o.stage !== 'failed' ? (
@@ -365,18 +363,9 @@ function OrderView({ o }: { o: Order }) {
 
           <Card title={o.shipping.method === 'digital' ? t('Download', 'التحميل') : o.shipping.method === 'pickup' ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}>
             {o.shipping.method === 'digital' ? <p className="muted small">{t('Downloads only: no printing or delivery. The link is issued automatically when the payment is confirmed, and the order closes itself.', 'تحميلات فقط: بلا طباعة أو توصيل. يصدر الرابط تلقائياً عند تأكيد الدفع ويُغلق الطلب وحده.')}</p> : o.shipping.method === 'pickup' ? <p className="muted small">{t('Customer collects from the shop. Mark Ready to send them a message.', 'يستلم العميل من المحل. حوّله إلى «جاهز» لإرسال رسالة له.')}</p>
-              : o.shipping.tracking || o.shipping.driver ? (
-                <>
-                  <div className="mini-map" aria-hidden><svg viewBox="0 0 300 110"><rect width="300" height="110" fill="var(--soft)" /><path d="M0 80 Q80 40 150 70 T300 40" stroke="var(--surface)" strokeWidth="10" fill="none" /><path d="M20 88 Q90 50 150 72 T270 44" stroke="var(--series-1)" strokeWidth="2.5" strokeDasharray="5 5" fill="none" /><circle cx="270" cy="44" r="6" fill="var(--ink)" /><circle r="6" fill="var(--series-1)"><animateMotion dur="8s" repeatCount="indefinite" path="M20 88 Q90 50 150 72 T270 44" /></circle></svg></div>
-                  <ul className="kv"><li><Truck size={15} /><span>{o.shipping.driver}{o.shipping.eta ? <> · {t('ETA', 'الوصول خلال')} {o.shipping.eta} {t('min', 'دقيقة')}</> : null}</span></li>{o.shipping.tracking && <li><FileText size={15} /><span className="num">{o.shipping.tracking}</span></li>}</ul>
-                </>
-              ) : (
-                <>
-                  <p className="muted small">{t('Assign one of your drivers when the order is ready. The customer gets the driver name and live updates.', 'عيّن أحد مندوبيك عند جاهزية الطلب، ويصل للعميل اسم المندوب وتحديثات مباشرة.')}</p>
-                  {live && <select className="inp" value={driverId} onChange={e => setDriverId(e.target.value ? Number(e.target.value) : '')} aria-label={t('Driver', 'المندوب')}><option value="">{t('Choose a driver', 'اختر المندوب')}</option>{drivers.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
-                  <button type="button" className="btn ghost block" disabled={live && (driverId === '' || o.stage !== 'ready')} onClick={async () => { if (!(await assignDriver(o.id, driverId === '' ? undefined : driverId))) return; if (o.stage !== 'delivery' && !(await moveOrder(o.id, 'delivery'))) return; notify(live ? t('Driver assigned.', 'تم تعيين المندوب.') : t('Driver assigned. Customer notified.', 'تم تعيين المندوب وإشعار العميل.')); }}><Truck size={16} />{t('Assign driver and send out', 'تعيين مندوب وإرسال الطلب')}</button>
-                </>
-              )}
+              : <p className="muted small">{(o.shipping.method as string) === 'pickup'
+                ? t('Prime Flow tells the customer when the order is ready to collect. Mark it completed here once it is picked up.', 'يُبلغ Prime Flow العميل عندما يصبح الطلب جاهزاً للاستلام. علّمه مكتملاً هنا بعد استلامه.')
+                : t('Prime Flow assigns the driver and keeps the customer updated. Mark it completed here once it is delivered.', 'يعيّن Prime Flow المندوب ويُبقي العميل على اطلاع. علّمه مكتملاً هنا بعد توصيله.')}</p>}
           </Card>
 
           {can('orders.cancel') && !['cancelled', 'delivered', 'failed'].includes(o.stage) && <button type="button" className="btn danger-ghost block" onClick={() => setCancel(true)}><XCircle size={16} />{live ? t('Cancel order', 'إلغاء الطلب') : t('Cancel and refund', 'إلغاء واسترداد')}</button>}
@@ -420,12 +409,10 @@ function OrderView({ o }: { o: Order }) {
         <InvoiceDoc o={o} c={c} />
       </Modal>
 
-      <ConfirmModal open={finAsk !== null} onClose={() => { if (!finBusy) setFinAsk(null); }} busy={finBusy} tone="primary" cancelLabel={t('Not yet', 'ليس بعد')} busyLabel={t('Finalizing…', 'جارٍ الإنهاء…')}
-        title={t(`Finalize ${o.number}?`, `إنهاء الطلب ${o.number}؟`)} confirmLabel={finAsk === 'pickup' ? t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب') : t('Finalize order', 'إنهاء الطلب')}
-        body={<p>{finAsk === 'pickup'
-          ? t('Only finalize once the customer has the order in hand. It moves to Delivered and the customer gets the “delivered” message.', 'لا تُنهِ الطلب إلا بعد أن يستلمه العميل فعلاً. سينتقل إلى «تم التسليم» وتصل العميل رسالة التسليم.')
-          : t('This closes the order as Delivered and sends the customer the “delivered” message. It cannot be undone from here.', 'سيُغلق الطلب كـ«تم التسليم» وتصل العميل رسالة التسليم. لا يمكن التراجع عن ذلك من هنا.')}</p>}
-        onConfirm={async () => { setFinBusy(true); const ok = await moveOrder(o.id, 'delivered'); setFinBusy(false); if (ok) { setFinAsk(null); notify(t(`${o.number} finalized.`, `تم إنهاء ${o.number}.`)); } }} />
+      <ConfirmModal open={finAsk !== null} onClose={() => { if (!finBusy) setFinAsk(null); }} busy={finBusy} tone="primary" cancelLabel={t('Not yet', 'ليس بعد')} busyLabel={t('Completing…', 'جارٍ الإكمال…')}
+        title={t(`Mark ${o.number} completed?`, `تعليم ${o.number} كمكتمل؟`)} confirmLabel={t('Mark completed', 'تعليم كمكتمل')}
+        body={<p>{t('Do this once the customer has the order, picked up or delivered. The customer gets the “Your order is complete” email asking for their feedback.', 'افعل ذلك بعد أن يستلم العميل طلبه، سواء من المحل أو بالتوصيل. سيصل العميل بريد «اكتمل طلبك» يطلب رأيه.')}</p>}
+        onConfirm={async () => { setFinBusy(true); const ok = await moveOrder(o.id, 'delivered'); setFinBusy(false); if (ok) { setFinAsk(null); notify(t(`${o.number} completed.`, `اكتمل ${o.number}.`)); } }} />
       <ConfirmModal open={askDel} onClose={() => setAskDel(false)} busy={delBusy} busyLabel={t('Deleting…', 'جارٍ الحذف…')} title={t(`Delete order ${o.number}?`, `حذف الطلب ${o.number}؟`)} confirmLabel={t('Delete order', 'حذف الطلب')}
         body={<p>{t('The order, its files, payments and history are removed. Orders with a payment are kept as accounting records: the server refuses unless this is the test site. To stop a real order, cancel it instead.', 'يُحذف الطلب وملفاته ومدفوعاته وسجله. الطلبات المدفوعة تُحفظ كسجلات محاسبية: يرفض الخادم الحذف إلا في الموقع التجريبي. لإيقاف طلب حقيقي ألغِه بدل حذفه.')}</p>}
         onConfirm={async () => { setDelBusy(true); const ok = await removeOrder(o.id); setDelBusy(false); if (ok) { setAskDel(false); notify(t('Order deleted.', 'تم حذف الطلب.')); go('orders'); } }} />
