@@ -33,7 +33,7 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
     const L = 40, R = 555, W = R - L;
 
     /** Draws text and returns the y below it. Arabic is laid out word by word from the right edge (the PDF library cannot order Arabic words by itself). */
-    const put = (text: string, x: number, y: number, o: { w: number; size?: number; bold?: boolean; color?: string; right?: boolean }) => {
+    const put = (text: string, x: number, y: number, o: { w: number; size?: number; bold?: boolean; color?: string; right?: boolean; left?: boolean }) => {
       const size = o.size ?? 10; doc.font(o.bold ? 'B' : 'R').fontSize(size).fillColor(o.color ?? INK);
       const lh = size * 1.32;
       if (!hasArabic(text)) {
@@ -49,7 +49,7 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
       for (const ln of lines) {
         let xr = x + o.w;   // start at the right edge and move left
         const total = ln.reduce((n, c, i) => n + doc.widthOfString(c) + (i ? sp : 0), 0);
-        if (!o.right && lines.length === 1 && false) xr = x + total;
+        if (o.left) xr = x + total;   // Arabic set against the left edge of its box (used beside a centre line)
         for (const c of ln) { const cw = doc.widthOfString(c); xr -= cw; doc.text(c, xr, yy, { lineBreak: false }); xr -= sp; }
         yy += lh;
       }
@@ -83,8 +83,9 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
     let y = Math.max(y1, y2, y3) + 10; rule(y); y += 10;
 
     // items: English on the left, Arabic on the right of the same row, then quantity and total
-    const TH = 34, TX = L + TH + 10, EN_W = 160, AR_X = TX + EN_W + 8, AR_W = 150, Q_X = AR_X + AR_W + 6, Q_W = 36;
-    put('ITEM', TX, y, { w: EN_W, size: 8, color: SOFT }); put('المنتج', AR_X, y, { w: AR_W, size: 8, color: SOFT, right: true });
+    const TH = 34, TX = L + TH + 10, Q_X = R - 70 - 8 - 36, Q_W = 36, GAP = 9, MIDX = (TX + Q_X - 10) / 2, EN_W = MIDX - GAP - TX, AR_X = MIDX + GAP, AR_W = Q_X - 10 - AR_X;
+    const EN = { right: true } as const, AR = { left: true } as const;   // the two languages meet at the centre line
+    put('ITEM', TX, y, { w: EN_W, size: 8, color: SOFT, ...EN }); put('المنتج', AR_X, y, { w: AR_W, size: 8, color: SOFT, ...AR });
     put('QTY', Q_X, y, { w: Q_W, size: 8, color: SOFT, right: true }); put('الكمية', Q_X, y + 10, { w: Q_W, size: 8, color: SOFT, right: true });
     put('TOTAL (KWD)', R - 70, y, { w: 70, size: 8, color: SOFT, right: true }); put('المبلغ بالدينار', R - 70, y + 10, { w: 70, size: 8, color: SOFT, right: true }); y += 26;
     const ART: Record<string, L> = { later: { en: 'File: sent later by the customer', ar: 'الملف: يرسله العميل لاحقاً' }, designer: { en: 'Designed online', ar: 'صُمّم أونلاين' } };
@@ -92,14 +93,15 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
       if (y > 700) { doc.addPage(); y = 50; }
       const top = y;
       if (it.thumb) { try { doc.image(it.thumb, L, top, { fit: [TH, TH], align: 'center', valign: 'center' }); doc.roundedRect(L, top, TH, TH, 4).lineWidth(.5).strokeColor(LINE).stroke(); } catch { /* a picture that cannot be drawn is left out */ } }
-      let ye = put(it.name.en, TX, y, { w: EN_W, size: 10.5, bold: true }) + 2;
-      let ya = put(it.name.ar || it.name.en, AR_X, y, { w: AR_W, size: 10.5, bold: true, right: true }) + 2;
+      let ye = put(it.name.en, TX, y, { w: EN_W, size: 10.5, bold: true, ...EN }) + 2;
+      let ya = put(it.name.ar || it.name.en, AR_X, y, { w: AR_W, size: 10.5, bold: true, ...AR }) + 2;
       for (const s of it.spec) {
-        ye = put(`${s.group.en || 'Option'}: ${s.value.en}`, TX, ye, { w: EN_W, size: 8.5, color: SOFT }) + 1;
-        ya = put(`${s.group.ar || s.group.en || 'الخيار'}: ${s.value.ar || s.value.en}`, AR_X, ya, { w: AR_W, size: 8.5, color: SOFT, right: true }) + 1;
+        ye = put(`${s.group.en || 'Option'}: ${s.value.en}`, TX, ye, { w: EN_W, size: 8.5, color: SOFT, ...EN }) + 1;
+        ya = put(`${s.group.ar || s.group.en || 'الخيار'}: ${s.value.ar || s.value.en}`, AR_X, ya, { w: AR_W, size: 8.5, color: SOFT, ...AR }) + 1;
       }
       const art = it.artwork ? ART[it.artwork] : undefined;
-      if (art) { ye = put(art.en, TX, ye, { w: EN_W, size: 8.5, color: SOFT }) + 1; ya = put(art.ar, AR_X, ya, { w: AR_W, size: 8.5, color: SOFT, right: true }) + 1; }
+      if (art) { ye = put(art.en, TX, ye, { w: EN_W, size: 8.5, color: SOFT, ...EN }) + 1; ya = put(art.ar, AR_X, ya, { w: AR_W, size: 8.5, color: SOFT, ...AR }) + 1; }
+      doc.moveTo(MIDX, top + 1).lineTo(MIDX, Math.max(ye, ya) - 3).lineWidth(.5).strokeColor(LINE).stroke();
       put(String(it.qty), Q_X, top, { w: Q_W, size: 10.5, right: true });
       put(kwd(it.total), R - 70, top, { w: 70, size: 10.5, bold: true, right: true });
       put(`${kwd(it.unit)} × ${it.qty}`, R - 70, top + 14, { w: 70, size: 7.5, color: SOFT, right: true });
