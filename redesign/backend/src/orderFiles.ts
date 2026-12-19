@@ -29,6 +29,21 @@ export async function purgeAbandonedUploads(pool: Pool, store: FileStore, days =
   }
   return { removed };
 }
+/** Files of orders that no longer exist (deleted outside the admin, e.g. test orders) are removed from storage too. */
+export async function purgeOrphanOrderFiles(pool: Pool, store: FileStore, limit = 500) {
+  let removed = 0;
+  const walk = async (prefix: string): Promise<string[]> => {
+    const out: string[] = [];
+    for (const name of await store.list(prefix)) out.push(...(name.endsWith('/') ? await walk(prefix + name) : [prefix + name]));
+    return out;
+  };
+  for (const folder of await store.list('orders/')) {
+    if (!/^\d+\/$/.test(folder)) continue;
+    if ((await pool.query('SELECT 1 FROM orders WHERE id = $1', [Number(folder.slice(0, -1))])).rowCount) continue;   // the order still exists: its files follow its own rules
+    for (const key of await walk('orders/' + folder)) { if (removed >= limit) return { removed }; await store.remove(key); removed++; }
+  }
+  return { removed };
+}
 export async function purgeExpiredFiles(pool: Pool, store: FileStore, limit = 200, keepDays = KEEP_DAYS_AFTER_DONE) {
   const rows = (await pool.query<{ id: number; storage_key: string }>(
     `SELECT f.id, f.storage_key FROM order_files f JOIN order_items i ON i.id = f.order_item_id JOIN orders o ON o.id = i.order_id

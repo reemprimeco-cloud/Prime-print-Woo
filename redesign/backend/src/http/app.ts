@@ -21,7 +21,7 @@ import { ALL_STAGES } from '../flow.ts';
 import { providerDef, type Settings } from '../settings.ts';
 import { confirmPayment, startPayment, type PaymentsConfig } from '../payments/service.ts';
 import { GatewayError, testDeema, testUpayments } from '../payments/gateways.ts';
-import { ARTWORK_EXT, INCOMING, MAX_FILES_PER_ITEM, purgeAbandonedUploads, purgeExpiredFiles, UPLOAD_STAGES } from '../orderFiles.ts';
+import { ARTWORK_EXT, INCOMING, MAX_FILES_PER_ITEM, purgeAbandonedUploads, purgeExpiredFiles, purgeOrphanOrderFiles, UPLOAD_STAGES } from '../orderFiles.ts';
 import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../deletion.ts';
 import { legacyTarget } from '../legacyUrls.ts';
 import { importProductTexts } from '../importTexts.ts';
@@ -956,7 +956,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!ofStore) return c.json({ removed: 0 });
     const expired = await purgeExpiredFiles(pool, ofStore);
     const abandoned = await purgeAbandonedUploads(pool, ofStore).catch(() => ({ removed: 0 }));
-    return c.json({ removed: expired.removed, abandonedUploads: abandoned.removed });
+    const orphans = await purgeOrphanOrderFiles(pool, ofStore).catch(() => ({ removed: 0 }));
+    return c.json({ removed: expired.removed, abandonedUploads: abandoned.removed, deletedOrders: orphans.removed });
   });
 
   // ───────────── deleting (owner only): products, orders, customer data ─────────────

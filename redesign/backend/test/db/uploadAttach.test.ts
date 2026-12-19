@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { createPool } from '../../src/db/pool.ts';
 import { buildApp } from '../../src/http/app.ts';
 import { localStore } from '../../src/storage.ts';
-import { purgeAbandonedUploads } from '../../src/orderFiles.ts';
+import { purgeAbandonedUploads, purgeOrphanOrderFiles } from '../../src/orderFiles.ts';
 import { ensureSeed } from './seed.ts';
 
 const url = process.env.DATABASE_URL;
@@ -52,4 +52,13 @@ test('uploads never attached are removed after 3 days; attached ones and recent 
   void utimesSync;
   assert.deepEqual(await purgeAbandonedUploads(pool!, store), { removed: 1 });
   assert.deepEqual([existsSync(join(dir, 'incoming', old, 'lost.png')), existsSync(join(dir, 'incoming', old, 'kept.png')), existsSync(join(dir, 'incoming', today, 'new.png'))], [false, true, true]);
+});
+
+test('files of an order that no longer exists are removed; files of existing orders stay', { skip }, async () => {
+  const store = localStore(dir);
+  const live = (await pool!.query('SELECT id FROM orders ORDER BY id LIMIT 1')).rows[0].id;
+  mkdirSync(join(dir, 'orders', '999999', '5', 'pop'), { recursive: true }); mkdirSync(join(dir, 'orders', String(live), '1'), { recursive: true });
+  writeFileSync(join(dir, 'orders', '999999', '5', 'a.png'), 'x'); writeFileSync(join(dir, 'orders', '999999', '5', 'pop', 'b.pdf'), 'x'); writeFileSync(join(dir, 'orders', String(live), '1', 'c.png'), 'x');
+  assert.deepEqual(await purgeOrphanOrderFiles(pool!, store), { removed: 2 });
+  assert.deepEqual([existsSync(join(dir, 'orders', '999999', '5', 'a.png')), existsSync(join(dir, 'orders', '999999', '5', 'pop', 'b.pdf')), existsSync(join(dir, 'orders', String(live), '1', 'c.png'))], [false, false, true]);
 });
