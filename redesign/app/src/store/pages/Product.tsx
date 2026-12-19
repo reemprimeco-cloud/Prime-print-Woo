@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { UPLOAD_MAX_MB, limitLabel, shrinkToHeight, sizeLabel } from '../uploadArtwork';
+import { beginUpload, UploadBar } from '../uploads';
 import { track } from '../../shared/track';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
@@ -112,7 +113,7 @@ export default function ProductPage({ slug }: { slug: string }) {
   useEffect(() => { if (p.allowArtwork) setArt('later'); }, [p.id, p.allowArtwork]);   // sending a design is optional for these
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
-  const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File; resized?: { from: number; to: number; px: number } } | null>(null);
+  const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File; resized?: { from: number; to: number; px: number }; uploadId?: string } | null>(null);
   const [bigFile, setBigFile] = useState<{ name: string; size: number } | null>(null);   // too large to upload: it will come by email or WhatsApp after ordering
   const [err, setErr] = useState('');
   const [specs, setSpecs] = useState(false);
@@ -133,7 +134,7 @@ export default function ProductPage({ slug }: { slug: string }) {
     }
     if (f.size > UPLOAD_MAX_MB * 1048576) { setErr(''); setFile(null); setBigFile({ name: f.name, size: f.size }); setArt('later'); return; }   // too large: switch to send-later by email or WhatsApp
     setErr(''); setBigFile(null);
-    setFile({ name: f.name, size: f.size, progress: 100, blob: f, resized });   // the file itself is sent with the order, right after checkout
+    setFile({ name: f.name, size: f.size, progress: 100, blob: f, resized, uploadId: beginUpload(f) });   // the upload starts now, while they shop   // the file itself is sent with the order, right after checkout
   };
 
   const noFile = (single && !p.allowArtwork) || !!p.readyMade;   // ready-made designs are bought as they are
@@ -143,7 +144,7 @@ export default function ProductPage({ slug }: { slug: string }) {
     if (miss) { setErr(t(`Please fill in: ${miss.label.en}`, `يرجى تعبئة: ${miss.label.ar}`)); document.getElementById(`ex-${miss.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     if (single) {
       if (p.allowArtwork && !canAdd) { setErr(t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-      add(p, sel, p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: extraSpec, api: Object.keys(exClean).length ? { extras: exClean } : {} });
+      add(p, sel, p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: extraSpec, api: Object.keys(exClean).length ? { extras: exClean } : {} });
       showToast(t('Added to cart', 'أُضيف إلى السلة')); return;
     }
     if (calc && st && !st.valid) { setErr(st.error); return; }
@@ -153,7 +154,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       return;
     }
-    add(p, sel, p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
+    add(p, sel, p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -305,8 +306,8 @@ export default function ProductPage({ slug }: { slug: string }) {
                     ) : (
                       <div className="file-row">
                         <FileCheck2 size={22} />
-                        <div><b className="clamp1">{file.name}</b><small className="muted num">{sizeLabel(file.size)} · {file.progress < 100 ? t('Preparing the file for printing…', 'جارٍ تجهيز الملف للطباعة…') : file.resized ? t(`Resized to 37 cm tall for printing (${file.resized.px} px): ${sizeLabel(file.resized.from)} → ${sizeLabel(file.resized.to)}. Sent with your order.`, `صُغّر إلى ارتفاع 37 سم للطباعة (${file.resized.px} بكسل): ${sizeLabel(file.resized.from)} ← ${sizeLabel(file.resized.to)}. يُرسل مع طلبك.`) : t('Ready. It is sent with your order and we check it before printing.', 'جاهز. يُرسل مع طلبك ونراجعه قبل الطباعة.')}</small>
-                          <span className="bar"><i style={{ width: `${file.progress}%` }} /></span></div>
+                        <div><b className="clamp1">{file.name}</b><small className="muted num">{sizeLabel(file.size)} · {file.progress < 100 ? t('Preparing the file for printing…', 'جارٍ تجهيز الملف للطباعة…') : file.resized ? t(`Resized to 37 cm tall for printing (${file.resized.px} px): ${sizeLabel(file.resized.from)} → ${sizeLabel(file.resized.to)}.`, `صُغّر إلى ارتفاع 37 سم للطباعة (${file.resized.px} بكسل): ${sizeLabel(file.resized.from)} ← ${sizeLabel(file.resized.to)}.`) : t('We check every file before printing.', 'نراجع كل ملف قبل الطباعة.')}</small>
+                          {file.uploadId ? <UploadBar id={file.uploadId} compact /> : <span className="bar"><i style={{ width: `${file.progress}%` }} /></span>}</div>
                         <button type="button" className="linkbtn" onClick={() => setFile(null)}>{t('Replace', 'استبدال')}</button>
                       </div>
                     )}

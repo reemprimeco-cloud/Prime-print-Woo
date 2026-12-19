@@ -9,7 +9,7 @@ import { createSession, destroySession, findSession, tokenHash } from '../auth/s
 import { can, type Role } from '../auth/permissions.ts';
 import { loadCatalog } from '../catalog.ts';
 import { createOrder, OrderError } from '../orders.ts';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '../storage.ts';
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
@@ -21,7 +21,7 @@ import { ALL_STAGES } from '../flow.ts';
 import { providerDef, type Settings } from '../settings.ts';
 import { confirmPayment, startPayment, type PaymentsConfig } from '../payments/service.ts';
 import { GatewayError, testDeema, testUpayments } from '../payments/gateways.ts';
-import { ARTWORK_EXT, MAX_FILES_PER_ITEM, purgeExpiredFiles, UPLOAD_STAGES } from '../orderFiles.ts';
+import { ARTWORK_EXT, INCOMING, MAX_FILES_PER_ITEM, purgeAbandonedUploads, purgeExpiredFiles, UPLOAD_STAGES } from '../orderFiles.ts';
 import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../deletion.ts';
 import { legacyTarget } from '../legacyUrls.ts';
 import { importProductTexts } from '../importTexts.ts';
@@ -103,7 +103,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       const sameOrigin = (() => { try { return !!origin && new URL(origin).host === c.req.header('host'); } catch { return false; } })();   // site and API served together
       if (origin && !sameOrigin && !config.allowedOrigins.includes(origin)) return c.json({ error: 'BAD_ORIGIN', message: 'Request not allowed from this origin' }, 403);
       const ct = c.req.header('content-type') ?? '';
-      const rawUpload = c.req.method === 'PUT' && (/^\/staff\/products\/\d+\/digital-file\/content$/.test(c.req.path) || /^\/orders\/[\w-]+\/items\/\d+\/files\/content$/.test(c.req.path)) && c.req.header('x-prime-upload') === '1';   // a custom header cannot be sent cross-site without a CORS preflight, so this is as safe as JSON-only
+      const rawUpload = c.req.method === 'PUT' && (/^\/staff\/products\/\d+\/digital-file\/content$/.test(c.req.path) || /^\/orders\/[\w-]+\/items\/\d+\/files\/content$/.test(c.req.path) || c.req.path === '/uploads/content') && c.req.header('x-prime-upload') === '1';   // a custom header cannot be sent cross-site without a CORS preflight, so this is as safe as JSON-only
       if (!rawUpload && !ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
     }
     await next();
@@ -837,8 +837,13 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { o, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
     const b = z.object({ key: z.string().min(1).max(300), fileName: z.string().min(1).max(200) }).parse(await c.req.json());
     if (!b.key.startsWith(`orders/${o.id}/${itemId}/`) || b.key.includes('..')) throw new FlowError('BAD_TRANSITION', 'Unknown file');
-    const info = await st.info(b.key);
+    return c.json(await recordUpload(o, itemId, b.key, b.fileName, st));
+  });
+  /** Records an uploaded file on an order item and makes the print files (UV DTF, POP box). Shared by the order page and checkout. */
+  const recordUpload = async (o: { id: number }, itemId: number, key: string, fileName: string, st: FileStore) => {
+    const info = await st.info(key);
     if (!info || info.size < 1) throw new FlowError('NOT_FOUND', 'The upload did not arrive. Try again.');
+    const b = { key, fileName };
     let fileId: number | null = null;
     await withTx(pool, async db => {
       const days = Math.max(1, Math.floor(retention));
@@ -849,7 +854,38 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     // UV DTF: make the print-ready TIFF now (a second or two for sticker sizes). If it runs long the customer is not kept waiting; staff can run it from the order.
     // POP box: the print PDF, die-cut EPS and proof are made the same way (a few seconds).
     if (fileId) { const id = fileId; await Promise.race([prepareUvFile(pool, st, id).then(async r => { if (r.status === 'skipped') await preparePopFiles(pool, st, id); }).catch(() => undefined), new Promise(r => setTimeout(r, 20_000))]); }
-    return c.json({ ok: true, keptDays: retention });
+    return { ok: true, keptDays: retention };
+  };
+  // ───────────── uploading while shopping: the file goes up as soon as it is chosen, the order attaches it later ─────────────
+  const uploadToken = (key: string) => createHmac('sha256', config.codePepper).update(`upload:${key}`).digest('base64url');
+  const tokenOk = (key: string, token: string) => { const a = Buffer.from(uploadToken(key)), b = Buffer.from(token); return a.length === b.length && timingSafeEqual(a, b); };
+  app.post('/uploads/prepare', async c => {
+    if (limited(c, 'upload', 30)) return tooMany(c);
+    if (!ofStore) throw new FlowError('BAD_TRANSITION', 'File upload is not set up on this server');
+    const b = z.object({ fileName: z.string().min(1).max(200), size: z.number().int().positive(), contentType: z.string().max(100).default('application/octet-stream') }).parse(await c.req.json());
+    const ext = b.fileName.split('.').pop()?.toLowerCase() ?? '';
+    if (!ARTWORK_EXT.includes(ext)) throw new FlowError('BAD_TRANSITION', `.${ext} files are not accepted. Send: ${ARTWORK_EXT.join(', ')}`);
+    if (b.size > MAX_BYTES) throw new FlowError('BAD_TRANSITION', `The file is larger than ${Math.round(MAX_BYTES / 1073741824)} GB`);
+    const key = `${INCOMING}${new Date().toISOString().slice(0, 10).replace(/-/g, '')}/${randomBytes(12).toString('hex')}-${safeName(b.fileName)}`;
+    const token = uploadToken(key);
+    const upload = await ofStore.prepareUpload(key, { contentType: b.contentType, size: b.size, localUrl: `/uploads/content?key=${encodeURIComponent(key)}&token=${token}` });
+    return c.json({ key, token, upload });
+  });
+  app.put('/uploads/content', async c => {   // local driver only (development and tests)
+    const key = c.req.query('key') ?? '', token = c.req.query('token') ?? '';
+    if (!ofStore?.save || !key.startsWith(INCOMING) || key.includes('..') || !tokenOk(key, token)) throw new FlowError('BAD_TRANSITION', 'Upload not allowed here');
+    if (Number(c.req.header('content-length') ?? 0) > MAX_BYTES) throw new FlowError('BAD_TRANSITION', 'The file is too large');
+    return c.json({ ok: true, size: await ofStore.save(key, c.req.raw.body) });
+  });
+  app.post('/orders/:number/items/:itemId/files/attach', async c => {
+    if (limited(c, 'upload', 30)) return tooMany(c);
+    const itemId = Number(c.req.param('itemId'));
+    const { o, item, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
+    if (item.n >= MAX_FILES_PER_ITEM) throw new FlowError('BAD_TRANSITION', `You can add up to ${MAX_FILES_PER_ITEM} files to one item`);
+    const b = z.object({ key: z.string().min(1).max(300), token: z.string().min(10).max(100), fileName: z.string().min(1).max(200) }).parse(await c.req.json());
+    if (!b.key.startsWith(INCOMING) || b.key.includes('..') || !tokenOk(b.key, b.token)) throw new FlowError('FORBIDDEN', 'Unknown file');
+    if ((await pool.query('SELECT 1 FROM order_files WHERE storage_key = $1', [b.key])).rowCount) throw new FlowError('BAD_TRANSITION', 'This file is already attached to an order');
+    return c.json(await recordUpload(o, itemId, b.key, b.fileName, st));
   });
   // staff: download any file of an order, and (re)make the UV print file from an artwork
   const staffFile = async (c: Context) => {
@@ -918,7 +954,9 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.get('/internal/purge-files', async c => {
     if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
     if (!ofStore) return c.json({ removed: 0 });
-    return c.json(await purgeExpiredFiles(pool, ofStore));
+    const expired = await purgeExpiredFiles(pool, ofStore);
+    const abandoned = await purgeAbandonedUploads(pool, ofStore).catch(() => ({ removed: 0 }));
+    return c.json({ removed: expired.removed, abandonedUploads: abandoned.removed });
   });
 
   // ───────────── deleting (owner only): products, orders, customer data ─────────────

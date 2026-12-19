@@ -11,6 +11,22 @@ export const MAX_FILES_PER_ITEM = 10;
  * (delivered or cancelled): artwork for a job still being printed is never removed from under it.
  * The database row stays, marked purged, so the order still shows what was sent.
  */
+/** Files uploaded while shopping wait under incoming/<yyyymmdd>/ until the order attaches them. Those never attached are deleted after 3 days. */
+export const INCOMING = 'incoming/';
+export async function purgeAbandonedUploads(pool: Pool, store: FileStore, days = 3) {
+  const cutoff = Number(new Date(Date.now() - days * 864e5).toISOString().slice(0, 10).replace(/-/g, ''));
+  let removed = 0;
+  for (const folder of await store.list(INCOMING)) {
+    if (!/^\d{8}\/$/.test(folder) || Number(folder.slice(0, 8)) >= cutoff) continue;
+    for (const name of await store.list(INCOMING + folder)) {
+      if (name.endsWith('/')) continue;
+      const key = INCOMING + folder + name;
+      if ((await pool.query('SELECT 1 FROM order_files WHERE storage_key = $1', [key])).rowCount) continue;   // belongs to an order: kept
+      await store.remove(key); removed++;
+    }
+  }
+  return { removed };
+}
 export async function purgeExpiredFiles(pool: Pool, store: FileStore, limit = 200) {
   const rows = (await pool.query<{ id: number; storage_key: string }>(
     `SELECT f.id, f.storage_key FROM order_files f JOIN order_items i ON i.id = f.order_item_id JOIN orders o ON o.id = i.order_id

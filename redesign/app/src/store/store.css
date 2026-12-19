@@ -795,3 +795,16 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .send-later p { margin: 0; }
 .send-later .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .info-card.warn { border-color: var(--warn, #B5730C); }
+
+/* upload progress */
+.upbar { display: grid; gap: 5px; width: 100%; font-size: 13px; }
+.upbar-t { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.upbar-t span { flex: 1; min-width: 0; }
+.upbar.done .upbar-t { color: var(--ok); }
+.upbar.failed .upbar-t { color: var(--danger, #B23A38); }
+.upbar.toobig .upbar-t { color: var(--warn, #B5730C); }
+.upbar .bar { height: 6px; border-radius: 3px; }
+.upbar.uploading .bar i { background: var(--navy, #10254A); }
+.upbar.compact { font-size: 12px; margin-top: 4px; }
+.upload-wait { border: 1px solid var(--warn, #B5730C); background: #FBF2E3; border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; margin-bottom: 10px; }
+.upload-wait.quiet { border-color: var(--line-2); background: var(--bg-soft, #F4F7F9); }

@@ -4,7 +4,8 @@ import { useLang, useMoney } from '../../shared/i18n';
 import { ApiError, api } from '../../shared/api';
 import { go } from '../../shared/router';
 import { useStore } from '../state';
-import { TooLargeError, UPLOAD_MAX_MB, limitLabel, markSendLater, uploadArtwork } from '../uploadArtwork';
+import { limitLabel, markSendLater } from '../uploadArtwork';
+import { beginUpload, UploadBar, useUploads } from '../uploads';
 import { SendLaterBox } from '../SendLater';
 import { A, DownloadList, type DownloadItem } from '../ui';
 
@@ -27,27 +28,30 @@ function ArtworkBox({ number, token, item, onDone }: { number: string; token: st
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [later, setLater] = useState<string | null>(null);
-  const pick = async (f: File | undefined) => {
-    if (!f) return;
-    setBusy(true); setMsg('');
-    try {
-      if (f.size > UPLOAD_MAX_MB * 1048576) throw new TooLargeError('too large');
-      await uploadArtwork(number, token, item.id, f);
-      onDone();
-    } catch (e) {
-      if (e instanceof TooLargeError) { setLater(f.name); await markSendLater(number, token, item.id, f); }
-      else setMsg(e instanceof ApiError ? e.message : t('The upload did not finish. Check your connection and try again.', 'لم يكتمل الرفع. تأكد من الاتصال وحاول مرة أخرى.'));
-    }
-    setBusy(false);
-  };
+  const [upId, setUpId] = useState<string | null>(null);
+  const get = useUploads(); const up = get(upId ?? undefined);
+  const pick = (f: File | undefined) => { if (!f) return; setMsg(''); setLater(null); setBusy(true); setUpId(beginUpload(f)); };
+  // when the upload reaches 100%, attach it to this order line; too large: send it by email or WhatsApp
+  useEffect(() => {
+    if (!up || !upId) return;
+    if (up.status === 'failed') { setBusy(false); return; }
+    if (up.status === 'toobig') { setBusy(false); setLater(up.name); void markSendLater(number, token, item.id, up.file); setUpId(null); return; }
+    if (up.status !== 'done' || !up.key || !up.token) return;
+    const { key, token: ut, name } = up; setUpId(null);
+    api.post(`/orders/${encodeURIComponent(number)}/items/${item.id}/files/attach?token=${encodeURIComponent(token)}`, { key, token: ut, fileName: name })
+      .then(() => onDone())
+      .catch(e => setMsg(e instanceof ApiError ? e.message : t('The upload did not finish. Check your connection and try again.', 'لم يكتمل الرفع. تأكد من الاتصال وحاول مرة أخرى.')))
+      .finally(() => setBusy(false));
+  }, [up?.status]);   // eslint-disable-line react-hooks/exhaustive-deps
   const date = (d: string) => new Date(d).toLocaleDateString(lang === 'ar' ? 'ar-KW' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   return (
     <div className="art-box">
       {item.files.map((f, i) => <p key={i} className="small"><Check size={13} /> <span dir="ltr">{f.name}</span> <span className="muted">{f.expired ? t('· removed to save space', '· حُذف لتوفير المساحة') : t(`· kept until ${date(f.expiresAt)}`, `· محفوظ حتى ${date(f.expiresAt)}`)}</span></p>)}
       {item.canUpload && <>
-        <label className="btn ghost sm"><input type="file" accept={ACCEPT} hidden disabled={busy} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />{busy ? t('Uploading…', 'جارٍ الرفع…') : item.files.some(f => !f.expired) ? t('Add another file', 'إضافة ملف آخر') : t('Upload your design', 'ارفع تصميمك')}</label>
+        <label className="btn ghost sm"><input type="file" accept={ACCEPT} hidden disabled={busy} onChange={e => { pick(e.target.files?.[0]); e.target.value = ''; }} />{busy ? t('Uploading…', 'جارٍ الرفع…') : item.files.some(f => !f.expired) ? t('Add another file', 'إضافة ملف آخر') : t('Upload your design', 'ارفع تصميمك')}</label>
         <small className="muted">{t(`PDF, PNG, JPG, SVG, AI, PSD, EPS, TIFF or ZIP, up to ${limitLabel()}. We keep your file for 3 months after you send it, then delete it.`, `PDF أو PNG أو JPG أو SVG أو AI أو PSD أو EPS أو TIFF أو ZIP حتى ${limitLabel()}. نحتفظ بملفك 3 أشهر بعد رفعه ثم نحذفه.`)}</small>
       </>}
+      {upId && <UploadBar id={upId} />}
       {later && <SendLaterBox number={number} files={[later]} compact />}
       {msg && <p className="field-err" role="alert"><AlertCircle size={14} />{msg}</p>}
     </div>

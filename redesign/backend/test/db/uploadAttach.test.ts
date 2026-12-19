@@ -1,0 +1,55 @@
+// Upload while shopping: the file goes up before the order exists, the order attaches it, abandoned files are cleaned (npm run test:db).
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createPool } from '../../src/db/pool.ts';
+import { buildApp } from '../../src/http/app.ts';
+import { localStore } from '../../src/storage.ts';
+import { purgeAbandonedUploads } from '../../src/orderFiles.ts';
+import { ensureSeed } from './seed.ts';
+
+const url = process.env.DATABASE_URL;
+const pool = url ? createPool(url) : null;
+const skip = !url && 'DATABASE_URL not set (run npm run test:db)';
+const dir = mkdtempSync(join(tmpdir(), 'inc-'));
+let app: ReturnType<typeof buildApp>;
+const json = (method: string, body?: unknown) => ({ method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+before(async () => {
+  if (!pool) return;
+  await ensureSeed(pool);
+  app = buildApp({ pool, mailer: { sendLoginCode: async () => {} }, apple: { verify: async () => { throw new Error('no'); } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'pepper-x', sessionDays: 30, rateLimit: false, trustProxy: false, digitalDir: dir, fileRetentionDays: 90 } });
+  await pool.query("UPDATE products SET status = 'published' WHERE id = 1");
+});
+after(async () => { await pool?.end(); });
+
+test('a file uploaded before ordering is attached to the order line; forged or reused keys are refused', { skip }, async () => {
+  const prep = await (await app.request('/uploads/prepare', json('POST', { fileName: 'My Logo.pdf', size: 5 }))).json() as { key: string; token: string; upload: { url: string; headers: Record<string, string> } };
+  assert.match(prep.key, /^incoming\/\d{8}\/[0-9a-f]{24}-My_Logo\.pdf$/);
+  assert.equal((await app.request(prep.upload.url, { method: 'PUT', headers: prep.upload.headers, body: 'hello' })).status, 200);
+  assert.equal((await app.request('/uploads/prepare', json('POST', { fileName: 'x.exe', size: 5 }))).status >= 400, true);
+  const ord = await (await app.request('/orders', json('POST', { contact: { email: 'up@example.com', name: 'Up', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }], delivery: { method: 'pickup' } }))).json() as { order: { number: string; accessToken: string; orderId: number } };
+  const item = (await pool!.query('SELECT id FROM order_items WHERE order_id = $1', [ord.order.orderId])).rows[0].id;
+  const at = `/orders/${ord.order.number}/items/${item}/files/attach?token=${ord.order.accessToken}`;
+  assert.equal((await app.request(at, json('POST', { key: prep.key, token: 'x'.repeat(43), fileName: 'My Logo.pdf' }))).status, 403);              // forged token
+  assert.equal((await app.request(at, json('POST', { key: 'orders/1/1/other.pdf', token: prep.token, fileName: 'a.pdf' }))).status, 403);          // not an upload key
+  assert.equal((await app.request(`/orders/${ord.order.number}/items/${item}/files/attach?token=wrong`, json('POST', { key: prep.key, token: prep.token, fileName: 'a.pdf' }))).status, 404);   // not the buyer
+  assert.equal((await app.request(at, json('POST', { key: prep.key, token: prep.token, fileName: 'My Logo.pdf' }))).status, 200);
+  const f = (await pool!.query("SELECT storage_key, bytes, original_name FROM order_files WHERE order_item_id = $1 AND kind = 'artwork'", [item])).rows;
+  assert.deepEqual(f.map(r => [r.storage_key, Number(r.bytes), r.original_name]), [[prep.key, 5, 'My_Logo.pdf']]);
+  assert.equal((await pool!.query('SELECT artwork_kind::text AS k FROM order_items WHERE id = $1', [item])).rows[0].k, 'uploaded');
+  assert.equal((await app.request(at, json('POST', { key: prep.key, token: prep.token, fileName: 'My Logo.pdf' }))).status, 409);               // the same file cannot be attached twice
+});
+
+test('uploads never attached are removed after 3 days; attached ones and recent ones stay', { skip }, async () => {
+  const store = localStore(dir);
+  const old = '20200101', today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  mkdirSync(join(dir, 'incoming', old), { recursive: true }); mkdirSync(join(dir, 'incoming', today), { recursive: true });
+  writeFileSync(join(dir, 'incoming', old, 'lost.png'), 'x'); writeFileSync(join(dir, 'incoming', old, 'kept.png'), 'x'); writeFileSync(join(dir, 'incoming', today, 'new.png'), 'x');
+  const item = (await pool!.query('SELECT id FROM order_items ORDER BY id DESC LIMIT 1')).rows[0].id;
+  await pool!.query("INSERT INTO order_files (order_item_id, storage_key, original_name, bytes, expires_at) VALUES ($1, 'incoming/20200101/kept.png', 'kept.png', 1, now() + interval '90 days')", [item]);
+  void utimesSync;
+  assert.deepEqual(await purgeAbandonedUploads(pool!, store), { removed: 1 });
+  assert.deepEqual([existsSync(join(dir, 'incoming', old, 'lost.png')), existsSync(join(dir, 'incoming', old, 'kept.png')), existsSync(join(dir, 'incoming', today, 'new.png'))], [false, true, true]);
+});

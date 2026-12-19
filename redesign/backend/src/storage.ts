@@ -6,7 +6,7 @@
  * Nothing here is ever public: a file is reachable only through /downloads/:token, which counts the download first.
  */
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -22,6 +22,8 @@ export type FileStore = {
   read(key: string, maxBytes: number): Promise<Buffer | null>;
   /** Stores bytes made on the server (never called with customer input directly). */
   write(key: string, data: Buffer, contentType: string): Promise<void>;
+  /** Names directly under a folder: files as they are, sub-folders with a trailing '/'. */
+  list(prefix: string): Promise<string[]>;
   /** local driver only: write the uploaded bytes. */
   save?(key: string, body: ReadableStream<Uint8Array> | null): Promise<number>;
 };
@@ -43,6 +45,7 @@ export function localStore(dir: string): FileStore {
       return new Response(Readable.toWeb(createReadStream(path(key))) as ReadableStream, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(s.size), 'content-disposition': `attachment; filename="${safeName(filename)}"`, 'cache-control': 'no-store' } });
     },
     remove: async key => { await rm(path(key), { force: true }); },
+    list: async prefix => { const d = await readdir(path(prefix.replace(/\/$/, '') || '.'), { withFileTypes: true }).catch(() => []); return d.map(e => (e.isDirectory() ? `${e.name}/` : e.name)); },
     read: async (key, maxBytes) => { const st = await stat(path(key)).catch(() => null); if (!st?.isFile() || st.size > maxBytes) return null; return readFile(path(key)); },
     write: async (key, data) => { const p = path(key); await mkdir(dirname(p), { recursive: true }); await writeFile(p, data); },
     save: async (key, body) => {
@@ -85,6 +88,12 @@ export function supabaseStore(o: { url: string; serviceKey: string; bucket?: str
       return new Response(null, { status: 302, headers: { location: url, 'cache-control': 'no-store' } });
     },
     remove: async key => { await call(`/object/${bucket}/${enc(key)}`, { method: 'DELETE' }).catch(() => undefined); },
+    list: async prefix => {
+      const r = await call(`/object/list/${bucket}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefix: prefix.replace(/\/$/, ''), limit: 1000, offset: 0, sortBy: { column: 'name', order: 'asc' } }) });
+      if (!r.ok) return [];
+      const j = await r.json() as { name: string; id: string | null }[];
+      return j.filter(x => x.name && x.name !== '.emptyFolderPlaceholder').map(x => (x.id ? x.name : `${x.name}/`));
+    },
     read: async (key, maxBytes) => {
       const r = await call(`/object/${bucket}/${enc(key)}`);
       if (!r.ok) return null;

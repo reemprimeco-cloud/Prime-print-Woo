@@ -11,7 +11,8 @@ import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
 import { DEEMA_MIN, forgetPublicConfig, payOnline, publicConfig, type PublicConfig } from '../../shared/config';
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
-import { TooLargeError, markSendLater, uploadArtwork } from '../uploadArtwork';
+import { markSendLater } from '../uploadArtwork';
+import { getUpload, UploadBar, useUploads } from '../uploads';
 import { SendLaterBox } from '../SendLater';
 
 const DELIVERY_FEE = 2;
@@ -49,6 +50,7 @@ export function CartPage() {
                     <p className="muted small">{pr.spec.map(x => tx(x)).join(' · ')} · <span className="num">{pr.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
                     <div className="line-f">
                       <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span>
+                      {l.artwork.uploadId && <UploadBar id={l.artwork.uploadId} compact />}
                       <button type="button" className="linkbtn danger" onClick={() => remove(l.key)}><Trash2 size={15} />{t('Remove', 'حذف')}</button>
                     </div>
                   </div>
@@ -124,6 +126,9 @@ export function CheckoutPage() {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState('');
   const reduce = useReducedMotion();
+  const upload = useUploads();
+  const pending = cart.filter(l => l.artwork.kind === 'upload' && l.artwork.uploadId).map(l => ({ l, u: upload(l.artwork.uploadId) })).filter(x => x.u && (x.u.status === 'uploading' || x.u.status === 'failed'));
+  const [waitNote, setWaitNote] = useState(false);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(x => ({ ...x, [k]: v }));
   useEffect(() => { if (!cart.length && !busy) go('cart'); }, [cart.length, busy]);
   useEffect(() => { if (cart.length) track('InitiateCheckout', { content_ids: cart.map(l => String(l.productId)), content_type: 'product', num_items: cart.length, currency: 'KWD', value: localSub }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -151,19 +156,20 @@ export function CheckoutPage() {
       }, { 'Idempotency-Key': attempt.current });
       if (!pickup && useSaved === 'new' && f.remember && address) saveAddress(address);
       // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
-      // Files too large for storage go to "send later": the customer gets email and WhatsApp buttons, staff see a note on the order.
+      // The files were uploaded while shopping: attach each one to its order line. Files storage refused as too large go to "send later".
       const failed: string[] = [], later: string[] = [];
-      const toSend = cart.map((l, i) => ({ l, i })).filter(x => (x.l.artwork.kind === 'upload' && x.l.artwork.blob) || x.l.artwork.tooBig);
+      const toSend = cart.map((l, i) => ({ l, i, u: getUpload(l.artwork.uploadId) })).filter(x => x.u || x.l.artwork.tooBig);
       if (toSend.length) {
         try {
           const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);
-          for (const [n, { l, i }] of toSend.entries()) {
-            const item = view.order.items[i], name = l.artwork.file ?? l.artwork.blob?.name ?? '';
+          for (const { l, i, u } of toSend) {
+            const item = view.order.items[i], name = l.artwork.file ?? u?.name ?? '';
             if (!item) { failed.push(name); continue; }
-            if (l.artwork.tooBig) { later.push(name); await markSendLater(order.number, order.accessToken, item.id, { name, size: l.artwork.tooBig }); continue; }
-            setStep(toSend.length > 1 ? t(`Sending your files… ${n + 1} of ${toSend.length}`, `جارٍ إرسال ملفاتك… ${n + 1} من ${toSend.length}`) : t('Sending your file…', 'جارٍ إرسال ملفك…'));
-            try { await uploadArtwork(order.number, order.accessToken, item.id, l.artwork.blob!); }
-            catch (e) { if (e instanceof TooLargeError) { later.push(name); await markSendLater(order.number, order.accessToken, item.id, l.artwork.blob!); } else failed.push(name); }
+            if (l.artwork.tooBig || u?.status === 'toobig') { later.push(name); await markSendLater(order.number, order.accessToken, item.id, { name, size: l.artwork.tooBig ?? u?.size ?? 0 }); continue; }
+            if (u?.status !== 'done' || !u.key || !u.token) { failed.push(name); continue; }
+            setStep(t('Attaching your files to the order…', 'جارٍ إرفاق ملفاتك بالطلب…'));
+            try { await api.post(`/orders/${encodeURIComponent(order.number)}/items/${item.id}/files/attach?token=${encodeURIComponent(order.accessToken)}`, { key: u.key, token: u.token, fileName: name }); }
+            catch { failed.push(name); }
           }
         } catch { failed.push(...toSend.map(x => x.l.artwork.file ?? '')); }
         setStep('');
@@ -218,6 +224,7 @@ export function CheckoutPage() {
       first?.focus({ preventScroll: true });
       return;
     }
+    if (connected && pending.length) { setWaitNote(true); document.getElementById('upload-wait')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); return; }   // files still going up: wait for 100%
     if (connected) { void placeOrder(); return; }
     setBusy(true);
     window.setTimeout(() => {
@@ -368,6 +375,13 @@ export function CheckoutPage() {
           <button type="submit" className="btn primary block lg" disabled={busy}>
             {busy ? <span className="spinner" aria-label={t('Processing', 'جارٍ المعالجة')} /> : testCode ? <><FlaskConical size={16} />{t('Place test order', 'إرسال طلب تجريبي')}</> : <><Lock size={16} />{f.pay === 'deema' ? t(`Pay ${money(total / 4)} with Deema`, `ادفع ${money(total / 4)} مع ديما`) : t(`Pay ${money(total)}`, `ادفع ${money(total)}`)}</>}
           </button>
+          {pending.length > 0 && (
+            <div id="upload-wait" className={waitNote ? 'upload-wait' : 'upload-wait quiet'} role={waitNote ? 'alert' : 'status'}>
+              <b>{pending.some(x => x.u!.status === 'failed') ? t('A file did not finish uploading', 'لم يكتمل رفع أحد الملفات') : t('Wait, your file is still uploading', 'انتظر، ملفك ما زال يُرفع')}</b>
+              <small>{t('You can place the order as soon as every file reaches 100%.', 'يمكنك إتمام الطلب فور وصول كل الملفات إلى 100%.')}</small>
+              {pending.map(x => <UploadBar key={x.l.key} id={x.l.artwork.uploadId} />)}
+            </div>
+          )}
           {step && <p className="muted xsmall center" role="status">{step}</p>}
           <p className="muted xsmall center">{testCode ? t('Test order: no payment page. It goes straight to the order board marked TEST.', 'طلب تجريبي: بدون صفحة دفع. يصل مباشرة إلى لوحة الطلبات بعلامة «تجريبي».') : lang === 'ar' ? 'سيتم تحويلك إلى صفحة الدفع الآمنة.' : 'You will be taken to the secure payment page.'}</p>
           <WaLink className="btn quiet block" text={t(`Hi Prime Printing, I need help with checkout (${money(total)}).`, `مرحباً برايم للطباعة، أحتاج مساعدة في إتمام الطلب (${money(total)}).`)}>{t('Need help? Ask on WhatsApp', 'تحتاج مساعدة؟ اسألنا عبر واتساب')}</WaLink>
