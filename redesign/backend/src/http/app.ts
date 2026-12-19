@@ -321,6 +321,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       `SELECT r.flat_price, r.free_over FROM shipping_rates r JOIN carriers c ON c.id = r.carrier_id JOIN shipping_zone_countries z ON z.zone_id = r.zone_id
         WHERE z.country_code = 'KW' AND c.key = 'own_drivers' AND c.enabled AND r.enabled AND r.mode = 'flat' LIMIT 1`).then(r => r.rows[0] ? { flat: r.rows[0].flat_price, freeOver: r.rows[0].free_over } : undefined);
     let coupon;
+    if (b.couponCode && limited(c, 'code', 20)) return tooMany(c);   // codes are short: guessing is capped per visitor
     if (b.couponCode && await isTestCode(b.couponCode)) return c.json({ lines, totals: priceCart(catalog, b.lines as OrderLineInput[], { delivery: rate }), testOrder: true });
     if (b.couponCode) {
       const k = (await pool.query<{ code: string; kind: 'percent' | 'fixed'; amount: number; min_subtotal: number | null; starts_at: Date | null; ends_at: Date | null; active: boolean }>(

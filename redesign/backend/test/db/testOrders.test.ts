@@ -42,8 +42,9 @@ test('no code saved: test codes do nothing and test orders are refused', { skip 
   assert.equal((await post('/price', { lines: body().lines, couponCode: 'ANYTHING-123' })).status, 422);
 });
 
-test('the code is at least 10 characters', { skip }, async () => {
-  await assert.rejects(settings.save('testorders', 1, { code: 'short' }, []), /10 to 40/);
+test('the code is at least 6 characters', { skip }, async () => {
+  await assert.rejects(settings.save('testorders', 1, { code: 'abc12' }, []), /6 to 40/);
+  assert.deepEqual(await settings.save('testorders', 1, { code: 'pt2026' }, []), ['code']);
 });
 
 test('with the code: the cart recognises it, the order is placed paid as a test, marked TEST, and never queued for QuickBooks or Prime Flow', { skip }, async () => {
