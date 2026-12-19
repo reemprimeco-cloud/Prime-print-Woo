@@ -551,6 +551,18 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!r.rows[0]) throw new FlowError('NOT_FOUND', 'Product not found');
     return c.json({ ok: true, status: r.rows[0].status });
   });
+  /** The words customers read: name, short text and long description, in both languages. Plain text only (the storefront never renders HTML from here). */
+  app.post('/staff/products/:id/texts', async c => {
+    const actor = await needProducts(c);
+    const text = (max: number) => z.string().max(max).transform(v => v.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim());
+    const b = z.object({ name: z.object({ en: text(200).pipe(z.string().min(1)), ar: text(200) }), short: z.object({ en: text(600), ar: text(600) }), description: z.object({ en: text(8000), ar: text(8000) }) }).strict().parse(await c.req.json());
+    const id = Number(c.req.param('id'));
+    const r = await pool.query("UPDATE products SET name_en = $2, name_ar = NULLIF($3, ''), short_en = NULLIF($4, ''), short_ar = NULLIF($5, ''), description_en = NULLIF($6, ''), description_ar = NULLIF($7, '') WHERE id = $1 AND status <> 'archived'",
+      [id, b.name.en, b.name.ar, b.short.en, b.short.ar, b.description.en, b.description.ar]);
+    if (!r.rowCount) throw new FlowError('NOT_FOUND', 'Product not found');
+    await audit(actor.id, 'product.texts', String(id), { name: b.name.en });
+    return c.json({ ok: true });
+  });
   /** One change applied to many products at once: the ones selected in the list, or every product in a category, or all of them. */
   app.post('/staff/products/bulk', async c => {
     await needProducts(c);

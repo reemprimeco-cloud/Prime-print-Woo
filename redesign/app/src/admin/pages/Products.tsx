@@ -6,7 +6,7 @@ import { GLOSSARY, glossaryAr } from '../../shared/glossary';
 import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type Product, type ProductKind, type Selection } from '../../shared/data';
 import { Download, FileDown, Layers, Tag } from 'lucide-react';
 import { go } from '../../shared/router';
-import { api } from '../../shared/api';
+import { api, ApiError } from '../../shared/api';
 import { A, Card, ConfirmModal, Field, Modal, PageHead, Pill, Tabs, Toggle, useAdmin, type BulkSet } from '../ui';
 
 /* ---------- glossary-only fallback (used when Claude is not reachable) ----------
@@ -345,6 +345,12 @@ export function ProductEditor({ id }: { id: string }) {
     const slug = p.slug === 'new' ? (p.name.en || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : p.slug;
     const out: Product = { ...p, slug, kind, status: publish ? 'published' as const : p.status, ...(single ? { tiers: [[1, price]] as [number, number][], options: [] } : {}) };
     saveProduct(out); setP(out); setDirty(false);
+    if (live && p.slug !== 'new') {   // connected site: the texts are stored on the server (other fields on this page are not saved there yet)
+      void api.post(`/staff/products/${p.id}/texts`, { name: out.name, short: out.short, description: { en: out.desc?.en ?? '', ar: out.desc?.ar ?? '' } })
+        .then(() => notify(t('Name and descriptions saved', 'تم حفظ الاسم والأوصاف')))
+        .catch(e => notify(e instanceof ApiError ? e.message : t('Could not save', 'تعذّر الحفظ')));
+      return;
+    }
     notify(publish ? t('Published in English and Arabic', 'نُشر بالإنجليزي والعربي') : t('Saved', 'تم الحفظ'));
     if (p.slug === 'new') go(`products/${slug}`);
   };
@@ -383,6 +389,7 @@ export function ProductEditor({ id }: { id: string }) {
                   <div className="form" dir="ltr" lang="en">
                     <Field label="Name" wide><input className="inp" value={p.name.en} placeholder="e.g. Business cards" onChange={e => up({ name: { ...p.name, en: e.target.value } })} /></Field>
                     <Field label="Short description" wide><textarea className="inp" rows={3} value={p.short.en} placeholder="One or two sentences customers read first." onChange={e => up({ short: { ...p.short, en: e.target.value } })} /></Field>
+                    <Field label="Description" wide><textarea className="inp" rows={9} value={p.desc?.en ?? ''} placeholder={'Shown on the product page under the short text.\nLeave an empty line between paragraphs. Start a line with "- " for a bullet.'} onChange={e => up({ desc: { en: e.target.value, ar: p.desc?.ar ?? '' } })} /></Field>
                   </div>
                   <div className="form">
                     <Field label={t('Category', 'الفئة')}><select className="inp" value={p.cat} onChange={e => up({ cat: e.target.value })}>{categories.map(c => <option key={c.id} value={c.id}>{tx(c.name)}</option>)}</select></Field>
@@ -413,6 +420,11 @@ export function ProductEditor({ id }: { id: string }) {
               </div>
               <ArabicPanel en={{ name: p.name.en, short: p.short.en }} ar={{ name: p.name.ar, short: p.short.ar }} status={p.arStatus}
                 onChange={(ar, status) => { setP(x => ({ ...x, name: { ...x.name, ar: ar.name }, short: { ...x.short, ar: ar.short }, arStatus: status })); setDirty(true); }} />
+              <Card title={t('Description (Arabic)', 'الوصف (عربي)')}>
+                <div className="form one" dir="rtl" lang="ar">
+                  <Field label="الوصف"><textarea className="inp" rows={9} value={p.desc?.ar ?? ''} placeholder={'يظهر في صفحة المنتج تحت الوصف المختصر.\nاتركي سطرًا فارغًا بين الفقرات، وابدئي السطر بـ "- " لعمل نقطة.'} onChange={e => up({ desc: { en: p.desc?.en ?? '', ar: e.target.value } })} /></Field>
+                </div>
+              </Card>
             </div>
           )}
 

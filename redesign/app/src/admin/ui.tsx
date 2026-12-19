@@ -17,9 +17,9 @@ const ROLE_PERMS: Record<Role, Perm[]> = {
   employee: ['orders.update'],
 };
 export type BulkSet = { status?: Product['status']; category?: string | null; inStock?: boolean; readyMade?: boolean; addTags?: string[]; removeTags?: string[] };
-type StaffProduct = { tags?: string[]; id: number; slug: string; status: Product['status']; kind: 'simple' | 'variable' | 'digital'; inStock: boolean; name: { en: string; ar: string }; short: { en: string; ar: string }; category: string | null; turnaround: number; designer: boolean; proof: boolean; arStatus: Product['arStatus']; sold: number; tiers: [number, number][]; images: string[] };
+type StaffProduct = { tags?: string[]; id: number; slug: string; status: Product['status']; kind: 'simple' | 'variable' | 'digital'; inStock: boolean; name: { en: string; ar: string }; short: { en: string; ar: string }; description?: { en: string; ar: string }; category: string | null; turnaround: number; designer: boolean; proof: boolean; arStatus: Product['arStatus']; sold: number; tiers: [number, number][]; images: string[] };
 const fromStaffProduct = (p: StaffProduct): Product => ({
-  id: p.id, slug: p.slug, cat: p.category ?? '', name: p.name, short: p.short, images: p.images, tiers: p.tiers.length ? p.tiers : [[1, 0]], options: [], turnaround: p.turnaround, proof: p.proof, designer: p.designer,
+  id: p.id, slug: p.slug, cat: p.category ?? '', name: p.name, short: p.short, desc: p.description, images: p.images, tiers: p.tiers.length ? p.tiers : [[1, 0]], options: [], turnaround: p.turnaround, proof: p.proof, designer: p.designer,
   status: p.status, stock: p.inStock ? 'in' : 'out', sold: p.sold, arStatus: p.arStatus, kind: p.kind, tags: p.tags ?? [],
 });
 type Driver = { id: number; name: string; phone: string };

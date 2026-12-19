@@ -50,14 +50,14 @@ export async function drivers(db: Db) {
 
 /** Every product for the back office, whatever its status. */
 export async function staffProducts(db: Db) {
-  const rows = (await db.query<{ id: number; slug_en: string; status: string; kind: string; in_stock: boolean; name_en: string; name_ar: string | null; short_en: string | null; short_ar: string | null; category: string | null; turnaround_days: number; designer_enabled: boolean; requires_proof: boolean; ar_status: string; sold_count: number; pricing_model: string; woo_id: number | null; tags: string[] }>(
-    `SELECT p.id, p.slug_en, p.status, p.kind, p.in_stock, p.name_en, p.name_ar, p.short_en, p.short_ar, c.slug AS category, p.turnaround_days, p.designer_enabled, p.requires_proof, p.ar_status, p.sold_count, p.pricing_model, p.woo_id, p.tags
+  const rows = (await db.query<{ id: number; slug_en: string; status: string; kind: string; in_stock: boolean; name_en: string; name_ar: string | null; short_en: string | null; short_ar: string | null; description_en: string | null; description_ar: string | null; category: string | null; turnaround_days: number; designer_enabled: boolean; requires_proof: boolean; ar_status: string; sold_count: number; pricing_model: string; woo_id: number | null; tags: string[] }>(
+    `SELECT p.id, p.slug_en, p.status, p.kind, p.in_stock, p.name_en, p.name_ar, p.short_en, p.short_ar, p.description_en, p.description_ar, c.slug AS category, p.turnaround_days, p.designer_enabled, p.requires_proof, p.ar_status, p.sold_count, p.pricing_model, p.woo_id, p.tags
        FROM products p LEFT JOIN categories c ON c.id = p.category_id ORDER BY p.position, p.id`)).rows;
   const ids = rows.map(r => r.id);
   const tiers = ids.length ? (await db.query<{ product_id: number; qty: number; base_price: number }>('SELECT product_id, qty, base_price FROM price_tiers WHERE product_id = ANY($1) ORDER BY qty', [ids])).rows : [];
   const imgs = ids.length ? (await db.query<{ product_id: number; storage_key: string; source_url: string | null }>('SELECT pi.product_id, m.storage_key, m.source_url FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = ANY($1) ORDER BY pi.position', [ids])).rows : [];
   return rows.map(r => ({
-    id: r.id, slug: r.slug_en, status: r.status, kind: r.kind, inStock: r.in_stock, name: { en: r.name_en, ar: r.name_ar ?? r.name_en }, short: { en: r.short_en ?? '', ar: r.short_ar ?? r.short_en ?? '' },
+    id: r.id, slug: r.slug_en, status: r.status, kind: r.kind, inStock: r.in_stock, name: { en: r.name_en, ar: r.name_ar ?? r.name_en }, short: { en: r.short_en ?? '', ar: r.short_ar ?? r.short_en ?? '' }, description: { en: r.description_en ?? '', ar: r.description_ar ?? '' },
     category: r.category, turnaround: r.turnaround_days, designer: r.designer_enabled, proof: r.requires_proof, arStatus: r.ar_status, sold: r.sold_count, pricingModel: r.pricing_model, fromOld: r.woo_id != null, tags: r.tags,
     tiers: tiers.filter(t => t.product_id === r.id).map(t => [t.qty, t.base_price]), images: imgs.filter(i => i.product_id === r.id).map(i => mediaRef(i)),
   }));
