@@ -6,10 +6,12 @@ export const UPLOAD_STAGES = ['new', 'artwork', 'proof'];
 export const ARTWORK_EXT = ['pdf', 'png', 'jpg', 'jpeg', 'svg', 'psd', 'ai', 'eps', 'tif', 'tiff', 'zip'];
 export const MAX_FILES_PER_ITEM = 10;
 
+/** Customer files (and the print files made from them) are kept until the order is finished, then for two more weeks. */
+export const KEEP_DAYS_AFTER_DONE = 14;
 /**
- * Deletes customer artwork whose time is up, to save space. A file is only deleted once its order is finished
- * (delivered or cancelled): artwork for a job still being printed is never removed from under it.
- * The database row stays, marked purged, so the order still shows what was sent.
+ * Deletes customer artwork two weeks after its order was delivered or cancelled, to save space. Artwork for a job still being
+ * worked on is never removed from under it, however long that takes. The database row stays, marked purged, so the order
+ * still shows what was sent.
  */
 /** Files uploaded while shopping wait under incoming/<yyyymmdd>/ until the order attaches them. Those never attached are deleted after 3 days. */
 export const INCOMING = 'incoming/';
@@ -27,10 +29,13 @@ export async function purgeAbandonedUploads(pool: Pool, store: FileStore, days =
   }
   return { removed };
 }
-export async function purgeExpiredFiles(pool: Pool, store: FileStore, limit = 200) {
+export async function purgeExpiredFiles(pool: Pool, store: FileStore, limit = 200, keepDays = KEEP_DAYS_AFTER_DONE) {
   const rows = (await pool.query<{ id: number; storage_key: string }>(
     `SELECT f.id, f.storage_key FROM order_files f JOIN order_items i ON i.id = f.order_item_id JOIN orders o ON o.id = i.order_id
-      WHERE f.purged_at IS NULL AND f.expires_at < now() AND o.stage IN ('delivered', 'cancelled') ORDER BY f.expires_at LIMIT $1`, [limit])).rows;
+      WHERE f.purged_at IS NULL AND o.stage IN ('delivered', 'cancelled')
+        AND coalesce((SELECT max(e.at) FROM order_events e WHERE e.order_id = o.id AND e.to_stage IN ('delivered', 'cancelled')), o.cancelled_at, o.placed_at)
+            < now() - make_interval(days => $2)
+      ORDER BY f.id LIMIT $1`, [limit, keepDays])).rows;
   let removed = 0;
   for (const r of rows) {
     await store.remove(r.storage_key);

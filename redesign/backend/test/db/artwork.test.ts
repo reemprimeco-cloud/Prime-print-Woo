@@ -48,23 +48,27 @@ test('a customer uploads artwork with the tracking link; it is kept 90 days; wro
   assert.equal((await app.request(`${base}/prepare?token=${o.accessToken}`, json({ fileName: 'b.pdf', size: 8 }))).status, 409);
 });
 
-test('expired artwork is deleted only after the order is finished; the scheduler needs its secret', { skip }, async () => {
+test('artwork is deleted two weeks after the order is finished, never while it is in progress; the scheduler needs its secret', { skip }, async () => {
   const o = await newOrder();
   const item = (await pool!.query('SELECT id FROM order_items WHERE order_id = $1', [o.orderId])).rows[0].id as number;
   const base = `/orders/${o.number}/items/${item}/files`;
   const plan = await (await app.request(`${base}/prepare?token=${o.accessToken}`, json({ fileName: 'old.png', size: 4 }))).json();
   await app.request(plan.upload.url, { method: 'PUT', headers: plan.upload.headers, body: 'PNG!' });
   await app.request(`${base}/commit?token=${o.accessToken}`, json({ key: plan.key, fileName: 'old.png' }));
-  await pool!.query('UPDATE order_files SET expires_at = now() - interval \'1 day\' WHERE order_item_id = $1', [item]);
   const file = join(dir, plan.key);
   assert.equal((await app.request('/internal/purge-files')).status, 401);
   assert.equal((await app.request('/internal/purge-files', { headers: { authorization: 'Bearer nope' } })).status, 401);
   const cron = { headers: { authorization: 'Bearer cron-secret-for-tests' } };
-  await app.request('/internal/purge-files', cron);                        // order still in progress: kept even though its time is up
+  await pool!.query("UPDATE orders SET placed_at = now() - interval '60 days' WHERE id = $1", [o.orderId]);
+  await app.request('/internal/purge-files', cron);                        // order still in progress after 60 days: kept
   assert.ok(existsSync(file));
   assert.equal((await pool!.query('SELECT purged_at FROM order_files WHERE order_item_id = $1', [item])).rows[0].purged_at, null);
   await pool!.query("UPDATE orders SET stage = 'delivered' WHERE id = $1", [o.orderId]);
-  const r = await (await app.request('/internal/purge-files', cron)).json();
+  await pool!.query("INSERT INTO order_events (order_id, kind, to_stage, at) VALUES ($1, 'stage_changed', 'delivered', now() - interval '10 days')", [o.orderId]);
+  await app.request('/internal/purge-files', cron);                        // delivered 10 days ago: still kept
+  assert.ok(existsSync(file));
+  await pool!.query("UPDATE order_events SET at = now() - interval '15 days' WHERE order_id = $1 AND to_stage = 'delivered'", [o.orderId]);
+  const r = await (await app.request('/internal/purge-files', cron)).json();   // 15 days: deleted
   assert.ok(r.removed >= 1);
   assert.ok(!existsSync(file));
   const left = (await pool!.query('SELECT original_name, purged_at IS NOT NULL AS purged FROM order_files WHERE order_item_id = $1', [item])).rows[0];

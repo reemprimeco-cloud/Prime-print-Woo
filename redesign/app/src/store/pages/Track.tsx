@@ -24,7 +24,7 @@ const LABEL: Record<string, { en: string; ar: string }> = {
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.svg,.psd,.ai,.eps,.tif,.tiff,.zip';
 /** Customer artwork for one item. The file goes straight to storage; we keep it for a limited time and then delete it. */
 function ArtworkBox({ number, token, item, onDone }: { number: string; token: string; item: View['items'][number]; onDone: () => void }) {
-  const { t, lang } = useLang();
+  const { t } = useLang();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [later, setLater] = useState<string | null>(null);
@@ -43,13 +43,12 @@ function ArtworkBox({ number, token, item, onDone }: { number: string; token: st
       .catch(e => setMsg(e instanceof ApiError ? e.message : t('The upload did not finish. Check your connection and try again.', 'لم يكتمل الرفع. تأكد من الاتصال وحاول مرة أخرى.')))
       .finally(() => setBusy(false));
   }, [up?.status]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const date = (d: string) => new Date(d).toLocaleDateString(lang === 'ar' ? 'ar-KW' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   return (
     <div className="art-box">
-      {item.files.map((f, i) => <p key={i} className="small"><Check size={13} /> <span dir="ltr">{f.name}</span> <span className="muted">{f.expired ? t('· removed to save space', '· حُذف لتوفير المساحة') : t(`· kept until ${date(f.expiresAt)}`, `· محفوظ حتى ${date(f.expiresAt)}`)}</span></p>)}
+      {item.files.map((f, i) => <p key={i} className="small"><Check size={13} /> <span dir="ltr">{f.name}</span> <span className="muted">{f.expired ? t('· removed to save space', '· حُذف لتوفير المساحة') : t('· kept until 2 weeks after delivery', '· محفوظ حتى أسبوعين بعد التسليم')}</span></p>)}
       {item.canUpload && <>
         <label className="btn ghost sm"><input type="file" accept={ACCEPT} hidden disabled={busy} onChange={e => { pick(e.target.files?.[0]); e.target.value = ''; }} />{busy ? t('Uploading…', 'جارٍ الرفع…') : item.files.some(f => !f.expired) ? t('Add another file', 'إضافة ملف آخر') : t('Upload your design', 'ارفع تصميمك')}</label>
-        <small className="muted">{t(`PDF, PNG, JPG, SVG, AI, PSD, EPS, TIFF or ZIP, up to ${limitLabel()}. We keep your file for 3 months after you send it, then delete it.`, `PDF أو PNG أو JPG أو SVG أو AI أو PSD أو EPS أو TIFF أو ZIP حتى ${limitLabel()}. نحتفظ بملفك 3 أشهر بعد رفعه ثم نحذفه.`)}</small>
+        <small className="muted">{t(`PDF, PNG, JPG, SVG, AI, PSD, EPS, TIFF or ZIP, up to ${limitLabel()}. We keep your file until two weeks after your order is delivered, then delete it.`, `PDF أو PNG أو JPG أو SVG أو AI أو PSD أو EPS أو TIFF أو ZIP حتى ${limitLabel()}. نحتفظ بملفك حتى أسبوعين بعد تسليم طلبك، ثم نحذفه.`)}</small>
       </>}
       {upId && <UploadBar id={upId} />}
       {later && <SendLaterBox number={number} files={[later]} compact />}
