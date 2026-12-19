@@ -1,11 +1,11 @@
 import { InvoiceDoc } from '../InvoiceDoc';
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Send, Truck, Upload, XCircle } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { findGov, flowFor, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
-import { api } from '../../shared/api';
+import { api, ApiError } from '../../shared/api';
 import { A, Card, ConfirmModal, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
 
 const PAY: Record<Order['payment']['method'], { en: string; ar: string }> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema', ar: 'ديما' } };
@@ -121,6 +121,53 @@ export function OrdersPage() {
 }
 
 /* ============================== ORDER DETAIL ============================== */
+type OrderFile = { id: number; original_name: string; expired: boolean; item_id: number; kind: 'artwork' | 'uv_tiff'; source_id: number | null; bytes: number | null; uv_item: boolean;
+  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; uv?: { status: string; reason: string } } | null };
+/** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
+function OrderFiles({ orderId }: { orderId: number }) {
+  const { t } = useLang();
+  const { notify } = useAdmin();
+  const [files, setFiles] = useState<OrderFile[] | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const load = useCallback(() => { api.get<{ order: { files: OrderFile[] } }>(`/staff/orders/${orderId}`).then(r => setFiles(r.order.files)).catch(() => setFiles([])); }, [orderId]);
+  useEffect(load, [load]);
+  if (!files?.length) return null;
+  const mb = (b: number | null) => (b ? `${(b / 1048576).toFixed(b < 1048576 ? 2 : 1)} MB` : '');
+  const href = (f: OrderFile) => `/staff/orders/${orderId}/files/${f.id}/download`;
+  const make = async (f: OrderFile) => {
+    setBusy(f.id);
+    try { const r = await api.post<{ status: string; reason?: string }>(`/staff/orders/${orderId}/files/${f.id}/uv-tiff`, {}); notify(r.status === 'made' ? t('Print file ready', 'ملف الطباعة جاهز') : r.reason ?? t('Could not prepare it', 'تعذّر التحضير')); }
+    catch (e) { notify(e instanceof ApiError ? e.message : t('Something went wrong', 'حدث خطأ')); }
+    setBusy(null); load();
+  };
+  return (
+    <Card title={t('Files', 'الملفات')}>
+      {files.filter(f => f.kind === 'artwork').map(f => {
+        const tif = files.find(x => x.kind === 'uv_tiff' && x.source_id === f.id);
+        return (
+          <div key={f.id} className="ofile">
+            <div className="ofile-row">
+              <FileText size={17} /><span className="ofile-n" dir="ltr">{f.original_name}</span><small className="muted">{mb(f.bytes)}</small>
+              {f.expired ? <Pill tone="muted">{t('Deleted', 'حُذف')}</Pill> : <a className="btn ghost sm" href={href(f)}><Download size={15} />{t('Download', 'تحميل')}</a>}
+            </div>
+            {tif && (
+              <div className="ofile-row sub">
+                <Printer size={17} /><span className="ofile-n" dir="ltr">{tif.original_name}</span>
+                <small className="muted">{tif.meta?.widthCm} × {tif.meta?.heightCm} {t('cm', 'سم')} · {mb(tif.bytes)}</small>
+                <a className="btn primary sm" href={href(tif)}><Download size={15} />{t('Print file', 'ملف الطباعة')}</a>
+              </div>
+            )}
+            {tif?.meta?.lowResolution && <p className="xs warn-t">{t(`Low resolution for this size: about ${tif.meta.sourceDpi} DPI. Ask the customer for a larger image.`, `الدقة منخفضة لهذا المقاس: نحو ${tif.meta.sourceDpi} DPI. اطلبي من العميل صورة أكبر.`)}</p>}
+            {tif && (tif.meta?.croppedMm ?? 0) > 1 && <p className="xs muted">{t(`The image was cropped by ${tif.meta!.croppedMm} mm to fill the ordered size.`, `قُصّت الصورة ${tif.meta!.croppedMm} ملم لتملأ المقاس المطلوب.`)}</p>}
+            {!tif && f.meta?.uv && <p className="xs muted">{t('No print file', 'لا يوجد ملف طباعة')}: {f.meta.uv.reason}</p>}
+            {f.uv_item && !f.expired && <button type="button" className="linkbtn xs" disabled={busy === f.id} onClick={() => { void make(f); }}>{busy === f.id ? t('Preparing…', 'جارٍ التحضير…') : tif ? t('Make the print file again', 'أعد تحضير ملف الطباعة') : t('Make the UV print file', 'حضّر ملف طباعة UV')}</button>}
+          </div>
+        );
+      })}
+    </Card>
+  );
+}
+
 export function OrderDetail({ id }: { id: number }) {
   const { t } = useLang();
   const { orders } = useAdmin();
@@ -204,6 +251,8 @@ function OrderView({ o }: { o: Order }) {
               <div className="tot"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(o.total)}</dd></div>
             </dl>
           </Card>
+
+          {live && <OrderFiles orderId={o.id} />}
 
           <Card title={t('Proof (optional)', 'البروفة (اختيارية)')} action={o.proof === 'approved' ? <Pill tone="ok">{t('Approved by customer', 'وافق العميل')}</Pill> : o.proof === 'sent' ? <Pill tone="warn">{t('Waiting for customer', 'بانتظار العميل')}</Pill> : o.proof === 'changes' ? <Pill tone="danger">{t('Changes requested', 'مطلوب تعديل')}</Pill> : <Pill tone="muted">{t('Not needed', 'غير مطلوبة')}</Pill>}>
             {o.proof === 'none' && !askProof ? (

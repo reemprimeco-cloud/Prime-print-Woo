@@ -17,7 +17,7 @@ export async function staffBoard(db: Db, limit = 300) {
     `SELECT i.id, i.order_id, i.product_id, i.product_name_en, i.product_name_ar, i.qty, i.line_total, i.spec, i.artwork_kind,
             (SELECT CASE WHEN m.storage_key LIKE 'woo/%' AND m.source_url IS NOT NULL THEN m.source_url ELSE m.storage_key END FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = i.product_id ORDER BY pi.position LIMIT 1) AS image
        FROM order_items i WHERE i.order_id = ANY($1) ORDER BY i.order_id, i.position`, [ids])).rows;
-  const files = (await db.query<{ order_item_id: number; original_name: string; check_status: string; expired: boolean; expires_at: Date }>('SELECT order_item_id, original_name, check_status, (purged_at IS NOT NULL) AS expired, expires_at FROM order_files WHERE order_item_id = ANY($1)', [items.map(i => i.id)])).rows;
+  const files = (await db.query<{ order_item_id: number; original_name: string; check_status: string; expired: boolean; expires_at: Date }>('SELECT order_item_id, original_name, check_status, (purged_at IS NOT NULL) AS expired, expires_at FROM order_files WHERE order_item_id = ANY($1) AND kind = \'artwork\'', [items.map(i => i.id)])).rows;
   const pays = (await db.query<{ order_id: number; method: string; gateway: string | null; status: string; gateway_ref: string | null }>(
     'SELECT DISTINCT ON (order_id) order_id, method, gateway, status, gateway_ref FROM payments WHERE order_id = ANY($1) ORDER BY order_id, id DESC', [ids])).rows;
   const ships = (await db.query<{ order_id: number; status: string; tracking_no: string | null; driver: string | null; driver_phone: string | null }>(

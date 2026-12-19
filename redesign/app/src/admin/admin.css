@@ -501,3 +501,9 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .inp:-webkit-autofill, .inp:-webkit-autofill:focus { -webkit-text-fill-color: var(--ink); caret-color: var(--ink); -webkit-box-shadow: 0 0 0 40px var(--surface) inset; box-shadow: 0 0 0 40px var(--surface) inset; transition: background-color 9999s; }
 /* modal footers stay reachable on small screens */
 @media (max-width: 640px) { .modal-f, .modal .foot { position: sticky; bottom: 0; } }
+.ofile { padding: 10px 0; border-bottom: 1px solid var(--line, rgba(16, 37, 74, .08)); display: grid; gap: 6px; }
+.ofile:last-child { border-bottom: 0; }
+.ofile-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ofile-row.sub { padding-inline-start: 22px; }
+.ofile-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.warn-t { color: #a15c00; }

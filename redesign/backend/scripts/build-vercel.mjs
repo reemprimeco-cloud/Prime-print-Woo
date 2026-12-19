@@ -25,7 +25,7 @@ cpSync(join(out, 'static/admin/admin.html'), join(out, 'static/admin/index.html'
 
 // API: one CommonJS file, everything bundled in
 // The PDF library reads its own data files at run time (font tables), so it is not bundled: it ships next to the function with its dependencies.
-const PDF_LIBS = ['pdfkit'];
+const PDF_LIBS = ['pdfkit', 'sharp'];   // sharp (image library, native code) prepares UV print files; like pdfkit it is only ever loaded on demand
 await esbuild.build({
   entryPoints: [join(here, 'src/vercel-entry.ts')], bundle: true, platform: 'node', target: 'node22', format: 'cjs',
   outfile: join(out, 'functions/api.func/index.js'), external: ['pg-native', ...PDF_LIBS], logLevel: 'info',
@@ -37,7 +37,7 @@ await esbuild.build({
     const dir = join(nm, name); if (!existsSync(join(dir, 'package.json'))) return;   // optional or peer dependency that is not installed
     cpSync(dir, join(out, 'functions/api.func/node_modules', name), { recursive: true });
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-    for (const dep of Object.keys(pkg.dependencies ?? {})) take(dep);
+    for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies })) take(dep);   // optional = the platform's native build
   };
   for (const l of PDF_LIBS) take(l);
   console.log('PDF libraries copied:', [...seen].length, 'packages');

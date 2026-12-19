@@ -6,7 +6,7 @@
  * Nothing here is ever public: a file is reachable only through /downloads/:token, which counts the download first.
  */
 import { createReadStream } from 'node:fs';
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -18,6 +18,10 @@ export type FileStore = {
   /** A response that delivers the file as an attachment (a stream, or a short-lived redirect). */
   serve(key: string, filename: string): Promise<Response | null>;
   remove(key: string): Promise<void>;
+  /** The whole file in memory (server-side processing of small files), or null when it is missing or larger than `maxBytes`. */
+  read(key: string, maxBytes: number): Promise<Buffer | null>;
+  /** Stores bytes made on the server (never called with customer input directly). */
+  write(key: string, data: Buffer, contentType: string): Promise<void>;
   /** local driver only: write the uploaded bytes. */
   save?(key: string, body: ReadableStream<Uint8Array> | null): Promise<number>;
 };
@@ -38,6 +42,8 @@ export function localStore(dir: string): FileStore {
       return new Response(Readable.toWeb(createReadStream(path(key))) as ReadableStream, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(s.size), 'content-disposition': `attachment; filename="${safeName(filename)}"`, 'cache-control': 'no-store' } });
     },
     remove: async key => { await rm(path(key), { force: true }); },
+    read: async (key, maxBytes) => { const st = await stat(path(key)).catch(() => null); if (!st?.isFile() || st.size > maxBytes) return null; return readFile(path(key)); },
+    write: async (key, data) => { const p = path(key); await mkdir(dirname(p), { recursive: true }); await writeFile(p, data); },
     save: async (key, body) => {
       const p = path(key); await mkdir(dirname(p), { recursive: true });
       if (!body) { await writeFile(p, ''); return 0; }
@@ -78,5 +84,16 @@ export function supabaseStore(o: { url: string; serviceKey: string; bucket?: str
       return new Response(null, { status: 302, headers: { location: url, 'cache-control': 'no-store' } });
     },
     remove: async key => { await call(`/object/${bucket}/${enc(key)}`, { method: 'DELETE' }).catch(() => undefined); },
+    read: async (key, maxBytes) => {
+      const r = await call(`/object/${bucket}/${enc(key)}`);
+      if (!r.ok) return null;
+      if (Number(r.headers.get('content-length') ?? 0) > maxBytes) { await r.body?.cancel(); return null; }
+      const b = Buffer.from(await r.arrayBuffer());
+      return b.length > maxBytes ? null : b;
+    },
+    write: async (key, data, contentType) => {
+      const r = await call(`/object/${bucket}/${enc(key)}`, { method: 'POST', headers: { 'content-type': contentType, 'x-upsert': 'true' }, body: new Uint8Array(data) });
+      if (!r.ok) throw new Error(`storage refused the file (HTTP ${r.status})`);
+    },
   };
 }

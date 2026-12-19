@@ -1,0 +1,61 @@
+// UV DTF: an uploaded PNG becomes a print-ready TIFF at the ordered size, kept as a staff-only file (npm run test:db).
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createPool, withTx } from '../../src/db/pool.ts';
+import { createOrder } from '../../src/orders.ts';
+import { localStore } from '../../src/storage.ts';
+import { prepareUvFile } from '../../src/uvPrep.ts';
+import { ensureSeed } from './seed.ts';
+
+const url = process.env.DATABASE_URL;
+const pool = url ? createPool(url) : null;
+const skip = !url && 'DATABASE_URL not set (run npm run test:db)';
+const dir = mkdtempSync(join(tmpdir(), 'uv-'));
+const store = localStore(dir);
+const contact = { email: 'uv@example.com', name: 'UV Buyer', phone: '+96555501234' };
+const address = { governorateId: 1, areaId: 1, block: '10', street: 'Baghdad St', recipient: 'Test', phone: '+96555501234' };
+before(async () => { if (pool) await ensureSeed(pool); });
+after(async () => { await pool?.end(); });
+
+const upload = async (productId: number, line: Record<string, unknown>, name: string) => {
+  const o = await withTx(pool!, db => createOrder(db, { contact, paymentMethod: 'knet', lines: [{ productId, ...line }], delivery: { method: 'delivery', address } } as never));
+  const item = (await pool!.query('SELECT id FROM order_items WHERE order_id = $1', [o.orderId])).rows[0].id as number;
+  const key = `orders/${o.orderId}/${item}/${name}`;
+  await store.write(key, readFileSync(new URL('../fixtures/uv-art.png', import.meta.url)), 'image/png');
+  const id = (await pool!.query('INSERT INTO order_files (order_item_id, storage_key, original_name, bytes) VALUES ($1,$2,$3,1) RETURNING id', [item, key, name])).rows[0].id as number;
+  return { id, item };
+};
+
+test('a PNG on a UV DTF line becomes a 300 DPI CMYK TIFF with alpha and two spot channels at the ordered size; running again replaces it', { skip }, async () => {
+  const { id, item } = await upload(3, { qty: 10, sticker: { w: 5, h: 4 } }, 'logo.png');
+  const r = await prepareUvFile(pool!, store, id);
+  assert.equal(r.status, 'made');
+  if (r.status !== 'made') return;
+  assert.deepEqual([r.widthCm, r.heightCm, r.lowResolution], [5, 4, false]);
+  assert.equal(r.name, 'logo_5.0x4.0cm_UV_Transparent.tif');
+  const row = (await pool!.query('SELECT storage_key, kind, source_id, bytes, meta FROM order_files WHERE id = $1', [r.fileId])).rows[0];
+  assert.deepEqual([row.kind, Number(row.source_id)], ['uv_tiff', id]);
+  const tif = (await store.read(row.storage_key, 1e9))!;
+  assert.equal(tif.length, Number(row.bytes));
+  assert.equal(tif.toString('latin1', 0, 2), 'II');
+  assert.equal(tif.length > 591 * 472 * 7, true);                    // 7 samples per pixel, uncompressed, 591 x 472 px = 5 x 4 cm at 300 DPI
+  assert.equal(tif.length < 591 * 472 * 7 + 700_000, true);          // plus the profile and tags, nothing else
+  assert.ok(tif.includes(Buffer.from('U.S. Web Coated (SWOP) v2')));
+  await prepareUvFile(pool!, store, id);
+  assert.equal((await pool!.query("SELECT count(*)::int AS n FROM order_files WHERE order_item_id = $1 AND kind = 'uv_tiff'", [item])).rows[0].n, 1);
+});
+
+test('other products, other file types and oversize orders are left alone, with the reason kept for staff', { skip }, async () => {
+  const a = await upload(1, { qty: 100 }, 'card.png');
+  assert.equal((await prepareUvFile(pool!, store, a.id)).status, 'skipped');
+  const b = await upload(3, { qty: 10, sticker: { w: 5, h: 4 } }, 'logo.pdf');
+  const rb = await prepareUvFile(pool!, store, b.id);
+  assert.equal(rb.status, 'skipped');
+  assert.match((await pool!.query('SELECT meta FROM order_files WHERE id = $1', [b.id])).rows[0].meta.uv.reason, /PNG and JPG/);
+  const c = await upload(3, { qty: 1, sticker: { w: 55, h: 55 } }, 'big.png');
+  const rc = await prepareUvFile(pool!, store, c.id);
+  assert.equal(rc.status, 'failed'); assert.match(rc.status === 'failed' ? rc.reason : '', /too large/);
+});

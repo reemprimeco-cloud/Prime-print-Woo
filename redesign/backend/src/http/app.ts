@@ -25,6 +25,7 @@ import { ARTWORK_EXT, MAX_FILES_PER_ITEM, purgeExpiredFiles, UPLOAD_STAGES } fro
 import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../deletion.ts';
 import { legacyTarget } from '../legacyUrls.ts';
 import { importProductTexts } from '../importTexts.ts';
+import { prepareUvFile } from '../uvPrep.ts';
 import { authUrl, disconnect as qbDisconnect, finishConnect, makeState, qbStatus, readState, runSync as qbRun } from '../quickbooks.ts';
 import { copyPhotos, photoStatus, type PhotoStore } from '../mediaCopy.ts';
 
@@ -471,7 +472,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await requireStaff(c);
     const o = (await pool.query<OrderRow & { contact_phone: string | null; customer_note: string | null }>(`SELECT ${ORDER_COLUMNS}, contact_phone, customer_note FROM orders WHERE id = $1`, [Number(c.req.param('id'))])).rows[0];
     if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
-    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id FROM order_files f JOIN order_items i ON i.id = f.order_item_id WHERE i.order_id = $1', [o.id])).rows;
+    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows;
     const events = (await pool.query('SELECT e.at, e.kind, e.from_stage, e.to_stage, e.note, e.data, s.name AS staff FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = $1 ORDER BY e.at, e.id', [o.id])).rows;
     const shipment = (await pool.query('SELECT s.status, d.name AS driver, d.phone AS driver_phone FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id WHERE s.order_id = $1 ORDER BY s.id LIMIT 1', [o.id])).rows[0] ?? null;
     return c.json({ order: { ...(await customerOrderView(pool, o)), id: o.id, contact: { name: o.contact_name, phone: o.contact_phone, email: o.guest_email }, customerNote: o.customer_note, files, events, shipment } });
@@ -639,7 +640,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!ofStore) throw new FlowError('BAD_TRANSITION', 'File upload is not set up on this server');
     if (!UPLOAD_STAGES.includes(o.stage)) throw new FlowError('BAD_TRANSITION', 'Printing has started, so files can no longer be added here. Contact us.');
     const item = (await pool.query<{ id: number; kind: string | null; n: number }>(
-      `SELECT i.id, p.kind::text AS kind, (SELECT count(*)::int FROM order_files f WHERE f.order_item_id = i.id AND f.purged_at IS NULL) AS n FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.id = $1 AND i.order_id = $2`, [itemId, o.id])).rows[0];
+      `SELECT i.id, p.kind::text AS kind, (SELECT count(*)::int FROM order_files f WHERE f.order_item_id = i.id AND f.purged_at IS NULL AND f.kind = 'artwork') AS n FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.id = $1 AND i.order_id = $2`, [itemId, o.id])).rows[0];
     if (!item) throw new FlowError('NOT_FOUND', 'Item not found');
     if (item.kind === 'digital') throw new FlowError('BAD_TRANSITION', 'Downloads need no artwork');
     return { o, item, store: ofStore };
@@ -673,13 +674,37 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!b.key.startsWith(`orders/${o.id}/${itemId}/`) || b.key.includes('..')) throw new FlowError('BAD_TRANSITION', 'Unknown file');
     const info = await st.info(b.key);
     if (!info || info.size < 1) throw new FlowError('NOT_FOUND', 'The upload did not arrive. Try again.');
+    let fileId: number | null = null;
     await withTx(pool, async db => {
       const days = Math.max(1, Math.floor(retention));
-      await db.query(`INSERT INTO order_files (order_item_id, storage_key, original_name, mime, bytes, expires_at) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6)) ON CONFLICT (storage_key) DO NOTHING`, [itemId, b.key, safeName(b.fileName), null, info.size, days]);
+      fileId = (await db.query<{ id: number }>(`INSERT INTO order_files (order_item_id, storage_key, original_name, mime, bytes, expires_at) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6)) ON CONFLICT (storage_key) DO UPDATE SET bytes = EXCLUDED.bytes RETURNING id`, [itemId, b.key, safeName(b.fileName), null, info.size, days])).rows[0]?.id ?? null;
       await db.query("UPDATE order_items SET artwork_kind = 'uploaded' WHERE id = $1", [itemId]);
       await db.query("INSERT INTO order_events (order_id, actor_customer, kind, note) VALUES ($1, NULL, 'file_uploaded', $2)", [o.id, safeName(b.fileName)]);
     });
+    // UV DTF: make the print-ready TIFF now (a second or two for sticker sizes). If it runs long the customer is not kept waiting; staff can run it from the order.
+    if (fileId) { const id = fileId; await Promise.race([prepareUvFile(pool, st, id).catch(() => undefined), new Promise(r => setTimeout(r, 15_000))]); }
     return c.json({ ok: true, keptDays: retention });
+  });
+  // staff: download any file of an order, and (re)make the UV print file from an artwork
+  const staffFile = async (c: Context) => {
+    await requireStaff(c);
+    if (!ofStore) throw new FlowError('BAD_TRANSITION', 'File storage is not set up on this server');
+    const f = (await pool.query<{ id: number; storage_key: string; original_name: string; purged: boolean }>(
+      'SELECT f.id, f.storage_key, f.original_name, (f.purged_at IS NOT NULL) AS purged FROM order_files f JOIN order_items i ON i.id = f.order_item_id WHERE f.id = $1 AND i.order_id = $2', [Number(c.req.param('fileId')), Number(c.req.param('id'))])).rows[0];
+    if (!f) throw new FlowError('NOT_FOUND', 'File not found');
+    return { f, store: ofStore };
+  };
+  app.get('/staff/orders/:id/files/:fileId/download', async c => {
+    const { f, store: st } = await staffFile(c);
+    if (f.purged) throw new FlowError('NOT_FOUND', 'This file was deleted after its keeping time');
+    const out = await st.serve(f.storage_key, f.original_name);
+    if (!out) throw new FlowError('NOT_FOUND', 'The file is missing from storage');
+    return out;
+  });
+  app.post('/staff/orders/:id/files/:fileId/uv-tiff', async c => {
+    const { f, store: st } = await staffFile(c);
+    if (limited(c, 'uv', 20)) return tooMany(c);
+    return c.json(await prepareUvFile(pool, st, f.id));
   });
   /** Called daily by the scheduler (Vercel Cron sends the secret as a bearer token). Deletes expired artwork of finished orders. */
   /** Daily safety net: sends any queued email that an earlier attempt missed. */

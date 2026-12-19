@@ -26,7 +26,7 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
     if (!o.orderFiles) return [];
     const rows = (await o.pool.query<{ storage_key: string; original_name: string; size: string | null }>(
       `SELECT f.storage_key, f.original_name, f.bytes::text AS size FROM order_files f JOIN order_items i ON i.id = f.order_item_id
-        WHERE i.order_id = $1 AND f.purged_at IS NULL ORDER BY f.id LIMIT 10`, [orderId]).catch(() => ({ rows: [] as { storage_key: string; original_name: string; size: string | null }[] }))).rows;
+        WHERE i.order_id = $1 AND f.purged_at IS NULL AND f.kind = 'artwork' ORDER BY f.id LIMIT 10`, [orderId]).catch(() => ({ rows: [] as { storage_key: string; original_name: string; size: string | null }[] }))).rows;
     const out: { filename: string; content: string }[] = []; let total = 0;
     for (const r of rows) {
       try {
