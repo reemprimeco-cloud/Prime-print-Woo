@@ -5,7 +5,7 @@ import { staffOrderMail } from '../src/mail/templates.ts';
 
 const data = { id: 7, gatewayRef: 'PP-10504-3', number: 'PP-10504', date: new Date('2026-12-17T08:00:00Z'), name: 'ريم الأحمد', phone: '+96512345678', email: 'a@b.com', company: null, taxNo: null, method: 'pickup' as const, address: null,
   payment: { method: 'knet', status: 'paid' }, items: [{ name: { en: 'Business Cards', ar: 'بطاقات أعمال' }, qty: 500, unit: .045, total: 22.5, spec: [{ group: { en: 'Paper', ar: 'الورق' }, value: { en: '350gsm', ar: '350 جرام' } }] }],
-  subtotal: 22.5, discount: 0, delivery: 0, total: 22.5, note: null };
+  subtotal: 22.5, discount: 0, coupon: null, delivery: 0, total: 22.5, note: null };
 
 test('the invoice PDF is a real PDF with the order number', async () => {
   const pdf = await buildInvoicePdf(data);

@@ -335,7 +335,7 @@ export type OrderItem = { productId: number; name: L10n; img: string; qty: numbe
   /** Connected store only: every choice the customer made, with its label, plus the uploaded files and a preview address when one exists. */
   detail?: { group: L10n; value: L10n }[]; files?: { name: string; status: string }[]; previewUrl?: string };
 export type Order = {
-  id: number; number: string; test?: boolean; seen?: boolean; customerId: number; created: string; due: string; stage: Stage; items: OrderItem[];
+  id: number; number: string; test?: boolean; seen?: boolean; coupon?: string; customerId: number; created: string; due: string; stage: Stage; items: OrderItem[];
   subtotal: number; delivery: number; discount: number; total: number;
   payment: { method: 'knet' | 'card' | 'deema'; status: 'paid' | 'pending' | 'failed' | 'refunded'; ref: string; instalmentsPaid?: number };
   shipping: { method: 'delivery' | 'pickup' | 'digital'; tracking?: string; driver?: string; eta?: string };

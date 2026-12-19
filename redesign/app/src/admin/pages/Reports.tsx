@@ -4,7 +4,7 @@ import { useLang, useMoney } from '../../shared/i18n';
 import { connected } from '../../shared/api';
 import { AreaChart } from '../charts';
 import { Card, PageHead } from '../ui';
-import { bucketLabel, change, kuwaitToday, presetRange, useSales, type L, type Preset, type Range, type SalesReport } from '../sales';
+import { bucketLabel, change, kuwaitToday, presetRange, useSales, useTraffic, type L, type Preset, type Range, type SalesReport, type TrafficReport } from '../sales';
 
 const PAY: Record<string, L> = {
   knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card / Apple Pay', ar: 'بطاقة / Apple Pay' }, deema: { en: 'Deema', ar: 'ديما' },
@@ -94,6 +94,7 @@ export default function Reports() {
   const [custom, setCustom] = useState<Range>(() => presetRange('month', today));
   const range = preset === 'custom' ? (custom.from && custom.to && custom.from <= custom.to ? custom : null) : presetRange(preset, today);
   const { data, loading, error } = useSales(range);
+  const traffic = useTraffic(range);
   const s = data?.summary, p = data?.previous.summary;
 
   const presets: [Preset, string][] = [
@@ -158,6 +159,8 @@ export default function Reports() {
             {s.orders > 0 && chart ? <AreaChart values={chart.values} labels={chart.labels} height={260} label={t('Sales in KWD', 'المبيعات بالدينار')} /> : <p className="muted small rep-empty">{empty}</p>}
           </Card>
 
+          {traffic.data && <Visitors tr={traffic.data} orders={s.orders} />}
+
           <Card title={t('Sales by product', 'المبيعات حسب المنتج')} pad={false}>
             <RankTable nameHead={t('Product', 'المنتج')} empty={empty} limit={15} total={data.products.reduce((a, r) => a + r.revenue, 0)}
               rows={data.products.map((r, i) => ({ key: `${r.id ?? 'x'}-${i}`, name: tx(r.name), qty: r.qty, orders: r.orders, revenue: r.revenue }))} />
@@ -176,5 +179,59 @@ export default function Reports() {
         </div>
       )}
     </>
+  );
+}
+
+const PAGE_L: Record<string, L> = {
+  home: { en: 'Home', ar: 'الرئيسية' }, shop: { en: 'Shop', ar: 'المتجر' }, product: { en: 'Product', ar: 'منتج' }, cart: { en: 'Cart', ar: 'السلة' },
+  checkout: { en: 'Checkout', ar: 'الدفع' }, 'order-received': { en: 'Order placed', ar: 'تم الطلب' }, payment: { en: 'Payment result', ar: 'نتيجة الدفع' },
+  track: { en: 'Order tracking', ar: 'تتبّع الطلب' }, downloads: { en: 'Downloads', ar: 'التحميلات' }, account: { en: 'Account', ar: 'الحساب' },
+  about: { en: 'About', ar: 'من نحن' }, designer: { en: 'Designer', ar: 'المصمّم' }, other: { en: 'Other', ar: 'أخرى' },
+};
+const DEVICE_L: Record<string, L> = { phone: { en: 'Phone', ar: 'جوال' }, tablet: { en: 'Tablet', ar: 'تابلت' }, desktop: { en: 'Computer', ar: 'كمبيوتر' } };
+
+/** Visits to the storefront for the same period, with how many visitors became paid orders. */
+function Visitors({ tr, orders }: { tr: TrafficReport; orders: number }) {
+  const { t, tx, lang } = useLang();
+  const since = tr.countingSince ? new Date(`${tr.countingSince}T00:00:00Z`).toLocaleDateString(lang === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
+  const n = (v: number) => v.toLocaleString('en-US');
+  const conv = tr.visitors > 0 ? Math.round((orders / tr.visitors) * 1000) / 10 : null;
+  const empty = t('No visits counted in this period yet.', 'لا توجد زيارات محسوبة في هذه الفترة بعد.');
+  return (
+    <section className="rep-visits">
+      <div className="rep-sec-h">
+        <h2>{t('Visitors', 'الزوار')}</h2>
+        <p className="muted small">{since ? t(`Counted on the website since ${since}, without cookies. A visitor is counted once per day.`, `تُحسب الزيارات في الموقع منذ ${since} بدون ملفات تعريف. يُحسب الزائر مرة واحدة في اليوم.`) : t('Counting starts with the next visit to the website.', 'يبدأ العدّ مع أول زيارة قادمة للموقع.')}</p>
+      </div>
+      <div className="kpis rep-kpis">
+        <div className="kpi static"><span className="kpi-l">{t('Visitors', 'الزوار')}</span><b className="kpi-v num">{n(tr.visitors)}</b><small className="muted xs">{t('Unique per day', 'فريدون يومياً')}</small></div>
+        <div className="kpi static"><span className="kpi-l">{t('Page views', 'مشاهدات الصفحات')}</span><b className="kpi-v num">{n(tr.views)}</b></div>
+        <div className="kpi static"><span className="kpi-l">{t('Pages per visitor', 'صفحات لكل زائر')}</span><b className="kpi-v num">{tr.visitors ? (tr.views / tr.visitors).toFixed(1) : '0'}</b></div>
+        <div className="kpi static"><span className="kpi-l">{t('Visitors who ordered', 'زوار طلبوا')}</span><b className="kpi-v num">{conv === null ? '—' : `${conv}%`}</b><small className="muted xs">{t('Paid orders ÷ visitors', 'الطلبات المدفوعة ÷ الزوار')}</small></div>
+      </div>
+      <Card title={tr.unit === 'day' ? t('Visitors per day', 'الزوار يومياً') : t('Visitors per month', 'الزوار شهرياً')} action={<span className="muted small num">{n(tr.visitors)}</span>}>
+        {tr.views > 0 ? <AreaChart values={tr.series.map(x => x.visitors)} labels={tr.series.map(x => bucketLabel(x.date, tr.unit, lang))} money={false} height={220} label={t('Visitors', 'الزوار')} /> : <p className="muted small rep-empty">{empty}</p>}
+      </Card>
+      <div className="g-2">
+        <Card title={t('Most-viewed products', 'المنتجات الأكثر مشاهدة')} pad={false}>
+          {tr.products.length ? <div className="rep-scroll"><table className="tbl rep"><thead><tr><th>{t('Product', 'المنتج')}</th><th className="end">{t('Views', 'المشاهدات')}</th><th className="end">{t('Visitors', 'الزوار')}</th></tr></thead>
+            <tbody>{tr.products.slice(0, 15).map(p => <tr key={p.id}><td className="rep-name">{tx(p.name)}</td><td className="end num">{n(p.views)}</td><td className="end num">{n(p.visitors)}</td></tr>)}</tbody></table></div> : <p className="muted small rep-empty">{empty}</p>}
+        </Card>
+        <Card title={t('Top pages', 'أكثر الصفحات زيارة')} pad={false}>
+          {tr.pages.length ? <div className="rep-scroll"><table className="tbl rep"><thead><tr><th>{t('Page', 'الصفحة')}</th><th className="end">{t('Views', 'المشاهدات')}</th><th className="end">{t('Visitors', 'الزوار')}</th></tr></thead>
+            <tbody>{tr.pages.slice(0, 15).map(p => <tr key={`${p.page}-${p.slug ?? ''}`}><td className="rep-name">{tx(PAGE_L[p.page] ?? PAGE_L.other)}{p.name ? <span className="muted"> · {tx(p.name)}</span> : p.slug ? <span className="muted"> · {p.slug}</span> : null}</td><td className="end num">{n(p.views)}</td><td className="end num">{n(p.visitors)}</td></tr>)}</tbody></table></div> : <p className="muted small rep-empty">{empty}</p>}
+        </Card>
+      </div>
+      <div className="g-2">
+        <Card title={t('Where visitors came from', 'من أين جاء الزوار')} pad={false}>
+          {tr.referrers.length ? <div className="rep-scroll"><table className="tbl rep"><thead><tr><th>{t('Source', 'المصدر')}</th><th className="end">{t('Visitors', 'الزوار')}</th></tr></thead>
+            <tbody>{tr.referrers.map(r => <tr key={r.host ?? 'direct'}><td className="rep-name">{r.host ?? t('Direct, app or typed address', 'مباشر أو التطبيق أو كتابة العنوان')}</td><td className="end num">{n(r.visitors)}</td></tr>)}</tbody></table></div> : <p className="muted small rep-empty">{empty}</p>}
+        </Card>
+        <Card title={t('Devices', 'الأجهزة')} pad={false}>
+          {tr.devices.length ? <div className="rep-scroll"><table className="tbl rep"><thead><tr><th>{t('Device', 'الجهاز')}</th><th className="end">{t('Visitors', 'الزوار')}</th></tr></thead>
+            <tbody>{tr.devices.map(d => <tr key={d.device}><td className="rep-name">{tx(DEVICE_L[d.device] ?? { en: d.device, ar: d.device })}</td><td className="end num">{n(d.visitors)}</td></tr>)}</tbody></table></div> : <p className="muted small rep-empty">{empty}</p>}
+        </Card>
+      </div>
+    </section>
   );
 }

@@ -34,6 +34,14 @@ function Router() {
   const chrome = r[0] === 'product' ? 'buybar' : r[0] === 'checkout' ? 'none' : 'tabs';
   useEffect(() => { document.body.dataset.chrome = chrome; return () => { delete document.body.dataset.chrome; }; }, [chrome]);
   useEffect(() => { document.title = 'Prime Printing Co.'; }, []);
+  // Count the visit (no cookies, nothing that identifies the visitor). Only the page and, for shop and product pages, the slug are sent: never tokens or order numbers.
+  useEffect(() => {
+    if (!connected || (navigator as Navigator & { webdriver?: boolean }).webdriver) return;
+    const page = r[0] || 'home';
+    const slug = page === 'product' || page === 'shop' ? (r[1] ?? null) : null;
+    const ref = document.referrer || null;
+    void fetch('/visit', { method: 'POST', keepalive: true, credentials: 'omit', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page, slug, ref }) }).catch(() => undefined);
+  }, [key]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (r.length) trackPage(); }, [r.join('/')]);   // eslint-disable-line react-hooks/exhaustive-deps
   let page;
   switch (r[0]) {

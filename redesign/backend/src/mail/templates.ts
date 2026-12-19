@@ -72,7 +72,7 @@ const ART_L: Record<string, L2> = { uploaded: { en: 'Design file attached', ar: 
 /** The owners' "new order" email: every label and value in English (left) and Arabic (right), side by side. */
 export function staffOrderMail(siteUrl: string, d: { id: number; number: string; date: Date; name: string; phone: string | null; email: string | null; method: 'delivery' | 'pickup' | 'digital'; address: { en: string; ar: string } | null;
   payment: { method: string; status: string; gateway?: string | null } | null; gatewayRef: string | null; isTest?: boolean; items: { name: L2; qty: number; total: number; artwork?: string; thumb?: Buffer | null; spec: { group: L2; value: L2 }[] }[];
-  subtotal: number; discount: number; delivery: number; total: number; note: string | null; fileNames: string[]; bigFiles?: string[] }): Mail {
+  subtotal: number; discount: number; coupon?: string | null; delivery: number; total: number; note: string | null; fileNames: string[]; bigFiles?: string[] }): Mail {
   const k = (n: number) => `<span dir="ltr">${n.toFixed(3)} KWD</span>`;
   const MUT = 'color:#5d6b80', LN = 'border-top:1px solid #d9e0e8';
   /** one row: English cell on the left, Arabic cell on the right */
@@ -98,7 +98,7 @@ export function staffOrderMail(siteUrl: string, d: { id: number; number: string;
   const body = `${test ? `<div style="margin:0 0 14px;padding:8px 12px;border:1px dashed #3F6F96;border-radius:10px;background:#EAF1F6">${table(bi('<b>TEST ORDER</b> · no payment taken', '<b>طلب تجريبي</b> · بدون دفع'), 0)}</div>` : ''}
 ${table(bi(`From <b>${esc(d.name)}</b>`, `من <b>${esc(d.name)}</b>`), 0)}
 ${table(head('Items', 'المنتجات') + items)}
-${table(`<tr><td colspan="3" style="padding:6px 0 0;${LN}"></td></tr>${tri('Subtotal', 'المجموع', k(d.subtotal))}${d.discount > 0 ? tri('Discount', 'الخصم', `-${k(d.discount)}`) : ''}${tri('Delivery', 'التوصيل', k(d.delivery))}${tri('Total', 'الإجمالي', k(d.total), { bold: true, size: 16 })}`, 10)}
+${table(`<tr><td colspan="3" style="padding:6px 0 0;${LN}"></td></tr>${tri('Subtotal', 'المجموع', k(d.subtotal))}${d.discount > 0 ? tri(d.coupon ? `Discount (${esc(d.coupon)})` : 'Discount', d.coupon ? `الخصم (${esc(d.coupon)})` : 'الخصم', `-${k(d.discount)}`) : ''}${tri('Delivery', 'التوصيل', k(d.delivery))}${tri('Total', 'الإجمالي', k(d.total), { bold: true, size: 16 })}`, 10)}
 ${table(head('Payment', 'الدفع') + bi(`${esc(pm.en)} · ${esc(ps.en)}`, `${esc(pm.ar)} · ${esc(ps.ar)}`) + (d.gatewayRef ? bi(`<span dir="ltr">${esc(d.gatewayRef)}</span>`, '', { muted: true }) : ''))}
 ${table(head(d.method === 'delivery' ? 'Deliver to' : 'Delivery', d.method === 'delivery' ? 'التوصيل إلى' : 'التسليم') + bi(where.en, where.ar))}
 ${table(head('Customer', 'العميل') + bi(esc(d.name), esc(d.name)) + (d.phone ? bi(`<a href="tel:${esc(d.phone)}" style="color:#0C1830" dir="ltr">${esc(d.phone)}</a>`, '') : '') + (d.email ? bi(esc(d.email), '') : ''))}

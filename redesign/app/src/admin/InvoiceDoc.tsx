@@ -61,7 +61,7 @@ export function InvoiceDoc({ o, c }: { o: Order; c: Customer }) {
 
       <dl className="ip-sum">
         <div><dt>Subtotal · المجموع</dt><dd className="num">{o.subtotal.toFixed(3)}</dd></div>
-        {o.discount > 0 && <div><dt>Discount · الخصم</dt><dd className="num">−{o.discount.toFixed(3)}</dd></div>}
+        {o.discount > 0 && <div><dt>Discount · الخصم{o.coupon && <> ({o.coupon})</>}</dt><dd className="num">−{o.discount.toFixed(3)}</dd></div>}
         <div><dt>Delivery · التوصيل</dt><dd className="num">{o.delivery.toFixed(3)}</dd></div>
         <div className="ip-tot"><dt>Total · الإجمالي (KWD)</dt><dd className="num">{o.total.toFixed(3)}</dd></div>
       </dl>

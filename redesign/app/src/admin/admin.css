@@ -580,3 +580,15 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .sales-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sales-tile .kpi-v { font-size: clamp(18px, 2vw, 24px); }
 @media (max-width: 640px) { .sales-tiles { grid-template-columns: minmax(0, 1fr); } .sales-tile { grid-template-columns: 1fr auto; align-items: baseline; } .sales-tile .delta, .sales-tile .xs { grid-column: 1 / -1; } }
+.rep-visits { display: grid; gap: 16px; }
+.rep-sec-h { display: grid; gap: 2px; margin-block-start: 8px; }
+.rep-sec-h h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.rep-sec-h p { margin: 0; }
+
+/* Orders board on a phone: the three stages one under another, nothing to scroll sideways. */
+.col-more { margin: 2px 4px 4px; }
+@media (max-width: 760px) {
+  .board { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); overflow: visible; scroll-snap-type: none; }
+  .col { min-height: 0; }
+  .col-empty { padding: 6px 0 12px; }
+}

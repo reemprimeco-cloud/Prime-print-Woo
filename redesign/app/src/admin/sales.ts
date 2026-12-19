@@ -63,3 +63,27 @@ export function useSales(range: Range | null) {
 export function bucketLabel(date: string, unit: 'day' | 'month', lang: 'en' | 'ar') {
   return utc(date).toLocaleDateString(lang === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB', unit === 'day' ? { day: 'numeric', month: 'short', timeZone: 'UTC' } : { month: 'short', year: '2-digit', timeZone: 'UTC' });
 }
+
+/** What GET /staff/reports/traffic returns. Visitors are unique per day (no cookies are used). */
+export type TrafficReport = {
+  range: Range; unit: 'day' | 'month'; views: number; visitors: number; countingSince: string | null;
+  series: { date: string; views: number; visitors: number }[];
+  pages: { page: string; slug: string | null; views: number; visitors: number; name: L | null }[];
+  products: { id: number; slug: string; name: L; views: number; visitors: number }[];
+  referrers: { host: string | null; visitors: number }[];
+  devices: { device: string; visitors: number }[];
+};
+export function useTraffic(range: Range | null) {
+  const [state, setState] = useState<{ data: TrafficReport | null; error: string | null }>({ data: null, error: null });
+  const key = range ? `${range.from}|${range.to}` : '';
+  useEffect(() => {
+    if (!range || !connected) { setState({ data: null, error: null }); return; }
+    let live = true;
+    api.get<TrafficReport>(`/staff/reports/traffic?from=${range.from}&to=${range.to}`)
+      .then(data => { if (live) setState({ data, error: null }); })
+      .catch(e => { if (live) setState({ data: null, error: e instanceof Error ? e.message : 'Could not load visits' }); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return state;
+}

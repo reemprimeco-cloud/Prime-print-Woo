@@ -12,7 +12,7 @@ export type InvoiceData = {
   method: 'delivery' | 'pickup' | 'digital'; address: { en: string; ar: string; recipient?: string; phone?: string } | null;
   payment: { method: string; status: string; gateway?: string | null } | null; isTest?: boolean;
   items: { name: L; qty: number; unit: number; total: number; artwork?: string; thumb?: Buffer | null; spec: { group: L; value: L }[] }[];
-  subtotal: number; discount: number; delivery: number; total: number; note: string | null;
+  subtotal: number; discount: number; coupon: string | null; delivery: number; total: number; note: string | null;
 };
 
 const INK = '#0C1830', SOFT = '#5d6b80', LINE = '#c9d2de';
@@ -115,7 +115,7 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
       put(en, 300, y, { w: 110, size: bold ? 11 : 9.5, bold }); put(ar, 405, y, { w: 70, size: bold ? 11 : 9.5, bold, right: true }); put(v, R - 70, y, { w: 70, size: bold ? 12 : 9.5, bold, right: true }); y += bold ? 18 : 15;
     };
     row('Subtotal', 'المجموع', kwd(d.subtotal));
-    if (d.discount > 0) row('Discount', 'الخصم', `-${kwd(d.discount)}`);
+    if (d.discount > 0) row(d.coupon ? `Discount (${d.coupon})` : 'Discount', d.coupon ? `الخصم (${d.coupon})` : 'الخصم', `-${kwd(d.discount)}`);
     row('Delivery', 'التوصيل', kwd(d.delivery));
     rule(y, INK, 1); y += 6; row('Total (KWD)', 'الإجمالي', kwd(d.total), true);
 
@@ -129,9 +129,9 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
 export async function loadInvoiceData(pool: Pool, number: string): Promise<InvoiceData | null> {
   const o = (await pool.query<{
     id: number; number: string; placed_at: Date; contact_name: string; contact_phone: string | null; email: string | null; company_name: string | null; tax_number: string | null; delivery_method: 'delivery' | 'pickup' | 'digital';
-    address_snapshot: any; subtotal: string; discount: string; delivery_fee: string; total: string; customer_note: string | null; is_test: boolean;   // eslint-disable-line @typescript-eslint/no-explicit-any
+    address_snapshot: any; subtotal: string; discount: string; delivery_fee: string; total: string; customer_note: string | null; coupon_code: string | null; is_test: boolean;   // eslint-disable-line @typescript-eslint/no-explicit-any
   }>(`SELECT o.id, o.number, o.placed_at, o.contact_name, o.contact_phone, coalesce(o.guest_email::text, c.email::text) AS email, o.company_name, o.tax_number, o.delivery_method, o.address_snapshot,
-             o.subtotal, o.discount, o.delivery_fee, o.total, o.customer_note, o.is_test
+             o.subtotal, o.discount, o.delivery_fee, o.total, o.customer_note, (SELECT code::text FROM coupons WHERE id = o.coupon_id) AS coupon_code, o.is_test
         FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.number = $1`, [number])).rows[0];
   if (!o) return null;
   const items = (await pool.query<{ product_name_en: string; product_name_ar: string | null; qty: number; unit_price: string; line_total: string; spec: unknown; artwork: string; image: string | null }>(
@@ -150,7 +150,7 @@ export async function loadInvoiceData(pool: Pool, number: string): Promise<Invoi
     payment: pay, isTest: o.is_test,
     items: items.map((i, n) => ({ name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, unit: Number(i.unit_price), total: Number(i.line_total), artwork: i.artwork, thumb: thumbs[n] ?? null,
       spec: (Array.isArray(i.spec) ? i.spec : []).map((s: { group?: unknown; value?: unknown }) => ({ group: toL(s.group), value: toL(s.value) })).filter(s => s.value.en || s.value.ar) })),
-    subtotal: Number(o.subtotal), discount: Number(o.discount), delivery: Number(o.delivery_fee), total: Number(o.total), note: o.customer_note,
+    subtotal: Number(o.subtotal), discount: Number(o.discount), coupon: o.coupon_code, delivery: Number(o.delivery_fee), total: Number(o.total), note: o.customer_note,
   };
 }
 

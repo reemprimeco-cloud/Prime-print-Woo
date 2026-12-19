@@ -20,7 +20,8 @@ export function OrdersPage() {
   const money = useMoney();
   const date = useDate();
   const { orders, queueMoves, notify, customerOf, loadError, refresh } = useAdmin();
-  const [view, setView] = useState<'board' | 'table'>(() => (window.innerWidth < 700 ? 'table' : 'board'));
+  const [view, setView] = useState<'board' | 'table'>('board');   // three stages fit every screen: side by side on a computer, one under another on a phone
+  const [allDone, setAllDone] = useState(false);
   const [q, setQ] = useState('');
   const [pay, setPay] = useState<'all' | Order['payment']['method']>('all');
   const [stage, setStage] = useState<'all' | Stage>('all');
@@ -68,10 +69,12 @@ export function OrdersPage() {
         <>
           <div className="board" role="list">
             {cols.map(s => {
-              const list = filtered.filter(o => o.stage === s);
+              const full = filtered.filter(o => o.stage === s);
+              const DONE_SHOWN = 6;   // completed orders pile up: show the latest few, the rest on request
+              const list = s === 'delivered' && !allDone ? full.slice(0, DONE_SHOWN) : full;
               return (
                 <div key={s} className={`col ${over === s ? 'over' : ''}`} role="listitem" onDragOver={e => { e.preventDefault(); setOver(s); }} onDragLeave={() => setOver(null)} onDrop={() => drop(s)}>
-                  <header><StagePill s={s} /><span className="muted num">{list.length}</span></header>
+                  <header><StagePill s={s} /><span className="muted num">{full.length}</span></header>
                   <div className="col-b">
                     <AnimatePresence initial={false}>
                       {list.map(o => (
@@ -88,6 +91,7 @@ export function OrdersPage() {
                       ))}
                     </AnimatePresence>
                     {!list.length && <p className="col-empty muted small">{t('Nothing here', 'لا يوجد')}</p>}
+                    {s === 'delivered' && full.length > DONE_SHOWN && <button type="button" className="btn ghost sm col-more" onClick={() => setAllDone(v => !v)}>{allDone ? t('Show fewer', 'عرض أقل') : t(`Show all ${full.length} completed`, `عرض كل المكتملة (${full.length})`)}</button>}
                   </div>
                 </div>
               );
@@ -285,7 +289,7 @@ function OrderView({ o }: { o: Order }) {
             ))}
             <dl className="sum">
               <div><dt>{t('Subtotal', 'المجموع')}</dt><dd className="num">{money(o.subtotal)}</dd></div>
-              {o.discount > 0 && <div><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(o.discount)}</dd></div>}
+              {o.discount > 0 && <div><dt>{t('Discount', 'الخصم')}{o.coupon && <> · <span className="num">{o.coupon}</span></>}</dt><dd className="num">−{money(o.discount)}</dd></div>}
               <div><dt>{o.shipping.method === 'pickup' ? t('Pick up', 'استلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{money(o.delivery)}</dd></div>
               <div className="tot"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(o.total)}</dd></div>
             </dl>

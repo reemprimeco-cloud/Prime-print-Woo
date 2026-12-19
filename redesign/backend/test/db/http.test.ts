@@ -302,3 +302,22 @@ test('sales report: only paid, real orders count; owner only', { skip }, async (
   assert.ok(after.products.length >= 1 && after.categories.length >= 1 && after.payments.length >= 1);
   assert.ok(after.previous.range.to < day);
 });
+
+test('visits: counted without cookies, bots ignored, products matched by slug, owner-only report', { skip }, async () => {
+  const own = await staffLogin('owner@example.com'), emp = await staffLogin('staff@example.com');
+  const day = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
+  const before = (await get(`/staff/reports/traffic?from=${day}&to=${day}`, own.cookie)).body;
+  const slug = (await pool!.query<{ s: string }>('SELECT slug_en AS s FROM products ORDER BY id LIMIT 1')).rows[0].s;
+  const ua = { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile', 'x-real-ip': '10.1.2.3' };
+  assert.equal((await post('/visit', { page: 'product', slug, ref: 'https://www.instagram.com/p/x' }, undefined, ua)).status, 204);
+  assert.equal((await post('/visit', { page: 'home' }, undefined, ua)).status, 204);
+  await post('/visit', { page: 'home' }, undefined, { 'user-agent': 'Googlebot/2.1', 'x-real-ip': '10.9.9.9' });   // a bot: not counted
+  await post('/visit', { page: 'track', slug: 'PP-1/secret-token' }, undefined, ua);                                 // track pages never keep the address
+  assert.equal((await get(`/staff/reports/traffic?from=${day}&to=${day}`, emp.cookie)).status, 403);
+  const after = (await get(`/staff/reports/traffic?from=${day}&to=${day}`, own.cookie)).body;
+  assert.equal(after.views - before.views, 3);
+  assert.equal(after.visitors - before.visitors, before.visitors ? 0 : 1);   // the same phone today is one visitor
+  assert.ok(after.products.some((p: { slug: string }) => p.slug === slug));
+  assert.ok(after.referrers.some((r: { host: string | null }) => r.host === 'instagram.com'));
+  assert.equal((await pool!.query("SELECT count(*)::int AS n FROM page_views WHERE slug LIKE '%secret%'")).rows[0].n, 0);
+});

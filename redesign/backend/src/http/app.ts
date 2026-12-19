@@ -15,6 +15,7 @@ import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, s
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
 import { salesReport, validRange } from '../reports.ts';
+import { purgeOldViews, recordView, trafficReport } from '../traffic.ts';
 import { announcementStatus, sendAnnouncementBatch, unsubOk } from '../announce.ts';
 import { newSiteMail } from '../mail/templates.ts';
 import { wlcm27Mail } from '../mail/wlcm27.ts';
@@ -515,6 +516,22 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const r = validRange(c.req.query('from'), c.req.query('to'));
     if (!r) return c.json({ error: 'BAD_REQUEST', message: 'Give from and to as YYYY-MM-DD (to on or after from, at most three years)' }, 400);
     return c.json(await salesReport(pool, r));
+  });
+  /** Visits to the storefront in a date range: visitors per day, page views, top pages, most-viewed products, where visitors came from. */
+  app.get('/staff/reports/traffic', async c => {
+    await needOwner(c, 'reports');
+    const r = validRange(c.req.query('from'), c.req.query('to'));
+    if (!r) return c.json({ error: 'BAD_REQUEST', message: 'Give from and to as YYYY-MM-DD (to on or after from, at most three years)' }, 400);
+    return c.json(await trafficReport(pool, r));
+  });
+  /** One storefront page view. No cookies and nothing that identifies the visitor is stored (see traffic.ts). */
+  app.post('/visit', async c => {
+    if (limited(c, 'visit', 120)) return c.body(null, 204);
+    const b = z.object({ page: z.string().max(40), slug: z.string().max(120).nullish(), ref: z.string().max(500).nullish() }).safeParse(await c.req.json().catch(() => null));
+    if (!b.success) return c.body(null, 204);
+    const ip = (c.req.header('x-real-ip') ?? c.req.header('x-forwarded-for')?.split(',')[0] ?? '').trim();
+    await recordView(pool, { page: b.data.page, slug: b.data.slug, ref: b.data.ref, ua: c.req.header('user-agent') ?? '', ip, host: c.req.header('host') ?? '', secret: config.codePepper }).catch(() => false);
+    return c.body(null, 204);
   });
   // ───────────── announcement emails to past customers ─────────────
   const siteBase = () => config.payments?.publicUrl ?? config.marketing?.siteUrl ?? 'https://primekw.net';
@@ -1038,7 +1055,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const expired = await purgeExpiredFiles(pool, ofStore);
     const abandoned = await purgeAbandonedUploads(pool, ofStore).catch(() => ({ removed: 0 }));
     const orphans = await purgeOrphanOrderFiles(pool, ofStore).catch(() => ({ removed: 0 }));
-    return c.json({ removed: expired.removed, abandonedUploads: abandoned.removed, deletedOrders: orphans.removed });
+    const oldViews = await purgeOldViews(pool).catch(() => 0);
+    return c.json({ removed: expired.removed, abandonedUploads: abandoned.removed, deletedOrders: orphans.removed, oldViews });
   });
 
   // ───────────── deleting (owner only): products, orders, customer data ─────────────

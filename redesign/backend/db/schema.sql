@@ -717,3 +717,16 @@ CREATE TABLE email_suppressions (
   reason  text NOT NULL DEFAULT 'unsubscribed',
   at      timestamptz NOT NULL DEFAULT now()
 );
+
+-- Storefront page views, counted without cookies: the visitor code is a keyed hash of IP + browser + the Kuwait date (changes daily, cannot be reversed).
+CREATE TABLE page_views (
+  id        bigserial PRIMARY KEY,
+  at        timestamptz NOT NULL DEFAULT now(),
+  page      text NOT NULL CHECK (length(page) <= 40),
+  slug      text CHECK (length(slug) <= 120),
+  referrer  text CHECK (length(referrer) <= 120),
+  device    text NOT NULL CHECK (device IN ('phone', 'tablet', 'desktop')),
+  visitor   text NOT NULL CHECK (length(visitor) <= 32)
+);
+CREATE INDEX page_views_at_idx ON page_views (at);
+CREATE INDEX page_views_page_idx ON page_views (page, slug);
