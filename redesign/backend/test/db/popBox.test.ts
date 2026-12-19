@@ -52,10 +52,17 @@ test('a layout PNG on a POP box line becomes a CMYK print PDF, a die-cut EPS wit
   assert.equal(again[0].meta.window, 'plain');
 });
 
-test('a plain rectangular window is recognised, and anything that is not a POP layout is left alone with the reason kept for staff', { skip }, async () => {
-  const a = await upload(1, 'pop-layout-plain.png', 'samtoon.png');
+test('a flat Canva layout (grey frame, no transparency) is recognised; staff can force a straight window; anything that is not a POP layout is left alone', { skip }, async () => {
+  const a = await upload(1, 'pop-layout-flat.png', 'canva.png');
   const ra = await preparePopFiles(pool!, store, a.id);
-  assert.equal(ra.status === 'made' && ra.window, 'plain');
+  assert.equal(ra.status, 'made');
+  const meta = (await stored(a.item))[0].meta as unknown as { layout: string };
+  assert.equal(meta.layout, 'flat');
+  const p = await upload(1, 'pop-layout-plain.png', 'samtoon.png');
+  assert.equal((await preparePopFiles(pool!, store, p.id, 'plain')).status, 'made');
+  const eps = (await store.read((await stored(p.item)).find(x => x.kind === 'pop_diecut')!.storage_key, 1e7))!.toString('latin1');
+  const win = eps.slice(eps.lastIndexOf('0.698 0.674 0.639 0.739 K'), eps.indexOf('% registration marks'));
+  assert.equal(/ c\n/.test(win), false);                                                     // straight lines only
   const b = await upload(6, 'pop-layout.png', 'pen.png');
   assert.deepEqual(await preparePopFiles(pool!, store, b.id), { status: 'skipped', reason: 'Not a POP box item' });
   const c = await upload(1, 'uv-art.png', 'logo.png');

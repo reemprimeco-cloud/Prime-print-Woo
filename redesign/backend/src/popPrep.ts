@@ -2,11 +2,11 @@ import type { Pool } from 'pg';
 import type { FileStore } from './storage.ts';
 import { safeName } from './storage.ts';
 import { makePopBox, PopError } from './popBox.ts';
+import { PdfError, pdfFirstPagePng } from './pdfRaster.ts';
 import type { PopWindow } from './popBox.ts';
 
 const MAX_SOURCE_BYTES = 400 * 1024 * 1024;
-/** Layouts print 37 cm tall: 4,370 px at 300 DPI. Bigger uploads (phones skip resizing very large pictures) are shrunk here first. */
-const POP_HEIGHT_PX = Math.round((37 / 2.54) * 300);
+/** Uploads up to 400 megapixels are read; anything wider than 7,000 px is brought to 5,160 px wide first, as the shop's POP script does. */
 const MAX_INPUT_PIXELS = 400_000_000;
 let icc: Buffer | null = null;
 
@@ -29,21 +29,24 @@ export async function preparePopFiles(pool: Pool, store: FileStore, fileId: numb
   if (f.prep !== 'pop_box') return { status: 'skipped', reason: 'Not a POP box item' };
   if (f.purged) return note({ status: 'skipped', reason: 'The artwork is no longer stored' });
   const ext = f.original_name.toLowerCase().split('.').pop() ?? '';
-  if (ext !== 'png') return note({ status: 'skipped', reason: `The POP layout must be a PNG with a transparent background (this is .${ext})` });
+  const PICTURE = ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'webp', 'svg', 'gif'], PDF = ['pdf', 'ai'];
+  if (!PICTURE.includes(ext) && !PDF.includes(ext)) return note({ status: 'skipped', reason: `POP files are made automatically from PDF, PNG, JPG, TIFF, WEBP, SVG or PDF-compatible AI layouts. This one is .${ext}: prepare it by hand or ask for a PDF/PNG.` });
   try {
     const src = await store.read(f.storage_key, MAX_SOURCE_BYTES);
     if (!src) return note({ status: 'skipped', reason: 'The artwork is missing or larger than 400 MB' });
     let layout = src;
+    if (PDF.includes(ext)) layout = await pdfFirstPagePng(src);          // Canva exports: page 1 at 5,160 px wide, as the shop's script
+    else if (ext === 'svg') layout = await (await import('sharp')).default(src, { density: 300 }).png().toBuffer();
     {
       const sharp = (await import('sharp')).default;   // loaded on demand only
-      const m = await sharp(src, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true }).metadata().catch(() => null);
-      if (m?.height && m.height > POP_HEIGHT_PX * 1.02)
-        layout = await sharp(src, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true }).resize({ height: POP_HEIGHT_PX, kernel: 'lanczos3' }).png({ compressionLevel: 6 }).toBuffer();
+      const m = await sharp(layout, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true }).metadata().catch(() => null);
+      if (m?.width && m.width > 7000)
+        layout = await sharp(layout, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true }).resize({ width: 5160, kernel: 'lanczos3' }).png({ compressionLevel: 6 }).toBuffer();
     }
     if (!icc) icc = Buffer.from((await import('./data/coatedIcc.ts')).COATED_ICC_B64, 'base64');   // 2.4 MB of text: parsed only when a POP file is made
     const base = safeName(f.original_name.replace(/\.[^.]+$/, '')).replace(/[^\w.-]+/g, '_').slice(0, 50).toUpperCase() || 'POP';
     const r = await makePopBox(layout, { icc, name: base, window });
-    const meta = { window: r.window, windowMm: [Number(r.windowMm[0].toFixed(1)), Number(r.windowMm[1].toFixed(1))], windowNodes: r.windowNodes, nameScale: Number(r.nameScale.toFixed(3)) };
+    const meta = { layout: r.layout, window: r.window, windowMm: [Number(r.windowMm[0].toFixed(1)), Number(r.windowMm[1].toFixed(1))], windowNodes: r.windowNodes, nameScale: Number(r.nameScale.toFixed(3)) };
     const out: { kind: (typeof POP_KINDS)[number]; name: string; mime: string; data: Buffer }[] = [
       { kind: 'pop_print', name: `${base}_PRINT.pdf`, mime: 'application/pdf', data: r.printPdf },
       { kind: 'pop_diecut', name: `${base}_DIECUT.eps`, mime: 'application/postscript', data: r.diecutEps },
@@ -64,8 +67,8 @@ export async function preparePopFiles(pool: Pool, store: FileStore, fileId: numb
     await pool.query('UPDATE order_files SET meta = NULL WHERE id = $1', [f.id]);
     return { status: 'made', window: r.window, windowMm: meta.windowMm as [number, number], files };
   } catch (e) {
-    const reason = e instanceof PopError ? e.message : 'The layout could not be converted';
-    if (!(e instanceof PopError)) console.error('pop box failed', fileId, e instanceof Error ? e.message : e);
+    const reason = e instanceof PopError || e instanceof PdfError ? e.message : 'The layout could not be converted';
+    if (!(e instanceof PopError) && !(e instanceof PdfError)) console.error('pop box failed', fileId, e instanceof Error ? e.message : e);
     return note({ status: 'failed', reason });
   }
 }

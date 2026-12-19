@@ -4,7 +4,9 @@
  *   - print PDF: CMYK art at 300 DPI + corner registration marks, no cut lines
  *   - die-cut EPS: cut, crease, window and marks only, same page size so it registers on the print
  *   - proof PNG: the art with the die drawn on it, for a person to check before production
- * Only the window changes per design: it is traced from the transparent hole, 2.5 mm away from the art.
+ * Two kinds of layout: a transparent PNG, or a flat Canva export with a light-grey frame (printed as is).
+ * Only the window changes per design: a straight rectangle 2.5 mm inside the design's window, leaving it as one smooth curve only
+ * where the figure head or the POP bubble reaches in.
  * This follows the shop's own POP procedure step for step; the die geometry and the placement rules are theirs.
  */
 import { deflate } from 'node:zlib';
@@ -15,7 +17,7 @@ import { rgbToCmyk } from './iccCmyk.ts';
 const zip = promisify(deflate);
 export class PopError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
 export type PopWindow = 'traced' | 'plain';
-export type PopResult = { printPdf: Buffer; diecutEps: Buffer; proofPng: Buffer; window: PopWindow; windowMm: [number, number]; windowNodes: number; nameScale: number };
+export type PopResult = { printPdf: Buffer; diecutEps: Buffer; proofPng: Buffer; window: PopWindow; windowMm: [number, number]; windowNodes: number; nameScale: number; layout: 'flat' | 'transparent' };
 
 const DPI = 300, K = DPI / 72, MM = DPI / 25.4, B = Math.round(3 * MM);
 const PW = 935.433, PH = 1984.252;                       // sheet 330 x 700 mm, in points
@@ -28,15 +30,6 @@ const WIN_R = 803.89, WIN_T = 630.80, WIN_B = 908.56, WIN_OFFSET_MM = 2.5;
 const GREY = '0.698 0.674 0.639 0.739 K';
 const BLACK_L = 11.9;                                    // darkest colour of the coated profile, as LittleCMS detects it (black point compensation)
 const MAX_SOURCE_PIXELS = 60_000_000;
-/** The second POP model: a plain window (rounded rectangle), from the shop's own die. Top-down points: left, top, right, bottom, corner radius. */
-const PLAIN = { l: 358.686, t: 628.748, r: 811.045, b: 909.029, rad: 7.804 };
-function plainWindowOps(): string {
-  const { l, t, r, b, rad } = PLAIN, k = rad * 0.5523, y = (v: number) => (PH - v).toFixed(3), x = (v: number) => v.toFixed(3);
-  return [`${x(r - rad)} ${y(b)} m`, `${x(l + rad)} ${y(b)} l`, `${x(l + rad - k)} ${y(b)} ${x(l)} ${y(b - rad + k)} ${x(l)} ${y(b - rad)} c`, `${x(l)} ${y(t + rad)} l`,
-    `${x(l)} ${y(t + rad - k)} ${x(l + rad - k)} ${y(t)} ${x(l + rad)} ${y(t)} c`, `${x(r - rad)} ${y(t)} l`, `${x(r - rad + k)} ${y(t)} ${x(r)} ${y(t + rad - k)} ${x(r)} ${y(t + rad)} c`, `${x(r)} ${y(b - rad)} l`,
-    `${x(r)} ${y(b - rad + k)} ${x(r - rad + k)} ${y(b)} ${x(r - rad)} ${y(b)} c`, 'h', 'S'].join('\n');
-}
-
 type Span = [number, number];
 /** Runs of true longer than `ml` (inclusive ends). */
 function spans(v: ArrayLike<boolean | number>, ml: number): Span[] {
@@ -116,24 +109,6 @@ function traceLargest(mask: Uint8Array, w: number, h: number): { pts: [number, n
   }
   return { pts, box: bestBox, area: bestN };
 }
-/** Closed-curve simplification (Douglas-Peucker), tolerance in pixels. */
-function simplify(pts: [number, number][], eps: number): [number, number][] {
-  if (pts.length < 4) return pts;
-  let far = 0, fd = -1; for (let i = 1; i < pts.length; i++) { const d = (pts[i][0] - pts[0][0]) ** 2 + (pts[i][1] - pts[0][1]) ** 2; if (d > fd) { fd = d; far = i; } }
-  const keep = new Uint8Array(pts.length); keep[0] = 1; keep[far] = 1;
-  const run = (a: number, b: number) => {           // b may be pts.length (= back at 0)
-    const todo: [number, number][] = [[a, b]];
-    while (todo.length) {
-      const [i, j] = todo.pop()!; const A = pts[i], Bp = pts[j % pts.length]; const dx = Bp[0] - A[0], dy = Bp[1] - A[1], len = Math.hypot(dx, dy) || 1;
-      let m = -1, md = eps;
-      for (let q = i + 1; q < j; q++) { const d = Math.abs((pts[q][0] - A[0]) * dy - (pts[q][1] - A[1]) * dx) / len; if (d > md) { md = d; m = q; } }
-      if (m >= 0) { keep[m] = 1; todo.push([i, m], [m, j]); }
-    }
-  };
-  run(0, far); run(far, pts.length);
-  return pts.filter((_, i) => keep[i]);
-}
-
 type Drawing = { stroke: [number, number, number, number]; width: number; items: ({ t: 'm' | 'l'; p: [number, number] } | { t: 'c'; p: [number, number]; c1: [number, number]; c2: [number, number] } | { t: 'h' })[] };
 /** Reads the stroked paths of the die (PDF operators) into top-down point coordinates. */
 function drawings(ops: string): Drawing[] {
@@ -155,23 +130,75 @@ function drawings(ops: string): Drawing[] {
 }
 const isRed = (c: Drawing['stroke']) => c[1] > 0.8 && c[0] < 0.3 && c[2] > 0.6;
 
+/** City-block distance to the nearest pixel equal to `target`; with `edge`, the outside of the picture counts as `target` (scipy's border for erosion). */
+function cityDist(mask: Uint8Array, w: number, h: number, target: number, edge = false): Int32Array {
+  const BIG = 1 << 28, d = new Int32Array(w * h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) d[i] = (mask[i] ? 1 : 0) === target ? 0 : edge ? Math.min(x + 1, y + 1, w - x, h - y) : BIG;
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { if (x && d[i - 1] + 1 < d[i]) d[i] = d[i - 1] + 1; if (y && d[i - w] + 1 < d[i]) d[i] = d[i - w] + 1; }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (x < w - 1 && d[i + 1] + 1 < d[i]) d[i] = d[i + 1] + 1; if (y < h - 1 && d[i + w] + 1 < d[i]) d[i] = d[i + w] + 1; }
+  return d;
+}
+/** scipy's binary erosion / dilation repeated `r` times with the 3x3 cross (a diamond of radius r). */
+const erodeX = (m: Uint8Array, w: number, h: number, r: number) => { const d = cityDist(m, w, h, 0, true), o = new Uint8Array(m.length); for (let i = 0; i < o.length; i++) o[i] = d[i] > r ? 1 : 0; return o; };
+const dilateX = (m: Uint8Array, w: number, h: number, r: number) => { const d = cityDist(m, w, h, 1), o = new Uint8Array(m.length); for (let i = 0; i < o.length; i++) o[i] = d[i] <= r ? 1 : 0; return o; };
+/** Grows `seed` by up to `steps` 4-neighbour steps, only into pixels allowed by `allow` (scipy's binary_dilation with a mask). */
+function growWithin(seed: Uint8Array, allow: Uint8Array, w: number, _h: number, steps: number) {
+  const out = seed.slice(); let front: number[] = []; for (let i = 0; i < seed.length; i++) if (seed[i]) front.push(i);
+  for (let s = 0; s < steps && front.length; s++) {
+    const next: number[] = [];
+    for (const i of front) { const x = i % w; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < out.length && !out[j] && allow[j]) { out[j] = 1; next.push(j); } }
+    front = next;
+  }
+  return out;
+}
+const pyRound = (v: number) => { const f = Math.floor(v), d = v - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 === 0 ? f : f + 1); };   // Python's round(): halves go to the even number
+
 export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string; window?: PopWindow | 'auto' }): Promise<PopResult> {
   const sharp = (await import('sharp')).default;        // loaded on demand only
   const meta = await sharp(source, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' }).metadata().catch(() => null);
   if (!meta?.width || !meta.height) throw new PopError('UNREADABLE', 'The picture could not be read');
-  if (!meta.hasAlpha) throw new PopError('NO_WINDOW', 'The layout needs a transparent background and a transparent window (PNG)');
-  const src = await sharp(source, { limitInputPixels: MAX_SOURCE_PIXELS }).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  // Very wide pictures are brought to 5,160 px wide first, as the shop's script does.
+  let pipe = sharp(source, { limitInputPixels: MAX_SOURCE_PIXELS }).rotate().toColourspace('srgb').ensureAlpha();
+  if ((meta.orientation && meta.orientation >= 5 ? meta.height : meta.width) > 7000) pipe = pipe.resize({ width: 5160 });
+  const src = await pipe.raw().toBuffer({ resolveWithObject: true });
   const sw = src.info.width, sh = src.info.height, px = src.data;
-  // transparent = no ink (white); "content" = something that is neither transparent nor near-white
-  const alpha = new Uint8Array(sw * sh), content = new Uint8Array(sw * sh), rgb = Buffer.alloc(sw * sh * 3);
-  for (let i = 0, s = 0, d = 0; i < alpha.length; i++, s += 4, d += 3) {
+  const N = sw * sh;
+  const fail = () => new PopError('PANELS', 'The panels could not be found: the layout needs clear gaps between the left side, front, right side and back card, with the lids above and below the front');
+
+  // ── two kinds of layout: a transparent PNG (window = transparent hole, white frame) or a flat Canva export
+  //    (light-grey frame between the panels, white window, no transparency). The flat kind is turned into the first kind here. ──
+  let opaque = 0; for (let i = 0, s = 3; i < N; i++, s += 4) if (px[s] > 128) opaque++;
+  let frame: Uint8Array | null = null;
+  if (opaque / N > 0.995) {
+    const mn = new Uint8Array(N), spread = new Uint8Array(N);
+    for (let i = 0, s = 0; i < N; i++, s += 4) { const r = px[s], g = px[s + 1], b = px[s + 2]; const lo = Math.min(r, g, b); mn[i] = lo; spread[i] = Math.max(r, g, b) - lo; }
+    const hist = new Int32Array(256); for (let i = 0; i < N; i++) if (spread[i] <= 2 && mn[i] >= 200 && mn[i] <= 248) hist[mn[i]]++;
+    let gcol = 0; for (let v = 1; v < 256; v++) if (hist[v] > hist[gcol]) gcol = v;
+    if (!hist[gcol]) throw fail();
+    const exact = new Uint8Array(N), loose = new Uint8Array(N);
+    for (let i = 0; i < N; i++) { exact[i] = Math.abs(mn[i] - gcol) <= 2 && spread[i] <= 2 ? 1 : 0; loose[i] = mn[i] >= gcol - 10 && spread[i] <= 6 ? 1 : 0; }
+    let core = dilateX(erodeX(exact, sw, sh, 6), sw, sh, 6);          // solid frame bands only, not photo speckle
+    { const L = label(core, sw, sh), sz = new Int32Array(L.n + 1); for (let i = 0; i < N; i++) sz[L.lab[i]]++; for (let i = 0; i < N; i++) core[i] = L.lab[i] && sz[L.lab[i]] > 30000 ? 1 : 0; }
+    frame = growWithin(core, loose, sw, sh, 9);
+    core = new Uint8Array(0);
+    // the window = the biggest white area that does not touch the edge of the picture
+    const white = new Uint8Array(N); for (let i = 0; i < N; i++) white[i] = mn[i] > 249 ? 1 : 0;
+    const L = label(white, sw, sh), area = new Int32Array(L.n + 1), touch = new Uint8Array(L.n + 1);
+    for (let y = 0, i = 0; y < sh; y++) for (let x = 0; x < sw; x++, i++) { const k = L.lab[i]; if (!k) continue; area[k]++; if (x === 0 || y === 0 || x === sw - 1 || y === sh - 1) touch[k] = 1; }
+    let best = 0; for (let k = 1; k <= L.n; k++) if (!touch[k] && area[k] > area[best]) best = k;
+    if (!best || area[best] <= 200000) throw new PopError('NO_WINDOW', 'The layout has no white window inside the front');
+    for (let i = 0; i < N; i++) if (L.lab[i] === best) px[i * 4 + 3] = 0;   // the grey frame is part of the design and is printed as is
+  }
+  const FLAT = frame !== null;
+  // transparent = no ink (white); "content" = neither transparent, near-white nor the grey frame
+  const alpha = new Uint8Array(N), content = new Uint8Array(N), rgb = Buffer.alloc(N * 3);
+  for (let i = 0, s = 0, d = 0; i < N; i++, s += 4, d += 3) {
     const a = px[s + 3] > 128; alpha[i] = a ? 1 : 0;
     const r = a ? px[s] : 255, g = a ? px[s + 1] : 255, b = a ? px[s + 2] : 255; rgb[d] = r; rgb[d + 1] = g; rgb[d + 2] = b;
-    content[i] = a && Math.min(r, g, b) <= 247 ? 1 : 0;
+    content[i] = a && Math.min(r, g, b) <= 247 && !(frame && frame[i]) ? 1 : 0;
   }
   const rowMean = (y: number, x0: number, x1: number) => { let n = 0; for (let x = x0; x < x1; x++) n += content[y * sw + x]; return n / Math.max(1, x1 - x0); };
   const colMean = (x: number, y0: number, y1: number) => { let n = 0; for (let y = y0; y < y1; y++) n += content[y * sw + x]; return n / Math.max(1, y1 - y0); };
-  const fail = () => new PopError('PANELS', 'The panels could not be found: the layout needs clear gaps between the left side, front, right side and back card, with the lids above and below the front');
   // ── find the panels ──
   const rows = merge(spans(Array.from({ length: sh }, (_, y) => rowMean(y, 0, sw) > 0.30), 30), 60);
   if (!rows.length) throw fail();
@@ -188,7 +215,8 @@ export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string;
 
   // ── helpers on RGB blocks ──
   type Img = { data: Buffer; w: number; h: number };
-  const crop = (x0: number, y0: number, x1: number, y1: number): Img => {       // exclusive ends
+  const crop = (x0: number, y0: number, x1: number, y1: number): Img => {       // exclusive ends, clipped to the picture like numpy slices
+    x0 = Math.max(0, Math.min(sw, x0)); x1 = Math.max(x0, Math.min(sw, x1)); y0 = Math.max(0, Math.min(sh, y0)); y1 = Math.max(y0, Math.min(sh, y1));
     const w = x1 - x0, h = y1 - y0, data = Buffer.alloc(w * h * 3);
     for (let y = 0; y < h; y++) rgb.copy(data, y * w * 3, ((y0 + y) * sw + x0) * 3, ((y0 + y) * sw + x1) * 3);
     return { data, w, h };
@@ -213,98 +241,190 @@ export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string;
       for (let xx = -l; xx < im.w + r; xx++) { const cx = x + xx; if (cx < 0 || cx >= W) continue; const s = (sy * im.w + Math.min(im.w - 1, Math.max(0, xx))) * 3, d = (cy * W + cx) * 3; canvas[d] = im.data[s]; canvas[d + 1] = im.data[s + 1]; canvas[d + 2] = im.data[s + 2]; }
     }
   };
-  const place = async (im: Img, x0: number, y0: number, x1: number, y1: number, bleed: [number, number, number, number] = [B, B, B, B]) => blit(await resize(im, P(x1) - P(x0), P(y1) - P(y0)), P(x0), P(y0), bleed);
+  const place = async (im: Img, x0: number, y0: number, x1: number, y1: number, bleed: [number, number, number, number] = [B, B, B, B]) => { if (im.w && im.h) blit(await resize(im, P(x1) - P(x0), P(y1) - P(y0)), P(x0), P(y0), bleed); };
   const sx = (fx1 - fx0 + 1) / (XR - XF);                  // source pixels per point (front width)
-
-  // back card (glue tabs take the edge colour)
-  await place(crop(cx0, my0, cx1 + 1, my1 + 1), ...CARD, [B, B, P(40) + B, P(40) + B]);
-  // lids: the art sits on the fold, the flat background colour runs on to the tuck
-  const top = crop(fx0, ty0, fx1 + 1, ty1 + 1), ya = YT - (ty1 - ty0 + 1) / sx;
-  await place(top, XF, ya, XR, YT, [0, 0, B, B]); fill(P(TUCK_T) - P(70), P(ya), P(XF) - B, P(XR) + B, median(top, 0, 10));
-  const bot = crop(fx0, by0, fx1 + 1, by1 + 1), yb = YB + (by1 - by0 + 1) / sx;
-  await place(bot, XF, YB, XR, yb, [0, 0, B, B]); fill(P(yb), P(TUCK_B) + P(70), P(XF) - B, P(XR) + B, median(bot, bot.h - 10, bot.h));
-  // left side + dust flaps
-  const left = crop(lx0, my0, lx1 + 1, my1 + 1); await place(left, X0, YT, XF, YB);
-  fill(P(YT) - P(75), P(YT) - B, P(X0), P(XF), median(left, 0, 15)); fill(P(YB) + B, P(YB) + P(75), P(X0), P(XF), median(left, left.h - 15, left.h));
-
-  // ── right side: white; each element keeps the front's scale; the name column is centred between the window and the cut edge ──
-  const SAFE = 3 * MM, R0 = Math.max(0, my0 - 250), R1 = Math.min(sh, my1 + 1), rw = cx0 - (fx1 + 1), rh = R1 - R0;
-  if (rw < 10) throw fail();
-  const rc = new Uint8Array(rw * rh); for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) rc[y * rw + x] = content[(R0 + y) * sw + fx1 + 1 + x];
-  // grow by 25 px (city-block distance) so the letters of one word join into one element
-  const dist = new Int32Array(rw * rh).fill(1 << 20);
-  for (let i = 0; i < rc.length; i++) if (rc[i]) dist[i] = 0;
-  for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) { const i = y * rw + x; if (x && dist[i - 1] + 1 < dist[i]) dist[i] = dist[i - 1] + 1; if (y && dist[i - rw] + 1 < dist[i]) dist[i] = dist[i - rw] + 1; }
-  for (let y = rh - 1; y >= 0; y--) for (let x = rw - 1; x >= 0; x--) { const i = y * rw + x; if (x < rw - 1 && dist[i + 1] + 1 < dist[i]) dist[i] = dist[i + 1] + 1; if (y < rh - 1 && dist[i + rw] + 1 < dist[i]) dist[i] = dist[i + rw] + 1; }
-  const grown = new Uint8Array(rc.length); for (let i = 0; i < rc.length; i++) grown[i] = dist[i] <= 25 ? 1 : 0;
-  const groups = label(grown, rw, rh);
+  const NAME_SAFE = 5 / 25.4 * 72, sL = WIN_R + 5.7, sR = X1 - NAME_SAFE;
   type Obj = { y0: number; y1: number; x0: number; x1: number };                 // exclusive ends
-  const boxes: (Obj | null)[] = Array.from({ length: groups.n }, () => null);
-  for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) { const i = y * rw + x; if (!rc[i]) continue; const k = groups.lab[i] - 1, b = boxes[k]; if (!b) boxes[k] = { y0: y, y1: y + 1, x0: x, x1: x + 1 }; else { if (y < b.y0) b.y0 = y; if (y + 1 > b.y1) b.y1 = y + 1; if (x < b.x0) b.x0 = x; if (x + 1 > b.x1) b.x1 = x + 1; } }
-  const objs = (boxes.filter(Boolean) as Obj[]).filter(b => (b.y1 - b.y0) * (b.x1 - b.x0) >= 400);
-  const rpw = P(X1) - P(XR), rph = P(YB) - P(YT), sPx = K / sx;
-  const right: Img = { data: Buffer.alloc(rpw * rph * 3, 255), w: rpw, h: rph };
-  let nameScale = 1;
-  if (objs.length) {
-    const put = async (b: Obj, cx: number, cy: number, sc = 1) => {
-      const c = crop(fx1 + 1 + b.x0, R0 + b.y0, fx1 + 1 + b.x1, R0 + b.y1);
-      const w = Math.max(1, Math.trunc(c.w * sPx * sc)), h = Math.max(1, Math.trunc(c.h * sPx * sc)), r = await resize(c, w, h);
-      const x0 = Math.min(Math.max(Math.trunc(cx - w / 2), 0), rpw - w), y0 = Math.min(Math.max(Math.trunc(cy - h / 2), 0), rph - h);
-      for (let y = 0; y < h; y++) { const dy = y0 + y; if (dy < 0 || dy >= rph) continue; for (let x = 0; x < w; x++) { const dx = x0 + x; if (dx < 0 || dx >= rpw) continue; for (let ch = 0; ch < 3; ch++) { const d = (dy * rpw + dx) * 3 + ch, v = r.data[(y * w + x) * 3 + ch]; if (v < right.data[d]) right.data[d] = v; } } }
-    };
-    // the name column: the right-most element and everything that overlaps it sideways (letters + number badge)
+  /** Elements of a panel: content grown by 25 px so the letters of one word join, each as the box of its own pixels (edges ignored). */
+  const findObjs = (x0: number, y0: number, x1: number, y1: number): Obj[] => {
+    const rw = x1 - x0, rh = y1 - y0; if (rw < 20 || rh < 1) return [];
+    const rc = new Uint8Array(rw * rh); for (let y = 0; y < rh; y++) for (let x = 8; x < rw - 8; x++) rc[y * rw + x] = content[(y0 + y) * sw + x0 + x];
+    const groups = label(dilateX(rc, rw, rh, 25), rw, rh);
+    const boxes: (Obj | null)[] = Array.from({ length: groups.n }, () => null);
+    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) { const i = y * rw + x; if (!rc[i]) continue; const k = groups.lab[i] - 1, b = boxes[k]; if (!b) boxes[k] = { y0: y, y1: y + 1, x0: x, x1: x + 1 }; else { if (y < b.y0) b.y0 = y; if (y + 1 > b.y1) b.y1 = y + 1; if (x < b.x0) b.x0 = x; if (x + 1 > b.x1) b.x1 = x + 1; } }
+    return (boxes.filter(Boolean) as Obj[]).filter(b => (b.y1 - b.y0) * (b.x1 - b.x0) >= 400);
+  };
+  /** The name column: the right-most element and everything that overlaps it sideways (letters + number badge). */
+  const nameGroup = (objs: Obj[]) => {
     const rm = objs.reduce((a, b) => (b.x1 > a.x1 ? b : a));
     const col = objs.filter(b => b.x1 > rm.x0 && b.x0 < rm.x1);
-    const gx0 = Math.min(...col.map(b => b.x0)), gx1 = Math.max(...col.map(b => b.x1)), gy0 = Math.min(...col.map(b => b.y0)), gy1 = Math.max(...col.map(b => b.y1));
-    const NAME_SAFE = 5 / 25.4 * 72, sL = WIN_R + 5.7, sR = X1 - NAME_SAFE;
-    nameScale = Math.min(1, (sR - sL) * K / ((gx1 - gx0) * sPx), (rph - 2 * NAME_SAFE * K) / ((gy1 - gy0) * sPx));
-    const gcx = (gx0 + gx1) / 2 * sPx, gcy = (R0 + (gy0 + gy1) / 2 - my0) * sPx;
-    const tcx = P((sL + sR) / 2) - P(XR), half = (gy1 - gy0) * sPx * nameScale / 2, tcy = Math.min(Math.max(gcy, NAME_SAFE * K + half), rph - NAME_SAFE * K - half);
-    for (const b of objs) {
-      let cy = (R0 + (b.y0 + b.y1) / 2 - my0) * sPx; const cx = (b.x0 + b.x1) / 2 * sPx, hh = (b.y1 - b.y0) * sPx;
-      if (col.includes(b)) { await put(b, tcx + (cx - gcx) * nameScale, tcy + (cy - gcy) * nameScale, nameScale); continue; }
-      if (cy - hh / 2 < SAFE && cy + hh / 2 < rph - 2) cy += SAFE - (cy - hh / 2);   // an element crossing the top fold is pushed inside
-      await put(b, cx, cy);
-    }
-  }
-  fill(P(YT) - B, P(YB) + B, P(XR), P(X1) + B, [255, 255, 255]); blit(right, P(XR), P(YT), [0, 0, 0, 0]);
-  // front last
-  await place(crop(fx0, my0, fx1 + 1, my1 + 1), XF, YT, XR, YB, [0, 0, 0, 0]);
+    return { col, gx0: Math.min(...col.map(b => b.x0)), gx1: Math.max(...col.map(b => b.x1)), gy0: Math.min(...col.map(b => b.y0)), gy1: Math.max(...col.map(b => b.y1)) };
+  };
+  let nameScale = 1, wx0: number, wy0: number, wkx: number, wky: number;
 
-  // ── window: follows the transparent hole, 2.5 mm away from the art, inside the die's fixed limits ──
-  const hw0 = cx0 - fx0, hh0 = my1 - my0 + 1, clear = new Uint8Array(hw0 * hh0);
-  for (let y = 0; y < hh0; y++) for (let x = 0; x < hw0; x++) clear[y * hw0 + x] = alpha[(my0 + y) * sw + fx0 + x] ? 0 : 1;
+  if (frame) {
+    // ── flat Canva layout: the light-grey frame is part of the design (pictures do not reach the folds - that is normal).
+    //    Folds sit on the middle of the grey gaps; every region is placed whole, grey included; nothing is re-arranged. ──
+    let frx = sw, fry0 = sh, fry1 = -1; for (let y = 0, i = 0; y < sh; y++) for (let x = 0; x < sw; x++, i++) if (frame[i]) { if (x < frx) frx = x; if (y < fry0) fry0 = y; if (y > fry1) fry1 = y; }
+    const hx = (fx0 - lx1) / 2, hy = (my0 - ty1) / 2;
+    const sX0 = Math.trunc(Math.max(frx, lx0 - hx)), sXF = pyRound((lx1 + fx0) / 2), sXR = pyRound(fx1 + hx), sX1 = pyRound(cx0 - hx);
+    const sYT = pyRound((ty1 + my0) / 2), sYB = pyRound((my1 + by0) / 2);
+    const sTop = Math.trunc(Math.max(fry0, ty0 - hy)), sBot = Math.trunc(Math.min(fry1 + 1, by1 + hy));
+    const gs: number[][] = [[], [], []]; let nth = 0;
+    for (let i = 0; i < N; i++) if (frame[i]) { if (nth++ % 50 === 0) for (let ch = 0; ch < 3; ch++) gs[ch].push(rgb[i * 3 + ch]); }
+    const G = gs.map(v => { v.sort((a, b) => a - b); const m = v.length >> 1; return Math.trunc(v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2); }) as [number, number, number];
+    const cy0 = Math.trunc(Math.max(0, my0 - hx)), cy1 = Math.trunc(Math.min(sh, my1 + hx)), cxa = Math.trunc(cx0 - hx), cxb = Math.trunc(Math.min(sw, cx1 + hx));
+    await place(crop(cxa, cy0, cxb, cy1), ...CARD, [B, B, P(40) + B, P(40) + B]);                                   // back card
+    await place(crop(sXF, sTop, sXR, sYT), XF, TUCK_T, XR, YT, [0, 0, B, B]); fill(P(TUCK_T) - P(70), P(TUCK_T), P(XF) - B, P(XR) + B, G);
+    await place(crop(sXF, sYB, sXR, sBot), XF, YB, XR, TUCK_B, [0, 0, B, B]); fill(P(TUCK_B), P(TUCK_B) + P(70), P(XF) - B, P(XR) + B, G);
+    await place(crop(sX0, sYT, sXF, sYB), X0, YT, XF, YB);                                                           // left side
+    fill(P(YT) - P(75), P(YT) - B, P(X0), P(XF), G); fill(P(YB) + B, P(YB) + P(75), P(X0), P(XF), G);
+    // right side keeps its grey; only the name column moves, and only if it is too close to the cut or the window
+    const rsrc = crop(sXR, sYT, sX1, sYB);
+    const objs = findObjs(sXR, sYT, sX1, sYB);
+    if (objs.length) {
+      const { gx0, gx1, gy0, gy1 } = nameGroup(objs);
+      const kx = (X1 - XR) / (sX1 - sXR);                              // points per source pixel
+      if (XR + gx1 * kx > sR || XR + gx0 * kx < sL) {
+        const pad = 6, ax0 = Math.max(0, gx0 - pad), ay0 = Math.max(0, gy0 - pad), ax1 = Math.min(rsrc.w, gx1 + pad), ay1 = Math.min(rsrc.h, gy1 + pad);
+        const piece: Img = { data: Buffer.alloc((ax1 - ax0) * (ay1 - ay0) * 3), w: ax1 - ax0, h: ay1 - ay0 };
+        for (let y = 0; y < piece.h; y++) rsrc.data.copy(piece.data, y * piece.w * 3, ((ay0 + y) * rsrc.w + ax0) * 3, ((ay0 + y) * rsrc.w + ax1) * 3);
+        nameScale = Math.min(1, (sR - sL) / ((gx1 - gx0) * kx));
+        for (let y = ay0; y < ay1; y++) for (let x = ax0; x < ax1; x++) { const d = (y * rsrc.w + x) * 3; rsrc.data[d] = G[0]; rsrc.data[d + 1] = G[1]; rsrc.data[d + 2] = G[2]; }
+        const w_ = Math.max(1, Math.trunc(piece.w * nameScale)), h_ = Math.max(1, Math.trunc(piece.h * nameScale)), small = await resize(piece, w_, h_);
+        const ncx = ((sL + sR) / 2 - XR) / kx, ncy = (gy0 + gy1) / 2;
+        const x_ = Math.trunc(Math.min(Math.max(ncx - w_ / 2, 0), rsrc.w - w_)), y_ = Math.trunc(Math.min(Math.max(ncy - h_ / 2, 0), rsrc.h - h_));
+        for (let y = 0; y < h_; y++) small.data.copy(rsrc.data, ((y_ + y) * rsrc.w + x_) * 3, y * w_ * 3, (y + 1) * w_ * 3);
+      }
+    }
+    await place(rsrc, XR, YT, X1, YB, [B, B, 0, B]);
+    fill(P(YT) - P(75), P(YT) - B, P(XR) + P(4), P(X1), G); fill(P(YB) + B, P(YB) + P(75), P(XR) + P(4), P(X1), G);
+    await place(crop(sXF, sYT, sXR, sYB), XF, YT, XR, YB, [0, 0, 0, 0]);                                              // front
+    wx0 = sXF; wy0 = sYT; wkx = (XR - XF) / (sXR - sXF); wky = (YB - YT) / (sYB - sYT);
+  } else {
+    // ── transparent PNG layout (white frame): each picture panel is fitted to its die panel ──
+    await place(crop(cx0, my0, cx1 + 1, my1 + 1), ...CARD, [B, B, P(40) + B, P(40) + B]);
+    const top = crop(fx0, ty0, fx1 + 1, ty1 + 1), ya = YT - (ty1 - ty0 + 1) / sx;
+    await place(top, XF, ya, XR, YT, [0, 0, B, B]); fill(P(TUCK_T) - P(70), P(ya), P(XF) - B, P(XR) + B, median(top, 0, 10));
+    const bot = crop(fx0, by0, fx1 + 1, by1 + 1), yb = YB + (by1 - by0 + 1) / sx;
+    await place(bot, XF, YB, XR, yb, [0, 0, B, B]); fill(P(yb), P(TUCK_B) + P(70), P(XF) - B, P(XR) + B, median(bot, bot.h - 10, bot.h));
+    const left = crop(lx0, my0, lx1 + 1, my1 + 1); await place(left, X0, YT, XF, YB);
+    fill(P(YT) - P(75), P(YT) - B, P(X0), P(XF), median(left, 0, 15)); fill(P(YB) + B, P(YB) + P(75), P(X0), P(XF), median(left, left.h - 15, left.h));
+    // right side: white; elements keep the front's scale; one crossing the top fold is pushed in; the name column is re-centred
+    const SAFE = 3 * MM, R0 = Math.max(0, my0 - 250), R1 = Math.min(sh, my1 + 1);
+    if (cx0 - (fx1 + 1) < 10) throw fail();
+    const objs = findObjs(fx1 + 1, R0, cx0, R1);
+    const rpw = P(X1) - P(XR), rph = P(YB) - P(YT), sPx = K / sx;
+    const right: Img = { data: Buffer.alloc(rpw * rph * 3, 255), w: rpw, h: rph };
+    if (objs.length) {
+      const put = async (b: Obj, cx: number, cy: number, sc = 1) => {
+        const c = crop(fx1 + 1 + b.x0, R0 + b.y0, fx1 + 1 + b.x1, R0 + b.y1);
+        const w = Math.max(1, Math.trunc(c.w * sPx * sc)), h = Math.max(1, Math.trunc(c.h * sPx * sc)), r = await resize(c, w, h);
+        const x0 = Math.min(Math.max(Math.trunc(cx - w / 2), 0), rpw - w), y0 = Math.min(Math.max(Math.trunc(cy - h / 2), 0), rph - h);
+        for (let y = 0; y < h; y++) { const dy = y0 + y; if (dy < 0 || dy >= rph) continue; for (let x = 0; x < w; x++) { const dx = x0 + x; if (dx < 0 || dx >= rpw) continue; for (let ch = 0; ch < 3; ch++) { const d = (dy * rpw + dx) * 3 + ch, v = r.data[(y * w + x) * 3 + ch]; if (v < right.data[d]) right.data[d] = v; } } }
+      };
+      const { col, gx0, gx1, gy0, gy1 } = nameGroup(objs);
+      nameScale = Math.min(1, (sR - sL) * K / ((gx1 - gx0) * sPx), (rph - 2 * NAME_SAFE * K) / ((gy1 - gy0) * sPx));
+      const gcx = (gx0 + gx1) / 2 * sPx, gcy = (R0 + (gy0 + gy1) / 2 - my0) * sPx;
+      const tcx = P((sL + sR) / 2) - P(XR), half = (gy1 - gy0) * sPx * nameScale / 2, tcy = Math.min(Math.max(gcy, NAME_SAFE * K + half), rph - NAME_SAFE * K - half);
+      for (const b of objs) {
+        let cy = (R0 + (b.y0 + b.y1) / 2 - my0) * sPx; const cx = (b.x0 + b.x1) / 2 * sPx, hh = (b.y1 - b.y0) * sPx;
+        if (col.includes(b)) { await put(b, tcx + (cx - gcx) * nameScale, tcy + (cy - gcy) * nameScale, nameScale); continue; }
+        if (cy - hh / 2 < SAFE && cy + hh / 2 < rph - 2) cy += SAFE - (cy - hh / 2);
+        await put(b, cx, cy);
+      }
+    }
+    fill(P(YT) - B, P(YB) + B, P(XR), P(X1) + B, [255, 255, 255]); blit(right, P(XR), P(YT), [0, 0, 0, 0]);
+    await place(crop(fx0, my0, fx1 + 1, my1 + 1), XF, YT, XR, YB, [0, 0, 0, 0]);
+    wx0 = fx0; wy0 = my0; wkx = 1 / sx; wky = (YB - YT) / (my1 - my0 + 1);
+  }
+
+  // ── window: a plain rectangle of straight lines (the design's window, 2.5 mm inside it); only where the figure head or the
+  //    POP bubble reaches into it does the cut leave the rectangle, as one smooth curve. Outer cut, creases and marks never change. ──
+  const ww = P(X1) - P(XF), wh = P(YB) - P(YT), OX = P(XF), OY = P(YT);
+  const sx1 = pyRound(wx0 + (X1 - XF) / wkx), sy1 = pyRound(wy0 + (YB - YT) / wky);
+  const hx0 = Math.max(0, wx0), hy0 = Math.max(0, wy0), hx1 = Math.min(sw, sx1), hy1 = Math.min(sh, sy1), hw0 = hx1 - hx0, hh0 = hy1 - hy0;
+  if (hw0 < 2 || hh0 < 2) throw new PopError('NO_WINDOW', 'The front has no window');
+  const clear = new Uint8Array(hw0 * hh0);
+  for (let y = 0; y < hh0; y++) for (let x = 0; x < hw0; x++) clear[y * hw0 + x] = alpha[(hy0 + y) * sw + hx0 + x] ? 0 : 1;
   const holes = label(clear, hw0, hh0);
-  if (!holes.n) throw new PopError('NO_WINDOW', 'The front has no transparent window');
+  if (!holes.n) throw new PopError('NO_WINDOW', 'The front has no window');
   const sizes = new Int32Array(holes.n + 1); for (let i = 0; i < holes.lab.length; i++) sizes[holes.lab[i]]++;
   let big = 1; for (let k = 2; k <= holes.n; k++) if (sizes[k] > sizes[big]) big = k;
   const holeSrc = Buffer.alloc(hw0 * hh0); for (let i = 0; i < holeSrc.length; i++) holeSrc[i] = holes.lab[i] === big ? 255 : 0;
-  const hw = Math.round(hw0 / sx * K), hh = P(YB) - P(YT);
-  const holeBig = await sharp(holeSrc, { raw: { width: hw0, height: hh0, channels: 1 } }).resize(hw, hh, { fit: 'fill', kernel: 'linear' }).raw().toBuffer({ resolveWithObject: true });
+  const holeBig = await sharp(holeSrc, { raw: { width: hw0, height: hh0, channels: 1 } }).resize(ww, wh, { fit: 'fill', kernel: 'linear' }).raw().toBuffer({ resolveWithObject: true });
   const hc = holeBig.info.channels;
-  // work on the window area only (padded), not the whole sheet
-  const PAD = 90, ax = P(XF) - PAD, ay = P(YT) - PAD, aw = Math.min(W, P(XF) + hw) - P(XF) + 2 * PAD, ah = hh + 2 * PAD;
-  let wm = new Uint8Array(aw * ah);
-  for (let y = 0; y < hh; y++) for (let x = 0; x < aw - 2 * PAD; x++) wm[(y + PAD) * aw + x + PAD] = holeBig.data[(y * hw + x) * hc] > 127 ? 1 : 0;
-  const R = (mm: number) => Math.round(mm * MM);
-  wm = erode(wm, aw, ah, R(WIN_OFFSET_MM));
-  wm = dilate(erode(wm, aw, ah, R(1.5)), aw, ah, R(1.5));          // open: no slivers
-  wm = erode(dilate(wm, aw, ah, R(1.5)), aw, ah, R(1.5));          // close: no tight notches
-  const ly0 = P(WIN_T) - ay, ly1 = P(WIN_B) - ay, lx0w = P(XF) + Math.round(4 * MM) - ax, lx1w = P(WIN_R) - ax;
-  for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) if (y < ly0 || y >= ly1 || x < lx0w || x >= lx1w) wm[y * aw + x] = 0;
-  const traced = traceLargest(wm, aw, ah);
+  let wm = new Uint8Array(ww * wh); for (let i = 0; i < wm.length; i++) wm[i] = holeBig.data[i * hc] > 127 ? 1 : 0;
+  const R = (mm: number) => pyRound(mm * MM);
+  wm = erode(wm, ww, wh, R(WIN_OFFSET_MM));                          // uniform offset inside the design's window
+  wm = dilate(erode(wm, ww, wh, R(1.5)), ww, wh, R(1.5));            // no slivers
+  wm = erode(dilate(wm, ww, wh, R(1.5)), ww, wh, R(1.5));            // no tight notches
+  const ly0 = P(WIN_T) - OY, ly1 = P(WIN_B) - OY, lx0w = pyRound(4 * MM), lx1w = P(WIN_R) - OX;   // the die's own window limits
+  for (let y = 0; y < wh; y++) for (let x = 0; x < ww; x++) if (y < ly0 || y >= ly1 || x < lx0w || x >= lx1w) wm[y * ww + x] = 0;
+  const colN = new Int32Array(ww), rowN = new Int32Array(wh);
+  for (let y = 0; y < wh; y++) for (let x = 0; x < ww; x++) if (wm[y * ww + x]) { colN[x]++; rowN[y]++; }
+  const cmax = Math.max(...colN), rmax = Math.max(...rowN);
+  if (!cmax) throw new PopError('NO_WINDOW', 'The window is too small to cut once it is kept 2.5 mm away from the art');
+  let rx0 = ww, rx1 = -1, ry0 = wh, ry1 = -1;
+  for (let x = 0; x < ww; x++) if (colN[x] > 0.3 * cmax) { if (x < rx0) rx0 = x; rx1 = x; }
+  for (let y = 0; y < wh; y++) if (rowN[y] > 0.3 * rmax) { if (y < ry0) ry0 = y; ry1 = y; }
+  // where the art (+ offset) reaches into the rectangle, rounded so the curve has no fine wiggles
+  const SMOOTH_MM = 8, pad = R(SMOOTH_MM) + 4, iw = ww + 2 * pad, ih = wh + 2 * pad;
+  let intr = new Uint8Array(ww * wh);
+  for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) intr[y * ww + x] = wm[y * ww + x] ? 0 : 1;
+  intr = dilate(erode(intr, ww, wh, R(1.0)), ww, wh, R(1.0));        // ignore hairline differences
+  let ip = new Uint8Array(iw * ih); for (let y = 0; y < wh; y++) ip.set(intr.subarray(y * ww, (y + 1) * ww), (y + pad) * iw + pad);
+  if (o.window !== 'plain') ip = erode(dilate(ip, iw, ih, R(SMOOTH_MM)), iw, ih, R(SMOOTH_MM)); else ip.fill(0);   // staff can force a plain rectangle
+  wm = new Uint8Array(ww * wh);
+  for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) wm[y * ww + x] = ip[(y + pad) * iw + x + pad] ? 0 : 1;
+  const traced = traceLargest(wm, ww, wh);
   if (!traced || traced.pts.length < 8) throw new PopError('NO_WINDOW', 'The window is too small to cut once it is kept 2.5 mm away from the art');
-  // A hole that is a plain rectangle gets the die's plain window (second POP model); a hole shaped around the bubble / head is followed.
-  const bw = traced.box[2] - traced.box[0] + 1, bh = traced.box[3] - traced.box[1] + 1;
-  // Judged on the front panel only (the right side is blank, so the hole always runs on into it).
-  const fr = P(XR) - ax; let fa = 0, fx0w = aw, fx1w = -1, fy0w = ah, fy1w = -1;
-  for (let y = 0; y < ah; y++) for (let x = 0; x < Math.min(aw, fr); x++) if (wm[y * aw + x]) { fa++; if (x < fx0w) fx0w = x; if (x > fx1w) fx1w = x; if (y < fy0w) fy0w = y; if (y > fy1w) fy1w = y; }
-  const rectangular = fa > 0 && fa / ((fx1w - fx0w + 1) * (fy1w - fy0w + 1)) >= 0.97;
-  const window: PopWindow = o.window && o.window !== 'auto' ? o.window : rectangular ? 'plain' : 'traced';
-  const poly = window === 'traced' ? simplify(traced.pts, 0.12 * MM).map(([x, y]) => [x + ax, y + ay] as [number, number]) : [];
-  const winOps = `${GREY}\n1 w\n` + (window === 'plain' ? plainWindowOps() : poly.map(([x, y], i) => `${(x / K).toFixed(3)} ${(PH - y / K).toFixed(3)} ${i === 0 ? 'm' : 'l'}`).join('\n') + '\nh\nS');
+  let cnt = traced.pts;
+  const onEdge = (p: [number, number]) => Math.abs(p[0] - rx0) <= 1 || Math.abs(p[0] - rx1) <= 1 || Math.abs(p[1] - ry0) <= 1 || Math.abs(p[1] - ry1) <= 1;
+  let edge = cnt.map(onEdge); const n = cnt.length;
+  if (!edge.every(Boolean)) { const st = edge.findIndex((e, k) => e && !edge[(k - 1 + n) % n]); if (st > 0) { cnt = [...cnt.slice(st), ...cnt.slice(0, st)]; edge = [...edge.slice(st), ...edge.slice(0, st)]; } }
+  const runs: [boolean, number, number][] = [];
+  for (let i = 0; i < n;) { let j = i; while (j + 1 < n && edge[j + 1] === edge[i]) j++; runs.push([edge[i], i, j]); i = j + 1; }
+  for (const r of runs) if (!r[0] && r[2] - r[1] < 3 * MM) r[0] = true;   // curve runs shorter than 3 mm are just the straight edge
+  const fmt = (p: [number, number]) => `${((p[0] + OX) / K).toFixed(3)} ${(PH - (p[1] + OY) / K).toFixed(3)}`;
+  const ops: string[] = [`${fmt(cnt[0])} m`]; let ncurve = 0;
+  const gauss = (sig: number) => { const rad = Math.trunc(4 * sig + 0.5), k: number[] = []; let s = 0; for (let i = -rad; i <= rad; i++) { const v = Math.exp(-0.5 * (i / sig) ** 2); k.push(v); s += v; } return k.map(v => v / s); };
+  for (const [isEdge, i0, i1] of runs) {
+    const seg = cnt.slice(i0, i1 + 1);
+    if (isEdge) {
+      for (const q of seg.slice(1, -1)) if ((Math.abs(q[0] - rx0) <= 1 || Math.abs(q[0] - rx1) <= 1) && (Math.abs(q[1] - ry0) <= 1 || Math.abs(q[1] - ry1) <= 1)) ops.push(`${fmt(q)} l`);   // rectangle corner
+      ops.push(`${fmt(seg[seg.length - 1])} l`);
+    } else {
+      let full: [number, number][] = [cnt[(i0 - 1 + n) % n], ...seg, cnt[(i1 + 1) % n]];
+      const sg = 2.5 * MM, padn = Math.trunc(3 * sg);
+      if (full.length > padn + 1) {                                   // smooth the curve itself; its ends stay fixed on the rectangle
+        const L = full.length, ext: [number, number][] = [];
+        for (let k = padn; k >= 1; k--) ext.push([2 * full[0][0] - full[k][0], 2 * full[0][1] - full[k][1]]);
+        ext.push(...full);
+        for (let k = 1; k <= padn; k++) ext.push([2 * full[L - 1][0] - full[L - 1 - k][0], 2 * full[L - 1][1] - full[L - 1 - k][1]]);
+        const kern = gauss(sg), rad = (kern.length - 1) / 2, sm: [number, number][] = [];
+        for (let i = padn; i < ext.length - padn; i++) { let ax = 0, ay = 0; for (let t = -rad; t <= rad; t++) { const j = Math.min(ext.length - 1, Math.max(0, i + t)); ax += ext[j][0] * kern[t + rad]; ay += ext[j][1] * kern[t + rad]; } sm.push([ax, ay]); }
+        sm[0] = full[0]; sm[sm.length - 1] = full[L - 1]; full = sm;
+      }
+      const step = Math.max(1, pyRound(4 * MM)); const idx: number[] = [];
+      for (let k = 0; k < full.length - 1; k += step) idx.push(k);
+      if (full.length - 1 - idx[idx.length - 1] < step / 2 && idx.length > 1) idx.pop();
+      const Pts = [...idx, full.length - 1].map(k => full[k]);
+      const E = [Pts[0], ...Pts, Pts[Pts.length - 1]];
+      for (let m = 1; m < E.length - 2; m++) {                        // Catmull-Rom -> cubic Bezier
+        const c1: [number, number] = [E[m][0] + (E[m + 1][0] - E[m - 1][0]) / 6, E[m][1] + (E[m + 1][1] - E[m - 1][1]) / 6];
+        const c2: [number, number] = [E[m + 1][0] - (E[m + 2][0] - E[m][0]) / 6, E[m + 1][1] - (E[m + 2][1] - E[m][1]) / 6];
+        ops.push(`${fmt(c1)} ${fmt(c2)} ${fmt(E[m + 1])} c`);
+      }
+      ncurve++;
+    }
+  }
+  const window: PopWindow = ncurve ? 'traced' : 'plain';
+  const winOps = `${GREY}\n1 w\n` + ops.join('\n') + '\nh\nS';
   const cutOps = POP_CUT_OPS.slice(0, POP_CUT_OPS.indexOf(GREY)) + winOps;
-  const windowMm: [number, number] = window === 'plain' ? [(PLAIN.r - PLAIN.l) / 72 * 25.4, (PLAIN.b - PLAIN.t) / 72 * 25.4] : [bw / MM, bh / MM];
+  const windowMm: [number, number] = [(traced.box[2] - traced.box[0] + 1) / MM, (traced.box[3] - traced.box[1] + 1) / MM];
+  const poly = ops;
+  void FLAT;
 
   // ── keep art only inside the cut outline + 3 mm bleed ──
   const die = drawings(cutOps);
@@ -377,5 +497,5 @@ export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pw}" height="${ph}" viewBox="0 0 ${PW} ${PH}">${lines}${mark(42.5, 42.5, 1, 1)}${mark(892.9, 42.5, -1, 1)}${mark(42.5, 1941.7, 1, -1)}${mark(892.9, 1941.7, -1, -1)}</svg>`;
   const proofPng = await sharp(canvas, { raw: { width: W, height: H, channels: 3 } }).resize(pw, ph, { fit: 'fill' }).composite([{ input: Buffer.from(svg) }]).png({ compressionLevel: 9 }).toBuffer();
 
-  return { printPdf, diecutEps, proofPng, window, windowMm, windowNodes: poly.length, nameScale };
+  return { printPdf, diecutEps, proofPng, window, windowMm, windowNodes: poly.length, nameScale, layout: FLAT ? 'flat' : 'transparent' };
 }

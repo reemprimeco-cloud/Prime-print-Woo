@@ -125,7 +125,7 @@ export function OrdersPage() {
 
 /* ============================== ORDER DETAIL ============================== */
 type OrderFile = { id: number; original_name: string; expired: boolean; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof'; source_id: number | null; bytes: number | null; uv_item: boolean; pop_item: boolean;
-  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; windowMm?: [number, number]; nameScale?: number } | null };
+  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; windowMm?: [number, number]; nameScale?: number } | null };
 /** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
 function OrderFiles({ orderId }: { orderId: number }) {
   const { t } = useLang();
@@ -180,7 +180,7 @@ function OrderFiles({ orderId }: { orderId: number }) {
             {eps && (
               <div className="ofile-row sub">
                 <Scissors size={17} /><span className="ofile-n" dir="ltr">{eps.original_name}</span>
-                <small className="muted">{eps.meta?.window === 'plain' ? t('Plain window', 'نافذة سادة') : t('Window cut around the art', 'نافذة مقصوصة حول التصميم')}{eps.meta?.windowMm ? ` · ${eps.meta.windowMm[0]} × ${eps.meta.windowMm[1]} ${t('mm', 'ملم')}` : ''}</small>
+                <small className="muted">{eps.meta?.layout === 'flat' ? t('Canva layout · ', 'تصميم كانفا · ') : ''}{eps.meta?.window === 'plain' ? t('Straight window', 'نافذة مستقيمة') : t('Window with a curve around the head / bubble', 'نافذة بمنحنى حول الرأس / الفقاعة')}{eps.meta?.windowMm ? ` · ${eps.meta.windowMm[0]} × ${eps.meta.windowMm[1]} ${t('mm', 'ملم')}` : ''}</small>
                 <a className="btn primary sm" href={href(eps)}><Download size={15} />{t('Die-cut file', 'ملف القص')}</a>
               </div>
             )}
@@ -196,8 +196,8 @@ function OrderFiles({ orderId }: { orderId: number }) {
               <div className="ofile-row sub ofile-acts">
                 {busy === f.id ? <span className="xs muted">{t('Preparing… about 10 seconds', 'جارٍ التحضير… نحو 10 ثوانٍ')}</span> : <>
                   <button type="button" className="linkbtn xs" onClick={() => { void makePop(f, 'auto'); }}>{pdf ? t('Make the POP files again', 'أعد تحضير ملفات POP') : t('Make the POP print and die-cut files', 'حضّر ملفات الطباعة والقص للـPOP')}</button>
-                  <button type="button" className="linkbtn xs" onClick={() => { void makePop(f, 'plain'); }}>{t('Plain window', 'نافذة سادة')}</button>
-                  <button type="button" className="linkbtn xs" onClick={() => { void makePop(f, 'traced'); }}>{t('Window cut around the art', 'نافذة حول التصميم')}</button>
+                  <button type="button" className="linkbtn xs" onClick={() => { void makePop(f, 'plain'); }}>{t('Straight window only', 'نافذة مستقيمة فقط')}</button>
+                  <button type="button" className="linkbtn xs" onClick={() => { void makePop(f, 'traced'); }}>{t('Window with curve (as the skill)', 'نافذة بمنحنى (مثل المهارة)')}</button>
                 </>}
               </div>
             )}
