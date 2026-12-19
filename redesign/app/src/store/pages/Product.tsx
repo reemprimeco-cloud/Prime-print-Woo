@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { UPLOAD_MAX_MB } from '../uploadArtwork';
 import { track } from '../../shared/track';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
@@ -121,7 +122,7 @@ export default function ProductPage({ slug }: { slug: string }) {
     const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
     const nm = `\u2068${f.name}\u2069`; // isolate the file name so it never scrambles Arabic text
     if (!ACCEPT.includes(ext)) { setErr(t(`${nm} can’t be used: ${ext ? `.${ext} files are` : 'this file type is'} not supported. Upload a PDF, AI, EPS, TIFF, PNG or JPG.`, `تعذّر استخدام ${nm}: ${ext ? `ملفات .${ext} غير مدعومة` : 'نوع الملف غير مدعوم'}. ارفع ملف PDF أو AI أو EPS أو TIFF أو PNG أو JPG.`)); return; }
-    if (f.size > 200 * 1024 * 1024) { const mb = Math.round(f.size / 1048576); setErr(t(`${nm} is ${mb} MB and the limit is 200 MB. Upload a smaller export, or choose “Send it later”.`, `حجم ${nm} ${mb} ميغابايت والحد الأقصى 200. ارفع نسخة أصغر، أو اختر «أرسله لاحقاً».`)); return; }
+    if (f.size > UPLOAD_MAX_MB * 1048576) { const mb = Math.round(f.size / 1048576); setErr(t(`${nm} is ${mb} MB and the limit is ${UPLOAD_MAX_MB} MB. Save it as a PDF or a compressed JPG, or choose “Send it later” and send it on WhatsApp.`, `حجم ${nm} ${mb} ميغابايت والحد الأقصى ${UPLOAD_MAX_MB}. احفظه كملف PDF أو JPG مضغوط، أو اختر «أرسله لاحقاً» وأرسله على واتساب.`)); return; }
     setErr('');
     setFile({ name: f.name, size: f.size, progress: 100, blob: f });   // the file itself is sent with the order, right after checkout
   };
@@ -287,7 +288,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                           <ul id="file-specs" className="file-specs">
                             <li>{t('Best: a PDF at the product’s size, with 3 mm of extra image past the cut line on every edge (bleed).', 'الأفضل: ملف PDF بمقاس المنتج مع امتداد للتصميم 3 مم خارج خط القص من كل جهة (هامش القص).')}</li>
                             <li>{t('Colours in CMYK, 300 dpi, text converted to outlines.', 'ألوان CMYK ودقة 300 ونصوص محوّلة إلى منحنيات.')}</li>
-                            <li>{t('Also accepted: AI, EPS, TIFF, PNG and JPG, up to 200 MB.', 'نقبل أيضاً AI وEPS وTIFF وPNG وJPG حتى 200 ميغابايت.')}</li>
+                            <li>{t(`Also accepted: AI, EPS, TIFF, PNG and JPG, up to ${UPLOAD_MAX_MB} MB.`, `نقبل أيضاً AI وEPS وTIFF وPNG وJPG حتى ${UPLOAD_MAX_MB} ميغابايت.`)}</li>
                           </ul>
                         )}
                         <input ref={inputRef} type="file" hidden accept={ACCEPT.map(x => '.' + x).join(',')} onChange={e => { const f = e.target.files?.[0]; if (f) accept(f); }} />

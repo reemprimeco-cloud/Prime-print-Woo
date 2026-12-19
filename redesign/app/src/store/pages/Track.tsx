@@ -4,6 +4,7 @@ import { useLang, useMoney } from '../../shared/i18n';
 import { ApiError, api } from '../../shared/api';
 import { go } from '../../shared/router';
 import { useStore } from '../state';
+import { TooLargeError, UPLOAD_MAX_MB, uploadArtwork } from '../uploadArtwork';
 import { A, DownloadList, type DownloadItem } from '../ui';
 
 type View = {
@@ -24,17 +25,18 @@ function ArtworkBox({ number, token, item, onDone }: { number: string; token: st
   const { t, lang } = useLang();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const base = `/orders/${encodeURIComponent(number)}/items/${item.id}/files`, q = `?token=${encodeURIComponent(token)}`;
   const pick = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true); setMsg('');
     try {
-      const plan = await api.post<{ key: string; upload: { url: string; headers: Record<string, string> } }>(`${base}/prepare${q}`, { fileName: f.name, size: f.size, contentType: f.type || 'application/octet-stream' });
-      const put = await fetch(plan.upload.url, { method: 'PUT', headers: plan.upload.headers, body: f });
-      if (!put.ok) throw new Error('upload');
-      await api.post(`${base}/commit${q}`, { key: plan.key, fileName: f.name });
+      if (f.size > UPLOAD_MAX_MB * 1048576) throw new TooLargeError('too large');
+      await uploadArtwork(number, token, item.id, f);
       onDone();
-    } catch (e) { setMsg(e instanceof ApiError ? e.message : t('The upload did not finish. Try again.', 'لم يكتمل الرفع. حاول مرة أخرى.')); }
+    } catch (e) {
+      setMsg(e instanceof TooLargeError
+        ? t(`This file is ${Math.round(f.size / 1048576)} MB and the limit is ${UPLOAD_MAX_MB} MB. Save it as a PDF or a compressed JPG, or send it to us on WhatsApp.`, `حجم الملف ${Math.round(f.size / 1048576)} ميغابايت والحد الأقصى ${UPLOAD_MAX_MB}. احفظه كملف PDF أو JPG مضغوط، أو أرسله لنا على واتساب.`)
+        : e instanceof ApiError ? e.message : t('The upload did not finish. Check your connection and try again.', 'لم يكتمل الرفع. تأكد من الاتصال وحاول مرة أخرى.'));
+    }
     setBusy(false);
   };
   const date = (d: string) => new Date(d).toLocaleDateString(lang === 'ar' ? 'ar-KW' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -43,7 +45,7 @@ function ArtworkBox({ number, token, item, onDone }: { number: string; token: st
       {item.files.map((f, i) => <p key={i} className="small"><Check size={13} /> <span dir="ltr">{f.name}</span> <span className="muted">{f.expired ? t('· removed to save space', '· حُذف لتوفير المساحة') : t(`· kept until ${date(f.expiresAt)}`, `· محفوظ حتى ${date(f.expiresAt)}`)}</span></p>)}
       {item.canUpload && <>
         <label className="btn ghost sm"><input type="file" accept={ACCEPT} hidden disabled={busy} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />{busy ? t('Uploading…', 'جارٍ الرفع…') : item.files.some(f => !f.expired) ? t('Add another file', 'إضافة ملف آخر') : t('Upload your design', 'ارفع تصميمك')}</label>
-        <small className="muted">{t('PDF, PNG, JPG, SVG, AI, PSD, EPS, TIFF or ZIP, up to 200 MB. We keep your file for 3 months after you send it, then delete it.', 'PDF أو PNG أو JPG أو SVG أو AI أو PSD أو EPS أو TIFF أو ZIP حتى 200 ميغابايت. نحتفظ بملفك 3 أشهر بعد رفعه ثم نحذفه.')}</small>
+        <small className="muted">{t(`PDF, PNG, JPG, SVG, AI, PSD, EPS, TIFF or ZIP, up to ${UPLOAD_MAX_MB} MB. We keep your file for 3 months after you send it, then delete it.`, `PDF أو PNG أو JPG أو SVG أو AI أو PSD أو EPS أو TIFF أو ZIP حتى ${UPLOAD_MAX_MB} ميغابايت. نحتفظ بملفك 3 أشهر بعد رفعه ثم نحذفه.`)}</small>
       </>}
       {msg && <p className="field-err" role="alert"><AlertCircle size={14} />{msg}</p>}
     </div>
