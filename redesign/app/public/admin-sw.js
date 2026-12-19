@@ -10,7 +10,7 @@ self.addEventListener('push', e => {
   e.waitUntil((async () => {
     await self.registration.showNotification(String(m.title || 'Prime'), {
       body: String(m.body || ''), tag: m.tag ? String(m.tag) : undefined, renotify: !!m.tag,
-      icon: new URL('img/icon-192.png', scope).href, badge: new URL('img/icon-192.png', scope).href, data: { url },
+      icon: new URL('img/admin-icon-192.png', scope).href, badge: new URL('img/admin-icon-192.png', scope).href, data: { url },
     });
     if (self.navigator.setAppBadge) {
       const shown = await self.registration.getNotifications();
