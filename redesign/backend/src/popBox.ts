@@ -15,7 +15,7 @@ import { POP_CUT_OPS, POP_MARK_OPS, POP_EPS_PROLOG } from './data/popDie.ts';
 import { rgbToCmyk } from './iccCmyk.ts';
 
 const zip = promisify(deflate);
-export class PopError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
+export class PopError extends Error { code: string; detail: Record<string, unknown> = {}; constructor(code: string, message: string) { super(message); this.code = code; } }
 export type PopWindow = 'traced' | 'plain';
 export type PopResult = { printPdf: Buffer; diecutEps: Buffer; proofPng: Buffer; window: PopWindow; windowMm: [number, number]; windowNodes: number; nameScale: number; layout: 'flat' | 'transparent' };
 
@@ -163,30 +163,34 @@ export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string;
   const src = await pipe.raw().toBuffer({ resolveWithObject: true });
   const sw = src.info.width, sh = src.info.height, px = src.data;
   const N = sw * sh;
-  const fail = () => new PopError('PANELS', 'The panels could not be found: the layout needs clear gaps between the left side, front, right side and back card, with the lids above and below the front');
+  const diag: Record<string, unknown> = { w: meta.width, h: meta.height, alpha: meta.hasAlpha, used: [sw, sh] };
+  const fail = () => Object.assign(new PopError('PANELS', 'The panels could not be found: the layout needs clear gaps between the left side, front, right side and back card, with the lids above and below the front'), { detail: diag });
 
   // ── two kinds of layout: a transparent PNG (window = transparent hole, white frame) or a flat Canva export
   //    (light-grey frame between the panels, white window, no transparency). The flat kind is turned into the first kind here. ──
   let opaque = 0; for (let i = 0, s = 3; i < N; i++, s += 4) if (px[s] > 128) opaque++;
-  let frame: Uint8Array | null = null;
+  let frame: Uint8Array | null = null; diag.opaque = Number((opaque / N).toFixed(4));
   if (opaque / N > 0.995) {
     const mn = new Uint8Array(N), spread = new Uint8Array(N);
     for (let i = 0, s = 0; i < N; i++, s += 4) { const r = px[s], g = px[s + 1], b = px[s + 2]; const lo = Math.min(r, g, b); mn[i] = lo; spread[i] = Math.max(r, g, b) - lo; }
     const hist = new Int32Array(256); for (let i = 0; i < N; i++) if (spread[i] <= 2 && mn[i] >= 200 && mn[i] <= 248) hist[mn[i]]++;
     let gcol = 0; for (let v = 1; v < 256; v++) if (hist[v] > hist[gcol]) gcol = v;
+    diag.grey = gcol; diag.greyPx = hist[gcol];
     if (!hist[gcol]) throw fail();
     const exact = new Uint8Array(N), loose = new Uint8Array(N);
     for (let i = 0; i < N; i++) { exact[i] = Math.abs(mn[i] - gcol) <= 2 && spread[i] <= 2 ? 1 : 0; loose[i] = mn[i] >= gcol - 10 && spread[i] <= 6 ? 1 : 0; }
     let core = dilateX(erodeX(exact, sw, sh, 6), sw, sh, 6);          // solid frame bands only, not photo speckle
     { const L = label(core, sw, sh), sz = new Int32Array(L.n + 1); for (let i = 0; i < N; i++) sz[L.lab[i]]++; for (let i = 0; i < N; i++) core[i] = L.lab[i] && sz[L.lab[i]] > 30000 ? 1 : 0; }
     frame = growWithin(core, loose, sw, sh, 9);
+    { let f = 0; for (let i = 0; i < N; i++) f += frame[i]; diag.framePx = f; }
     core = new Uint8Array(0);
     // the window = the biggest white area that does not touch the edge of the picture
     const white = new Uint8Array(N); for (let i = 0; i < N; i++) white[i] = mn[i] > 249 ? 1 : 0;
     const L = label(white, sw, sh), area = new Int32Array(L.n + 1), touch = new Uint8Array(L.n + 1);
     for (let y = 0, i = 0; y < sh; y++) for (let x = 0; x < sw; x++, i++) { const k = L.lab[i]; if (!k) continue; area[k]++; if (x === 0 || y === 0 || x === sw - 1 || y === sh - 1) touch[k] = 1; }
     let best = 0; for (let k = 1; k <= L.n; k++) if (!touch[k] && area[k] > area[best]) best = k;
-    if (!best || area[best] <= 200000) throw new PopError('NO_WINDOW', 'The layout has no white window inside the front');
+    diag.windowPx = best ? area[best] : 0;
+    if (!best || area[best] <= 200000) throw Object.assign(new PopError('NO_WINDOW', 'The layout has no white window inside the front'), { detail: diag });
     for (let i = 0; i < N; i++) if (L.lab[i] === best) px[i * 4 + 3] = 0;   // the grey frame is part of the design and is printed as is
   }
   const FLAT = frame !== null;
@@ -201,15 +205,18 @@ export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string;
   const colMean = (x: number, y0: number, y1: number) => { let n = 0; for (let y = y0; y < y1; y++) n += content[y * sw + x]; return n / Math.max(1, y1 - y0); };
   // ── find the panels ──
   const rows = merge(spans(Array.from({ length: sh }, (_, y) => rowMean(y, 0, sw) > 0.30), 30), 60);
+  diag.rows = rows.slice(0, 6);
   if (!rows.length) throw fail();
   const [my0, my1] = rows.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
   const colspans = (y0: number, y1: number) => merge(spans(Array.from({ length: sw }, (_, x) => colMean(x, Math.max(0, y0), Math.min(sh, y1)) > 0.03), 3), 60).filter(c => c[1] - c[0] > 600);
   const c1 = colspans(my0 + 30, my0 + 230), c2 = colspans(my1 - 230, my1 - 30);
   const cols: Span[] = c1.length === c2.length ? c1.map((p, i) => [Math.max(p[0], c2[i][0]), Math.min(p[1], c2[i][1])]) : c1;
+  diag.cols = { c1, c2 };
   if (cols.length < 3) throw fail();
   const [lx0, lx1] = cols[0], [fx0, fx1] = cols[1], [cx0, cx1] = cols[cols.length - 1];
   const vs = merge(spans(Array.from({ length: sh }, (_, y) => rowMean(y, fx0 + 50, fx1 - 50) > 0.03), 3), 40).filter(c => c[1] - c[0] > 400);
   const tops = vs.filter(s => s[1] < my0), bots = vs.filter(s => s[0] > my1);
+  diag.vs = vs;
   if (!tops.length || !bots.length) throw fail();
   const [ty0, ty1] = tops[tops.length - 1], [by0, by1] = bots[0];
 

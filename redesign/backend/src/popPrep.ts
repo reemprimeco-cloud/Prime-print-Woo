@@ -69,6 +69,7 @@ export async function preparePopFiles(pool: Pool, store: FileStore, fileId: numb
   } catch (e) {
     const reason = e instanceof PopError || e instanceof PdfError ? e.message : 'The layout could not be converted';
     if (!(e instanceof PopError) && !(e instanceof PdfError)) console.error('pop box failed', fileId, e instanceof Error ? e.message : e);
+    if (e instanceof PopError) console.error('pop box layout not read', fileId, e.code, JSON.stringify(e.detail));   // numbers only, for diagnosis
     return note({ status: 'failed', reason });
   }
 }
