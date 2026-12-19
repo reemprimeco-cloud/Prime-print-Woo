@@ -6,10 +6,10 @@ export async function staffBoard(db: Db, limit = 300) {
   const orders = (await db.query<{
     id: number; number: string; stage: string; placed_at: Date; due_at: Date | null; eta: Date | null; delivery_method: 'delivery' | 'pickup' | 'digital'; proof_required: boolean; proof_status: string;
     subtotal: number; discount: number; delivery_fee: number; total: number; contact_name: string; contact_phone: string | null; guest_email: string | null; customer_id: number | null;
-    company_name: string | null; tax_number: string | null; whatsapp_optin: boolean; customer_note: string | null; address_snapshot: unknown; customer_email: string | null;
+    company_name: string | null; tax_number: string | null; whatsapp_optin: boolean; customer_note: string | null; address_snapshot: unknown; customer_email: string | null; is_test: boolean;
   }>(
     `SELECT o.id, o.number, o.stage, o.placed_at, o.due_at, o.eta, o.delivery_method, o.proof_required, o.proof_status, o.subtotal, o.discount, o.delivery_fee, o.total,
-            o.contact_name, o.contact_phone, o.guest_email, o.customer_id, o.company_name, o.tax_number, o.whatsapp_optin, o.customer_note, o.address_snapshot, c.email AS customer_email
+            o.contact_name, o.contact_phone, o.guest_email, o.customer_id, o.company_name, o.tax_number, o.whatsapp_optin, o.customer_note, o.address_snapshot, c.email AS customer_email, o.is_test
        FROM orders o LEFT JOIN customers c ON c.id = o.customer_id ORDER BY o.placed_at DESC, o.id DESC LIMIT $1`, [limit])).rows;
   const ids = orders.map(o => o.id);
   if (!ids.length) return { orders: [], drivers: (await drivers(db)) };
@@ -28,7 +28,7 @@ export async function staffBoard(db: Db, limit = 300) {
     "SELECT e.order_id, e.at, e.kind, e.to_stage, e.note, s.name AS by FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = ANY($1) AND e.kind <> 'note' ORDER BY e.at, e.id", [ids])).rows;
   return {
     orders: orders.map(o => ({
-      id: o.id, number: o.number, stage: o.stage, placedAt: o.placed_at, dueAt: o.due_at, eta: o.eta, deliveryMethod: o.delivery_method, proofRequired: o.proof_required, proofStatus: o.proof_status,
+      id: o.id, number: o.number, test: o.is_test, stage: o.stage, placedAt: o.placed_at, dueAt: o.due_at, eta: o.eta, deliveryMethod: o.delivery_method, proofRequired: o.proof_required, proofStatus: o.proof_status,
       totals: { subtotal: o.subtotal, discount: o.discount, delivery: o.delivery_fee, total: o.total },
       contact: { name: o.contact_name, phone: o.contact_phone, email: o.customer_email ?? o.guest_email, whatsapp: o.whatsapp_optin }, customerNote: o.customer_note,
       company: o.company_name ? { name: o.company_name, taxNumber: o.tax_number } : null, address: o.address_snapshot,

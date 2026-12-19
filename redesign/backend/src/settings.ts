@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { Sealer } from './secrets.ts';
 
 export type FieldDef = { key: string; label: { en: string; ar: string }; secret?: boolean; options?: string[]; placeholder?: string; optional?: boolean };
-export type ProviderDef = { id: string; name: string; purpose: { en: string; ar: string }; fields: FieldDef[]; usedBy: 'payments' | 'email' | 'marketing' | 'accounting' };
+export type ProviderDef = { id: string; name: string; purpose: { en: string; ar: string }; fields: FieldDef[]; usedBy: 'payments' | 'email' | 'marketing' | 'accounting' | 'testing'; minLength?: number };
 
 /** What the admin "Integrations" page offers. Secret fields are write-only: the server never sends them back. */
 export const PROVIDERS: ProviderDef[] = [
@@ -51,6 +51,9 @@ PROVIDERS.push({ id: 'primeflow', name: 'Prime Flow', usedBy: 'accounting',
     { key: 'secret', label: { en: 'Shared secret (WOOCOMMERCE_WEBHOOK_SECRET)', ar: 'السر المشترك (WOOCOMMERCE_WEBHOOK_SECRET)' }, secret: true },
     { key: 'sync_from', label: { en: 'Send orders paid from (YYYY-MM-DD)', ar: 'إرسال الطلبات المدفوعة من تاريخ' }, placeholder: '2026-12-19', optional: true },
   ] });
+PROVIDERS.push({ id: 'testorders', name: 'Test orders', usedBy: 'testing',
+  purpose: { en: 'Type this code in the cart code box to place an order without paying. The order lands on the board marked TEST and is never sent to QuickBooks, Prime Flow or Meta.', ar: 'اكتبي هذا الكود في خانة كود الخصم بالسلة لإرسال طلب بدون دفع. يصل الطلب إلى لوحة الطلبات بعلامة «تجريبي» ولا يُرسل إلى QuickBooks أو Prime Flow أو Meta.' },
+  fields: [{ key: 'code', label: { en: 'Test code (at least 10 letters or numbers)', ar: 'كود التجربة (10 أحرف أو أرقام على الأقل)' }, secret: true }] });
 export const providerDef = (id: string) => PROVIDERS.find(p => p.id === id);
 
 const TTL_MS = 30_000;
@@ -97,6 +100,7 @@ export function createSettings(pool: Pool, sealer: Sealer) {
         const val = raw.trim();
         if (!val) continue;
         if (val.length > 600 || /[\r\n\0]/.test(val)) throw new Error(`${f.label.en} is not valid`);
+        if (provider === 'testorders' && !/^[A-Za-z0-9-]{10,40}$/.test(val)) throw new Error('The test code needs 10 to 40 letters, numbers or dashes');
         if (f.options && !f.options.includes(val)) throw new Error(`${f.label.en} must be one of ${f.options.join(', ')}`);
         await pool.query(
           `INSERT INTO integration_settings (provider, key, value_enc, updated_by) VALUES ($1,$2,$3,$4)

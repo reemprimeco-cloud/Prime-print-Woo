@@ -7,7 +7,7 @@ import { products, type Address, type Product, type Selection, priceOf } from '.
 /** `custom` carries a price calculated outside the option matrix (paper bags). */
 export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string }; custom?: { total: number; qty: number; spec: (string | L10n)[]; api?: Record<string, unknown> } };
 export type ReorderResponse = { lines: { line: { productId: number; qty: number; [k: string]: unknown }; total: number; qty: number; spec: { value: L10n }[] | null }[]; skipped: { name: L10n; reason: string }[] };
-export type PlacedOrder = { number: string; total: number; method: 'upayments' | 'deema'; lines: CartLine[]; address?: Address; pickup: boolean; email: string; accessToken?: string };
+export type PlacedOrder = { number: string; total: number; method: 'upayments' | 'deema'; lines: CartLine[]; address?: Address; pickup: boolean; email: string; accessToken?: string; test?: boolean };
 
 /** Sign-in is by email (password or a 6-digit email code), plus Sign in with
  *  Apple, which App Store review requires once the store ships as an iOS app.
@@ -22,6 +22,9 @@ type Ctx = {
   subtotal: number;
   coupon: string | null;
   setCoupon: (c: string | null) => void;
+  /** The owner's test code, accepted by the server: checkout places the order without the payment gateway. Kept in memory only. */
+  testCode: string | null;
+  setTestCode: (c: string | null) => void;
   discount: number;
   user: User | null;
   signIn: (u: User) => void;
@@ -52,6 +55,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     { key: 'seed-1', productId: 101, sel: { qty: '500', size: '9x5', paper: 'st400', sides: 's2', finish: 'round' }, artwork: { kind: 'upload', file: 'bloom-cafe-cards.pdf' } },
   ]);
   const [coupon, setCoupon] = useState<string | null>(null);
+  const [testCode, setTestCode] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [addresses, setAddresses] = useState<Address[]>(connected ? [] : [
     { id: 'home', label: 'Home', governorate: 'hawalli', area: 'Salmiya', block: '10', street: 'Baghdad St', avenue: '3', house: '27', floor: '2', apartment: '5', isDefault: true },
@@ -75,7 +79,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const subtotal = cart.reduce((s, l) => s + lineView(l).total, 0);
     const discount = coupon ? Math.round(subtotal * (COUPONS[coupon] ?? 0) * 1000) / 1000 : 0;
     return {
-      cart, subtotal, coupon, setCoupon, discount, user, addresses, lastOrder, setLastOrder, toast, showToast,
+      cart, subtotal, coupon, setCoupon, testCode, setTestCode, discount, user, addresses, lastOrder, setLastOrder, toast, showToast,
       add: (p, sel, artwork, custom) => { track('AddToCart', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: custom?.total ?? p.tiers[0]?.[1] ?? 0 }); setCart(c => [...c, { key: `${p.id}-${Date.now()}`, productId: p.id, sel: { ...sel }, artwork, custom }]); },
       remove: key => setCart(c => c.filter(l => l.key !== key)),
       clear: () => { setCart([]); setCoupon(null); },
@@ -96,7 +100,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }),
       removeAddress: id => setAddresses(list => list.filter(x => x.id !== id)),
     };
-  }, [cart, coupon, user, addresses, lastOrder, toast, showToast]);
+  }, [cart, coupon, testCode, user, addresses, lastOrder, toast, showToast]);
 
   return <C.Provider value={value}>{children}</C.Provider>;
 }

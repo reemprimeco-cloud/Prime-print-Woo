@@ -78,7 +78,7 @@ export function OrdersPage() {
                         <motion.article key={o.id} layout layoutId={`o-${o.id}`} className={`kcard ${o.late ? 'late' : ''}`} draggable onDragStart={() => setDragId(o.id)} onDragEnd={() => { setDragId(null); setOver(null); }}
                           initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .96 }} transition={{ duration: .2 }}>
                           <A to={`orders/${o.id}`} className="kc-link">
-                            <div className="kc-top"><b className="num">{o.number}</b>{o.late && <Pill tone="danger">{t('Late', 'متأخر')}</Pill>}</div>
+                            <div className="kc-top"><b className="num">{o.number}</b>{o.test && <Pill tone="info">{t('Test', 'تجريبي')}</Pill>}{o.late && <Pill tone="danger">{t('Late', 'متأخر')}</Pill>}</div>
                             <span className="kc-name">{name(o)}</span>
                             <div className="kc-items"><img src={img(o.items[0].img)} alt="" /><span className="small muted clamp2">{o.items.map(i => `${tx(i.name)} ×${i.qty}`).join(', ')}</span></div>
                             <div className="kc-foot"><span className="num">{money(o.total)}</span><span className={`paytag ${o.payment.method}`}>{tx(PAY[o.payment.method])}</span><span className="muted small"><Clock size={12} /> {hoursAgo(o.created)}{t('h', 'س')}</span></div>
@@ -105,7 +105,7 @@ export function OrdersPage() {
                 {filtered.map(o => (
                   <tr key={o.id} onClick={e => { if ((e.target as HTMLElement).tagName !== 'INPUT') go(`orders/${o.id}`); }} className="clickable">
                     <td><input type="checkbox" aria-label={o.number} checked={sel.includes(o.id)} onChange={e => setSel(s => e.target.checked ? [...s, o.id] : s.filter(x => x !== o.id))} /></td>
-                    <td><b className="num">{o.number}</b><small className="muted block">{date(o.created, true)}</small></td>
+                    <td><b className="num">{o.number}</b>{o.test && <> <Pill tone="info">{t('Test', 'تجريبي')}</Pill></>}<small className="muted block">{date(o.created, true)}</small></td>
                     <td>{name(o)}</td>
                     <td className="small">{o.items.map(i => tx(i.name)).join(', ')}</td>
                     <td><StagePill s={o.stage} /></td>
@@ -254,7 +254,7 @@ function OrderView({ o }: { o: Order }) {
   return (
     <>
       <button type="button" className="back" onClick={() => go('orders')}><ArrowLeft size={16} className="flip" />{t('Orders', 'الطلبات')}</button>
-      <PageHead title={o.number} sub={`${date(o.created, true)} · ${lang === 'ar' ? c.nameAr : c.name}`}
+      <PageHead title={o.test ? `${o.number} · ${t('TEST', 'تجريبي')}` : o.number} sub={`${o.test ? t('Test order, no payment taken · ', 'طلب تجريبي بدون دفع · ') : ''}${date(o.created, true)} · ${lang === 'ar' ? c.nameAr : c.name}`}
         actions={<>
           <button type="button" className="btn ghost" onClick={() => setTicket(true)}><Printer size={16} />{t('Job ticket', 'بطاقة العمل')}</button>
           <button type="button" className="btn ghost" onClick={() => setInvoice(true)}><Receipt size={16} />{t('Invoice', 'الفاتورة')}</button>

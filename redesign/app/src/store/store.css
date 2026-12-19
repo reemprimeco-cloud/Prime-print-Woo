@@ -695,6 +695,8 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 /* Connected test site */
 .test-box { border: 1px dashed var(--sky-ink); background: #F3F8FB; border-radius: 14px; padding: 14px 16px; display: grid; gap: 10px; justify-items: start; margin: 16px 0; }
 .test-box p { margin: 0; }
+.test-box b { display: inline-flex; align-items: center; gap: 6px; }
+.test-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 8px 0; padding: 8px 12px; border: 1px dashed var(--sky-ink); background: #F3F8FB; border-radius: 10px; color: var(--ink); font-size: 14px; }
 .track-steps { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 8px; }
 .track-steps li { display: flex; align-items: center; gap: 10px; color: var(--ink-2); min-height: 36px; }
 .track-steps li span { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line-2); display: grid; place-items: center; font-size: 13px; }

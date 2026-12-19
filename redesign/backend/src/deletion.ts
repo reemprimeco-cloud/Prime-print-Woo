@@ -30,10 +30,10 @@ async function removeOrderFiles(pool: Pool, orderIds: number[], store?: FileStor
 
 /** Deletes one order with its items, payments, files and history. A paid order is accounting: only allowed when the site is in test mode. */
 export async function deleteOrder(pool: Pool, id: number, o: { testMode: boolean; orderFiles?: FileStore | null }) {
-  const row = (await pool.query<{ number: string; paid: boolean }>(
-    "SELECT number, EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.status IN ('paid', 'partially_refunded', 'refunded')) AS paid FROM orders WHERE id = $1", [id])).rows[0];
+  const row = (await pool.query<{ number: string; paid: boolean; is_test: boolean }>(
+    "SELECT number, is_test, EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.status IN ('paid', 'partially_refunded', 'refunded')) AS paid FROM orders WHERE id = $1", [id])).rows[0];
   if (!row) throw new DeleteError('NOT_FOUND', 'Order not found');
-  if (row.paid && !o.testMode) throw new DeleteError('BLOCKED', 'This order has a payment. Cancel it and refund instead; paid orders are accounting records and are kept.');
+  if (row.paid && !o.testMode && !row.is_test) throw new DeleteError('BLOCKED', 'This order has a payment. Cancel it and refund instead; paid orders are accounting records and are kept.');
   await removeOrderFiles(pool, [id], o.orderFiles);
   await pool.query('DELETE FROM notifications WHERE order_id = $1', [id]);
   await pool.query('DELETE FROM orders WHERE id = $1', [id]);

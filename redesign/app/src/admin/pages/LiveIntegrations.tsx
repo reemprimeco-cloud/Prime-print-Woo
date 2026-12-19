@@ -6,12 +6,13 @@ import { Field, Modal, PageHead, Pill, useAdmin } from '../ui';
 
 /** The real "Integrations" page: the owner types keys here, the server stores them encrypted and never sends them back. */
 type FieldView = { key: string; label: { en: string; ar: string }; secret: boolean; options?: string[]; placeholder?: string; optional: boolean; set: boolean; value?: string; last4?: string };
-type Provider = { id: string; name: string; purpose: { en: string; ar: string }; usedBy: 'payments' | 'email' | 'marketing' | 'accounting'; ready: boolean; fields: FieldView[] };
+type Provider = { id: string; name: string; purpose: { en: string; ar: string }; usedBy: 'payments' | 'email' | 'marketing' | 'accounting' | 'testing'; ready: boolean; fields: FieldView[] };
 type Payload = { integrations: Provider[]; urls: { upaymentsWebhook: string; deemaWebhook: string } | null; testMode: boolean };
 
 const GROUPS: { id: Provider['usedBy']; en: string; ar: string }[] = [
   { id: 'accounting', en: 'Accounting and production', ar: 'المحاسبة والإنتاج' },
   { id: 'payments', en: 'Payment gateways', ar: 'بوابات الدفع' }, { id: 'email', en: 'Email', ar: 'البريد الإلكتروني' }, { id: 'marketing', en: 'Marketing and tracking', ar: 'التسويق والتتبّع' },
+  { id: 'testing', en: 'Testing', ar: 'التجربة' },
 ];
 const MARK: Record<string, { m: string; c: string }> = { upayments: { m: 'U', c: '#1A73E8' }, deema: { m: 'D', c: '#D9576A' }, resend: { m: '@', c: '#10254A' }, meta: { m: 'f', c: '#1877F2' }, quickbooks: { m: 'Q', c: '#2CA01C' }, primeflow: { m: 'P', c: '#10254A' } };
 const OPTION_LABEL: Record<string, { en: string; ar: string }> = {

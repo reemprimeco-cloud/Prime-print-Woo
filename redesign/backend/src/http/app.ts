@@ -9,7 +9,7 @@ import { createSession, destroySession, findSession, tokenHash } from '../auth/s
 import { can, type Role } from '../auth/permissions.ts';
 import { loadCatalog } from '../catalog.ts';
 import { createOrder, OrderError } from '../orders.ts';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '../storage.ts';
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
@@ -80,6 +80,8 @@ const orderBody = z.object({
   delivery: z.discriminatedUnion('method', [z.object({ method: z.literal('delivery'), address }), z.object({ method: z.literal('pickup') }), z.object({ method: z.literal('digital') })]),
   couponCode: z.string().max(40).optional(), paymentMethod: z.enum(['knet', 'card', 'deema']), proofRequested: z.boolean().optional(), whatsappOptin: z.boolean().optional(),
   customerNote: z.string().max(1000).optional(),
+  /** The owner's test code (admin › Integrations › Test orders): the order is placed without the payment gateway. */
+  testCode: z.string().trim().max(60).optional(),
   /** Only sent by the browser when the visitor accepted tracking. */
   tracking: z.object({ consent: z.literal(true), fbp: z.string().max(120).optional(), fbc: z.string().max(200).optional(), url: z.string().max(500).optional(), utm: z.record(z.string().max(40), z.string().max(120)).optional() }).strict().optional(),
   company: z.object({ name: z.string().max(150), taxNumber: z.string().max(50).optional() }).optional(),
@@ -201,6 +203,13 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const pfDeps = () => (config.settings ? { pool, settings: config.settings, siteUrl: config.payments?.publicUrl ?? config.marketing?.siteUrl ?? '', linkSecret: config.codePepper } : null);
   /** Pushes paid orders to the Prime Flow production board. Same rule as QuickBooks: never in the way of the payment; failures stay queued. */
   const toPrimeFlow = async () => { const d = pfDeps(); if (!d || !d.siteUrl) return; try { await Promise.race([runPrimeFlow(d, { limit: 3 }), new Promise(r => setTimeout(r, 12_000))]); } catch (e) { console.error('primeflow hook failed', e instanceof Error ? e.message : e); } };
+  /** True when `code` is the owner's test-order code. Case-insensitive, compared in constant time; no code saved means no test orders. */
+  const isTestCode = async (code: string | undefined) => {
+    const saved = code ? await config.settings?.get('testorders', 'code') : undefined;
+    if (!saved || !code) return false;
+    const h = (s: string) => createHash('sha256').update(s.trim().toUpperCase()).digest();
+    return timingSafeEqual(h(saved), h(code));
+  };
   const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await Promise.all([toQuickBooks(), toPrimeFlow()]); };
   /** Sends whatever the order flow queued. Never lets an email problem break the request that triggered it. */
   const flushMail = async () => { try { await config.mail?.flush(); } catch (e) { console.error('email flush failed', e instanceof Error ? e.message : e); } };
@@ -312,6 +321,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       `SELECT r.flat_price, r.free_over FROM shipping_rates r JOIN carriers c ON c.id = r.carrier_id JOIN shipping_zone_countries z ON z.zone_id = r.zone_id
         WHERE z.country_code = 'KW' AND c.key = 'own_drivers' AND c.enabled AND r.enabled AND r.mode = 'flat' LIMIT 1`).then(r => r.rows[0] ? { flat: r.rows[0].flat_price, freeOver: r.rows[0].free_over } : undefined);
     let coupon;
+    if (b.couponCode && await isTestCode(b.couponCode)) return c.json({ lines, totals: priceCart(catalog, b.lines as OrderLineInput[], { delivery: rate }), testOrder: true });
     if (b.couponCode) {
       const k = (await pool.query<{ code: string; kind: 'percent' | 'fixed'; amount: number; min_subtotal: number | null; starts_at: Date | null; ends_at: Date | null; active: boolean }>(
         'SELECT code, kind, amount, min_subtotal, starts_at, ends_at, active FROM coupons WHERE code = $1', [b.couponCode])).rows[0];
@@ -327,14 +337,24 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const body = orderBody.parse(await c.req.json());
     const key = c.req.header('idempotency-key')?.slice(0, 100);
     const uid = await customerId(c);
-    const { tracking, ...orderInput } = body;
+    const { tracking: tracked, testCode, ...orderInput } = body;
+    const test = testCode != null;
+    if (test && (limited(c, 'testcode', 10) || !(await isTestCode(testCode)))) throw new FlowError('FORBIDDEN', 'This test code is not valid');
+    const tracking = test ? undefined : tracked;                  // a test order is never reported to Meta
+    if (test) orderInput.couponCode = undefined;
     const ip = config.trustProxy ? c.req.header('x-forwarded-for')?.split(',')[0].trim() : undefined;
     const out = await withTx(pool, async db => {
       const made = await createOrder(db, { ...orderInput, lines: orderInput.lines as OrderLineInput[], customerId: uid, idempotencyKey: key });
       if (tracking && !made.duplicate) await db.query('UPDATE orders SET tracking = $2 WHERE number = $1', [made.number, JSON.stringify({ ...tracking, ip, ua: c.req.header('user-agent')?.slice(0, 300) })]);
+      if (test && !made.duplicate) {                              // no gateway: marked paid as a test, so the whole flow after payment can be tried
+        await db.query('UPDATE orders SET is_test = true WHERE id = $1', [made.orderId]);
+        await db.query("UPDATE payments SET method = 'other', gateway = 'test' WHERE order_id = $1 AND status = 'pending'", [made.orderId]);
+        await simulatePaid(db, made.orderId);
+      }
       return made;
     });
-    return c.json({ order: out }, out.duplicate ? 200 : 201);
+    if (test) await flushMail();
+    return c.json({ order: { ...out, test } }, out.duplicate ? 200 : 201);
   });
   const store: FileStore | null = config.fileStore ?? (config.digitalDir ? localStore(config.digitalDir) : null);
   /** Download of a paid digital product. The long random token in the link is the credential; it expires and has a download limit. */

@@ -155,7 +155,7 @@ export async function runSync(d: QbDeps, opts: { limit?: number; retryFailed?: b
   if (opts.retryFailed) await d.pool.query("UPDATE quickbooks_sync SET status = 'pending', attempts = 0, next_try_at = now() WHERE status = 'failed'");
   const queued = (await d.pool.query(
     `INSERT INTO quickbooks_sync (order_id) SELECT DISTINCT o.id FROM orders o JOIN payments p ON p.order_id = o.id AND p.status IN ('paid','partially_refunded','refunded')
-      WHERE p.paid_at >= $1::date AND NOT EXISTS (SELECT 1 FROM quickbooks_sync s WHERE s.order_id = o.id) ON CONFLICT DO NOTHING`, [k.syncFrom])).rowCount ?? 0;
+      WHERE p.paid_at >= $1::date AND NOT o.is_test AND NOT EXISTS (SELECT 1 FROM quickbooks_sync s WHERE s.order_id = o.id) ON CONFLICT DO NOTHING`, [k.syncFrom])).rowCount ?? 0;
   const due = (await d.pool.query<{ order_id: number; attempts: number }>(
     `UPDATE quickbooks_sync SET next_try_at = now() + interval '10 minutes'
       WHERE order_id IN (SELECT order_id FROM quickbooks_sync WHERE status IN ('pending','failed') AND attempts < $1 AND next_try_at <= now() ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)

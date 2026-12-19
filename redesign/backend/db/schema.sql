@@ -366,6 +366,7 @@ CREATE SEQUENCE order_number_seq START 10500;      -- continues after the last W
 CREATE TABLE orders (
   id               bigserial PRIMARY KEY,
   number           text UNIQUE NOT NULL DEFAULT ('PP-' || nextval('order_number_seq')),
+  is_test          boolean NOT NULL DEFAULT false,           -- placed with the owner's test code: no payment taken, never sent to accounting, Prime Flow or Meta
   customer_id      bigint REFERENCES customers(id) ON DELETE SET NULL,   -- NULL for guest checkout: an account is optional
   guest_email      citext,
   contact_name     text NOT NULL DEFAULT '',                 -- who to reach about this order (guests have no customer row)

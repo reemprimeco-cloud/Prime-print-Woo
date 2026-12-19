@@ -91,7 +91,7 @@ export async function runPrimeFlow(d: PfDeps, opts: { limit?: number; retryFaile
   if (opts.retryFailed) await d.pool.query("UPDATE primeflow_sync SET status = 'pending', attempts = 0, next_try_at = now() WHERE status = 'failed'");
   const queued = (await d.pool.query(
     `INSERT INTO primeflow_sync (order_id) SELECT DISTINCT o.id FROM orders o JOIN payments p ON p.order_id = o.id AND p.status IN ('paid','partially_refunded')
-      WHERE p.paid_at >= $1::date AND o.delivery_method::text <> 'digital' AND o.stage::text <> 'cancelled' AND NOT EXISTS (SELECT 1 FROM primeflow_sync s WHERE s.order_id = o.id) ON CONFLICT DO NOTHING`, [k.syncFrom])).rowCount ?? 0;
+      WHERE p.paid_at >= $1::date AND NOT o.is_test AND o.delivery_method::text <> 'digital' AND o.stage::text <> 'cancelled' AND NOT EXISTS (SELECT 1 FROM primeflow_sync s WHERE s.order_id = o.id) ON CONFLICT DO NOTHING`, [k.syncFrom])).rowCount ?? 0;
   const due = (await d.pool.query<{ order_id: number; attempts: number }>(
     `UPDATE primeflow_sync SET next_try_at = now() + interval '10 minutes'
       WHERE order_id IN (SELECT order_id FROM primeflow_sync WHERE status IN ('pending','failed') AND attempts < $1 AND next_try_at <= now() ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)

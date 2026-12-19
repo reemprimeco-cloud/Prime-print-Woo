@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { AlertCircle, Building2, Check, CheckCircle2, FileDown, FileText, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck } from 'lucide-react';
+import { AlertCircle, Building2, Check, CheckCircle2, FileDown, FileText, FlaskConical, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { governorates, img, type Address } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -18,14 +18,14 @@ const DELIVERY_FEE = 2;
 export function CartPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
-  const { cart, remove, subtotal: localSub, coupon, setCoupon, discount: localDisc } = useStore();
+  const { cart, remove, subtotal: localSub, coupon, setCoupon, testCode, setTestCode, discount: localDisc } = useStore();
   const { subtotal, discount } = useDisplayTotals(cart, coupon, 'delivery', { subtotal: localSub, discount: localDisc, delivery: 0 });
   const [code, setCode] = useState(coupon ?? '');
   const [cErr, setCErr] = useState('');
   const apply = async () => {
     const c = code.trim().toUpperCase();
     if (!c) return;
-    if (connected) { const err = await checkCoupon(c, cart); if (err) setCErr(err); else { setCoupon(c); setCErr(''); } return; }
+    if (connected) { const r = await checkCoupon(c, cart); if (r.err) setCErr(r.err); else if (r.test) { setTestCode(c); setCoupon(null); setCode(''); setCErr(''); } else { setCoupon(c); setCErr(''); } return; }
     if (COUPONS[c]) { setCoupon(c); setCErr(''); } else setCErr(t('That code is not valid or has expired.', 'الكود غير صالح أو منتهي الصلاحية.'));
   };
   if (!cart.length) return <div className="wrap page"><Empty title={t('Your cart is empty', 'سلتك فارغة')} body={t('Start with business cards or stickers. Prices update live as you choose.', 'ابدأ ببطاقات الأعمال أو الملصقات، والأسعار تتحدّث مباشرة مع اختياراتك.')} action={<A to="shop" className="btn primary">{t('Browse products', 'تصفّح المنتجات')}</A>} /></div>;
@@ -63,7 +63,8 @@ export function CartPage() {
           </div>
           {cErr && <p className="field-err" role="alert"><AlertCircle size={15} />{cErr}</p>}
           {coupon && <p className="ok-note"><Check size={15} />{t(`${coupon} applied`, `تم تطبيق ${coupon}`)} <button type="button" className="linkbtn" onClick={() => { setCoupon(null); setCode(''); }}>{t('Remove', 'إزالة')}</button></p>}
-          <p className="muted xsmall">{t('Try PRIME10 for the demo.', 'جرّب PRIME10 في النموذج.')}</p>
+          {testCode && <p className="test-note"><FlaskConical size={15} />{t('Test mode: this order skips payment.', 'وضع التجربة: هذا الطلب بدون دفع.')} <button type="button" className="linkbtn" onClick={() => setTestCode(null)}>{t('Turn off', 'إيقاف')}</button></p>}
+          {!connected && <p className="muted xsmall">{t('Try PRIME10 for the demo.', 'جرّب PRIME10 في النموذج.')}</p>}
           <dl className="totals">
             <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(subtotal)}</dd></div>
             {discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(discount)}</dd></div>}
@@ -102,7 +103,7 @@ function Field({ id, label, error, children, hint, optional }: { id: string; lab
 export function CheckoutPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
-  const { cart, subtotal: localSub, discount: localDisc, coupon, user, addresses, saveAddress, setLastOrder, clear } = useStore();
+  const { cart, subtotal: localSub, discount: localDisc, coupon, testCode, user, addresses, saveAddress, setLastOrder, clear } = useStore();
   const attempt = useRef(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now()));
   const saved = addresses.find(a => a.isDefault) ?? addresses[0];
   const [useSaved, setUseSaved] = useState<string>(saved ? saved.id : 'new');
@@ -141,13 +142,14 @@ export function CheckoutPage() {
         contact: { email: f.email.trim(), name: f.name.trim(), phone },
         lines: cart.map(toOrderLine),
         delivery: digitalOnly ? { method: 'digital' } : pickup || !address ? { method: 'pickup' } : { method: 'delivery', address: { governorateId: gi + 1, areaId: (gi + 1) * 100 + ai + 1, block: address.block, street: address.street, avenue: address.avenue || undefined, house: address.house || undefined, floor: address.floor || undefined, apartment: address.apartment || undefined, notes: address.notes || undefined, recipient: f.name.trim(), phone } },
-        couponCode: coupon ?? undefined, paymentMethod: f.pay === 'deema' ? 'deema' : 'knet', whatsappOptin: f.whatsapp,
+        couponCode: testCode ? undefined : coupon ?? undefined, paymentMethod: !testCode && f.pay === 'deema' ? 'deema' : 'knet', whatsappOptin: f.whatsapp, testCode: testCode ?? undefined,
         company: f.company ? { name: f.companyName.trim(), taxNumber: f.crn.trim() || undefined } : undefined,
-        tracking: trackingForOrder(),
+        tracking: testCode ? undefined : trackingForOrder(),
       }, { 'Idempotency-Key': attempt.current });
       if (!pickup && useSaved === 'new' && f.remember && address) saveAddress(address);
-      setLastOrder({ number: order.number, total: order.total, method: f.pay as 'upayments' | 'deema', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken });
+      setLastOrder({ number: order.number, total: order.total, method: f.pay === 'deema' && !testCode ? 'deema' : 'upayments', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken, test: !!order.test });
       clear();
+      if (order.test) { go('order-received'); return; }
       // With keys saved, the customer pays on the gateway's page. Without (test site), the confirmation page offers the test button.
       forgetPublicConfig();   // read fresh: keys may have been saved after this page was opened
       const cfg = await publicConfig();
@@ -176,7 +178,7 @@ export function CheckoutPage() {
       if (!f.house.trim()) e.house = t('House or building is required.', 'رقم المنزل أو المبنى مطلوب.');
     }
     if (f.company && f.companyName.trim().length < 2) e.companyName = t('Enter the company name for the invoice.', 'اكتب اسم الشركة للفاتورة.');
-    if (!f.pay) e.pay = t('Choose how you want to pay.', 'اختر طريقة الدفع.');
+    if (!f.pay && !testCode) e.pay = t('Choose how you want to pay.', 'اختر طريقة الدفع.');
     if (!f.terms) e.terms = t('Please accept the terms to continue.', 'يرجى الموافقة على الشروط للمتابعة.');
     return e;
   };
@@ -309,6 +311,7 @@ export function CheckoutPage() {
 
           <section className="co-sec">
             <h2><span className="co-n num">4</span>{t('Payment', 'الدفع')}</h2>
+            {testCode && <p className="test-note"><FlaskConical size={15} />{t('Test mode is on: no payment is taken, so you do not need to choose a method.', 'وضع التجربة مفعّل: لن يُؤخذ أي مبلغ، فلا حاجة لاختيار طريقة الدفع.')}</p>}
             <div className={`pay-rows ${errors.pay ? 'has-err' : ''}`} role="radiogroup" aria-label={t('Payment method', 'طريقة الدفع')} id="f-pay" tabIndex={-1}>
               <button type="button" role="radio" aria-checked={f.pay === 'upayments'} className={`pay-row ${f.pay === 'upayments' ? 'on' : ''}`} onClick={() => set('pay', 'upayments')}>
                 <span className="radio" />
@@ -339,9 +342,9 @@ export function CheckoutPage() {
             <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(total)}</dd></div>
           </dl>
           <button type="submit" className="btn primary block lg" disabled={busy}>
-            {busy ? <span className="spinner" aria-label={t('Processing', 'جارٍ المعالجة')} /> : <><Lock size={16} />{f.pay === 'deema' ? t(`Pay ${money(total / 4)} with Deema`, `ادفع ${money(total / 4)} مع ديما`) : t(`Pay ${money(total)}`, `ادفع ${money(total)}`)}</>}
+            {busy ? <span className="spinner" aria-label={t('Processing', 'جارٍ المعالجة')} /> : testCode ? <><FlaskConical size={16} />{t('Place test order', 'إرسال طلب تجريبي')}</> : <><Lock size={16} />{f.pay === 'deema' ? t(`Pay ${money(total / 4)} with Deema`, `ادفع ${money(total / 4)} مع ديما`) : t(`Pay ${money(total)}`, `ادفع ${money(total)}`)}</>}
           </button>
-          <p className="muted xsmall center">{lang === 'ar' ? 'سيتم تحويلك إلى صفحة الدفع الآمنة.' : 'You will be taken to the secure payment page.'}</p>
+          <p className="muted xsmall center">{testCode ? t('Test order: no payment page. It goes straight to the order board marked TEST.', 'طلب تجريبي: بدون صفحة دفع. يصل مباشرة إلى لوحة الطلبات بعلامة «تجريبي».') : lang === 'ar' ? 'سيتم تحويلك إلى صفحة الدفع الآمنة.' : 'You will be taken to the secure payment page.'}</p>
           <WaLink className="btn quiet block" text={t(`Hi Prime Printing, I need help with checkout (${money(total)}).`, `مرحباً برايم للطباعة، أحتاج مساعدة في إتمام الطلب (${money(total)}).`)}>{t('Need help? Ask on WhatsApp', 'تحتاج مساعدة؟ اسألنا عبر واتساب')}</WaLink>
         </aside>
       </div>
@@ -355,11 +358,11 @@ export function ConfirmationPage() {
   const money = useMoney();
   const { lastOrder } = useStore();
   const o = lastOrder ?? { number: 'PP-10499', total: 22.75, method: 'upayments' as const, lines: [], pickup: false, email: 'you@example.com' };
-  const [paid, setPaid] = useState(false);
+  const [paid, setPaid] = useState(!!o.test);
   const digitalOrder = o.lines.length > 0 && o.lines.every(l => productById(l.productId).kind === 'digital');
   // A paid order of downloads goes straight to its own downloads page.
   useEffect(() => { if (connected && paid && digitalOrder && o.accessToken) go(`downloads/${o.number}/${o.accessToken}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (paid) track('Purchase', { value: o.total, currency: 'KWD', content_ids: o.lines.map(l => String(l.productId)), content_type: 'product', order_id: o.number }, `purchase-${o.number}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (paid && !o.test) track('Purchase', { value: o.total, currency: 'KWD', content_ids: o.lines.map(l => String(l.productId)), content_type: 'product', order_id: o.number }, `purchase-${o.number}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [payErr, setPayErr] = useState('');
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
   useEffect(() => { forgetPublicConfig(); void publicConfig().then(setCfg); }, []);
@@ -383,6 +386,13 @@ export function ConfirmationPage() {
       <div className="confirm">
         <motion.div className="tick" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}><Check size={36} strokeWidth={2.5} /></motion.div>
         <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .15 }}>{t('Thank you! Your order is in.', 'شكراً لك! استلمنا طلبك.')}</motion.h1>
+        {o.test && (
+          <div className="test-box" role="note">
+            <b><FlaskConical size={16} /> {t('Test order', 'طلب تجريبي')}</b>
+            <p>{t('No payment was taken. The order is on the board marked TEST, and was not sent to QuickBooks, Prime Flow or Meta. You can delete it from the admin when done.', 'لم يُؤخذ أي مبلغ. الطلب في لوحة الطلبات بعلامة «تجريبي»، ولم يُرسل إلى QuickBooks أو Prime Flow أو Meta. يمكنك حذفه من الإدارة بعد الانتهاء.')}</p>
+            {o.accessToken && <A to={`track/${o.number}/${o.accessToken}`} className="btn primary">{t('Track this order', 'تتبّع هذا الطلب')}</A>}
+          </div>
+        )}
         {connected && o.accessToken && gatewayOn && !paid && (
           <div className="test-box" role="note">
             <b>{t('One step left: pay', 'بقيت خطوة: الدفع')}</b>
@@ -403,7 +413,7 @@ export function ConfirmationPage() {
         )}
         {digitalOrder && paid && o.accessToken && <A to={`downloads/${o.number}/${o.accessToken}`} className="btn primary lg">{t('Open your downloads page', 'افتح صفحة تحميلاتك')}</A>}
         <p className="muted">{t(`Order ${o.number} · a receipt is on its way to ${o.email}`, `الطلب ${o.number} · أرسلنا الفاتورة إلى ${o.email}`)}</p>
-        <div className="confirm-total"><span>{connected && !paid ? t('Amount due', 'المبلغ المستحق') : o.method === 'deema' ? t('Paid today with Deema', 'المدفوع اليوم عبر ديما') : t('Paid with UPayments', 'المدفوع عبر UPayments')}</span><b className="num">{money(o.method === 'deema' ? o.total / 4 : o.total)}</b></div>
+        <div className="confirm-total"><span>{o.test ? t('Test order, not charged', 'طلب تجريبي، بدون خصم') : connected && !paid ? t('Amount due', 'المبلغ المستحق') : o.method === 'deema' ? t('Paid today with Deema', 'المدفوع اليوم عبر ديما') : t('Paid with UPayments', 'المدفوع عبر UPayments')}</span><b className="num">{money(o.method === 'deema' ? o.total / 4 : o.total)}</b></div>
       </div>
       <section className="co-sec">
         <h2>{t('What happens next', 'الخطوات القادمة')}</h2>

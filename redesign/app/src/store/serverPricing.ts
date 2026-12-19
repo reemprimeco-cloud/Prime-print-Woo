@@ -35,8 +35,9 @@ export function useDisplayTotals(cart: CartLine[], coupon: string | null, method
 }
 
 /** Checks a coupon code with the server (connected site) or the sample list (preview). Resolves to an error message, or null when the code is fine. */
-export async function checkCoupon(code: string, cart: CartLine[]): Promise<string | null> {
-  try { await api.post('/price', { lines: cart.map(toOrderLine), couponCode: code }); return null; }
-  catch (e) { return e instanceof ApiError ? e.message : 'Could not check the code'; }
+/** Checks a code typed in the cart. `test` means it is the owner's test-order code, not a discount. */
+export async function checkCoupon(code: string, cart: CartLine[]): Promise<{ err: string | null; test: boolean }> {
+  try { const r = await api.post<{ testOrder?: boolean }>('/price', { lines: cart.map(toOrderLine), couponCode: code }); return { err: null, test: !!r.testOrder }; }
+  catch (e) { return { err: e instanceof ApiError ? e.message : 'Could not check the code', test: false }; }
 }
 void lineView;

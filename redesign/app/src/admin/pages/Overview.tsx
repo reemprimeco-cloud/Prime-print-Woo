@@ -10,7 +10,7 @@ export default function Overview() {
   const money = useMoney();
   const date = useDate();
   const { orders, can, customerOf, live, staffName } = useAdmin();
-  const today = orders.filter(o => hoursAgo(o.created) < 24 && o.stage !== 'failed');
+  const today = orders.filter(o => hoursAgo(o.created) < 24 && o.stage !== 'failed' && !o.test);
   const revToday = today.reduce((s, o) => s + o.total, 0);
   const awaiting = orders.filter(o => o.stage === 'proof');
   const late = orders.filter(o => o.late && !['delivered', 'cancelled'].includes(o.stage));
