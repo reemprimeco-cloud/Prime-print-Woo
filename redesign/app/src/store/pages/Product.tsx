@@ -18,13 +18,30 @@ const ACCEPT = ['pdf', 'ai', 'eps', 'png', 'jpg', 'jpeg', 'tif', 'tiff'];
 const earliest = (days: number) => new Date(Date.now() + 3 * 3600_000 + days * 86400_000).toISOString().slice(0, 10);
 
 /** Plain text with paragraphs and bullets (never HTML). */
+/** Long description: plain text. Blank line = new block; "**Title**" (or a line ending in ":") = a small heading; lines starting with "-", "•" or "·" = bullets; "1." = numbered steps. */
 function Rich({ text }: { text: string }) {
-  const blocks = text.split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
-  return <div className="rich">{blocks.map((b, i) => {
-    const lines = b.split('\n').map(l => l.trim()).filter(Boolean);
-    if (lines.length && lines.every(l => l.startsWith('- '))) return <ul key={i}>{lines.map((l, k) => <li key={k}>{l.slice(2)}</li>)}</ul>;
-    return <p key={i}>{lines.map((l, k) => <span key={k}>{l.startsWith('- ') ? `• ${l.slice(2)}` : l}{k < lines.length - 1 && <br />}</span>)}</p>;
-  })}</div>;
+  const BULLET = /^[-•·▪*]\s+/, NUM = /^\d+[.)]\s+/;
+  const lines = text.split('\n').map(l => l.trim());
+  const out: JSX.Element[] = []; let list: { ordered: boolean; items: string[] } | null = null, para: string[] = [];
+  const flush = () => {
+    if (list) { const L = list; out.push(L.ordered ? <ol key={out.length}>{L.items.map((x, i) => <li key={i}>{x}</li>)}</ol> : <ul key={out.length}>{L.items.map((x, i) => <li key={i}>{x}</li>)}</ul>); list = null; }
+    if (para.length) { out.push(<p key={out.length}>{para.join(' ')}</p>); para = []; }
+  };
+  for (const l of lines) {
+    if (!l) { flush(); continue; }
+    const head = /^\*\*(.+?)\*\*:?$/.exec(l);
+    if (head) { flush(); out.push(<h3 key={out.length}>{head[1].replace(/:$/, '')}</h3>); continue; }
+    const ordered = NUM.test(l);
+    if (ordered || BULLET.test(l)) {
+      if (para.length || (list && list.ordered !== ordered)) flush();
+      (list ??= { ordered, items: [] }).items.push(l.replace(ordered ? NUM : BULLET, '').replace(/\*\*/g, ''));
+      continue;
+    }
+    if (list) flush();
+    para.push(l.replace(/\*\*/g, ''));
+  }
+  flush();
+  return <div className="rich">{out}</div>;
 }
 
 function Gallery({ images, name, focus }: { images: string[]; name: string; focus?: string }) {
@@ -155,7 +172,6 @@ export default function ProductPage({ slug }: { slug: string }) {
           {p.badge && <span className="badge static">{tx(p.badge)}</span>}
           <h1>{tx(p.name)}</h1>
           <p className="lead muted">{tx(p.short)}</p>
-          {p.desc && <Rich text={tx(p.desc)} />}
           <ul className="pdp-meta">
             {kind !== 'digital' && <li><Clock size={16} />{p.proof ? t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`) : t(`Ready ${p.turnaround} working days after we check your file`, `جاهز خلال ${p.turnaround} أيام عمل من مراجعة ملفك`)}</li>}
             {kind === 'digital' ? <li><FileDown size={16} />{t('Download right after payment', 'تحميل مباشرة بعد الدفع')}</li> : <li><Truck size={16} />{t('Delivery anywhere in Kuwait, or pick up', 'توصيل لكل مناطق الكويت، أو استلام من المحل')}</li>}
@@ -332,6 +348,13 @@ export default function ProductPage({ slug }: { slug: string }) {
           </div>
         </aside>
       </div>
+
+      {p.desc && (tx(p.desc) || '').trim() && (
+        <section className="pdp-desc" aria-label={t('Description', 'الوصف')}>
+          <h2>{t('Description', 'الوصف')}</h2>
+          <Rich text={tx(p.desc)} />
+        </section>
+      )}
 
       <div className="buybar only-m">
         <div><Price value={price.total} className="bb-price" />{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>

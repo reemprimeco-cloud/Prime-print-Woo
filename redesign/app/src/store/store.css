@@ -744,7 +744,7 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .rich p, .rich ul { margin: 0; }
 .rich ul { padding-inline-start: 20px; display: grid; gap: 4px; }
 .cat-chips.sub { margin-top: -8px; }
-.crumbs .crumb { display: inline-flex; gap: 8px; }
+.crumbs .crumb { display: contents; }
 
 /* ───────────── Category wheel (shop): site colours, quiet motion ───────────── */
 .wheel-sec { position: relative; margin: 4px 0 22px; padding: 6px 0 14px; overflow: hidden; }
@@ -775,3 +775,12 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .totop:hover { background: var(--sky-wash); }
 .totop:focus-visible { outline: 2px solid var(--sky); outline-offset: 3px; }
 @media (max-width: 860px) { .totop { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); } }
+
+/* product page: wider on large screens, long description in its own full-width section under the options */
+@media (min-width: 1181px) { .page:has(> .pdp) { max-width: 1440px; } .pdp { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 360px; gap: 36px; } }
+.pdp-desc { margin-top: 44px; padding-top: 28px; border-top: 1px solid rgba(16, 37, 74, .1); }
+.pdp-desc > h2 { font-size: 22px; font-weight: 500; margin: 0 0 14px; }
+.pdp-desc .rich { max-width: none; margin: 0; }
+.rich h3 { font-size: 16px; font-weight: 600; margin: 10px 0 0; color: var(--navy); }
+.rich ol { margin: 0; padding-inline-start: 22px; display: grid; gap: 4px; }
+@media (min-width: 900px) { .pdp-desc .rich { display: block; columns: 2; column-gap: 48px; } .pdp-desc .rich > * { break-inside: avoid; margin-bottom: 10px; } }
