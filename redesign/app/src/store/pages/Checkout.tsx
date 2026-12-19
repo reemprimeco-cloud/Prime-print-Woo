@@ -25,6 +25,14 @@ export function CartPage() {
   const { subtotal, discount } = useDisplayTotals(cart, coupon, 'delivery', { subtotal: localSub, discount: localDisc, delivery: 0 });
   const [code, setCode] = useState(coupon ?? '');
   const [cErr, setCErr] = useState('');
+  // A code saved from a link is checked against the server once the cart is open: expired, or already used by this customer, and it is dropped with the reason.
+  useEffect(() => {
+    if (!connected || !coupon || !cart.length) return;
+    let live = true;
+    void checkCoupon(coupon, cart).then(r => { if (live && r.err) { setCoupon(null); setCode(''); setCErr(r.err); } });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coupon, cart.length]);
   const apply = async () => {
     const c = code.trim().toUpperCase();
     if (!c) return;

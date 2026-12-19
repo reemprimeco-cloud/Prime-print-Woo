@@ -690,3 +690,30 @@ CREATE TABLE staff_order_views (
   PRIMARY KEY (staff_id, order_id)
 );
 CREATE INDEX ON staff_order_views (order_id);
+
+-- One-off announcement emails to past customers (for example "the new website is live"), sent in daily batches.
+CREATE TABLE announcements (
+  id          bigserial PRIMARY KEY,
+  slug        text UNIQUE NOT NULL CHECK (slug ~ '^[a-z0-9-]{3,60}$'),
+  released    boolean NOT NULL DEFAULT false,            -- nothing is sent until the owner starts it
+  meta        jsonb NOT NULL DEFAULT '{}',               -- code, percent, until, imageUrl
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE announcement_recipients (
+  id              bigserial PRIMARY KEY,
+  announcement_id bigint NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+  email           citext NOT NULL CHECK (length(email) <= 320),
+  name            text CHECK (length(name) <= 200),
+  status          text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed', 'skipped')),
+  sent_at         timestamptz,
+  provider_id     text,
+  error           text,
+  UNIQUE (announcement_id, email)
+);
+CREATE INDEX announcement_recipients_due_idx ON announcement_recipients (announcement_id, status, id);
+-- Addresses that unsubscribed from offers. Order emails still go to them.
+CREATE TABLE email_suppressions (
+  email   citext PRIMARY KEY,
+  reason  text NOT NULL DEFAULT 'unsubscribed',
+  at      timestamptz NOT NULL DEFAULT now()
+);

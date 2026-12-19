@@ -1,6 +1,6 @@
 /** Email text in both languages. White page, one ink colour: light to print and light to load. */
 export type Lang = 'ar' | 'en';
-export type Mail = { subject: string; html: string; text: string; attachments?: { filename: string; content: string; content_id?: string }[] };
+export type Mail = { subject: string; html: string; text: string; attachments?: { filename: string; content: string; content_id?: string }[]; headers?: Record<string, string> };
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const SHOP = { phone: '+965 6506 8000', email: 'sales@primekw.net' };
@@ -107,4 +107,54 @@ ${table(bi(files.en, files.ar, { muted: true }) + (d.bigFiles?.length ? bi(`Too 
   const subject = `${test ? 'TEST · ' : ''}New order · طلب جديد: ${d.number} · ${d.total.toFixed(3)} KWD`;
   const pics = d.items.flatMap((i, n) => (i.thumb ? [{ filename: `item-${n + 1}.jpg`, content: i.thumb.toString('base64'), content_id: `item-${n}` }] : []));
   return { attachments: pics, subject, html: shell('en', siteUrl, 'New order · طلب جديد', body, { label: 'Manage the order · إدارة الطلب', url }, { lead: `${d.number} · ${date}` }), text: `New order · طلب جديد ${d.number} - ${d.name}\nTotal · الإجمالي ${d.total.toFixed(3)} KWD\n${url}` };
+}
+
+/**
+ * "Our new website is live" announcement for past customers: Arabic first, then English, one email.
+ * The discount code is shown as text and as a link that applies it on the website; the picture (if any) is a bonus,
+ * since many email apps hide images until the reader allows them.
+ */
+export function newSiteMail(d: { name: string | null; code: string; percent: number; until: string; siteUrl: string; unsubscribe: string; imageUrl?: string | null }): Mail {
+  const site = d.siteUrl.replace(/\/$/, '');
+  const codeUrl = `${site}/?code=${encodeURIComponent(d.code)}`;
+  const first = (d.name ?? '').trim().split(/\s+/)[0] ?? '';
+  const pct = `${d.percent}%`, pctAr = `${d.percent.toLocaleString('ar-EG')}٪`;
+  const untilAr = new Date(`${d.until}T00:00:00Z`).toLocaleDateString('ar-KW-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const untilEn = new Date(`${d.until}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const button = (label: string, url: string) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:18px auto 4px"><tr><td style="background:${INK};border-radius:999px"><a href="${esc(url)}" style="display:inline-block;padding:13px 28px;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px">${esc(label)}</a></td></tr></table>`;
+  const codeBox = (label: string, note: string, cta: string, rtl: boolean) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 6px;background:${PAPER};border-radius:16px;border:1px dashed #c9c1b1"><tr><td style="padding:20px 18px;text-align:center" dir="${rtl ? 'rtl' : 'ltr'}">
+<p style="margin:0 0 6px;font-size:15px;color:${INK};font-weight:600">${esc(label)}</p>
+<a href="${esc(codeUrl)}" style="display:inline-block;margin:4px 0 8px;padding:10px 22px;border:2px solid ${INK};border-radius:12px;color:${INK};text-decoration:none;font-size:24px;font-weight:700;letter-spacing:2px" dir="ltr">${esc(d.code)}</a>
+<p style="margin:0;font-size:13px;color:${MUTED}">${esc(note)}</p>${button(cta, codeUrl)}</td></tr></table>`;
+  const badge = `<p style="margin:16px 0 0;text-align:center"><a href="${APP_URL}"><img src="${BADGE}" alt="App Store" height="42" style="height:42px;width:auto;border:0;display:inline-block"></a></p>`;
+  const section = (rtl: boolean, title: string, hello: string, lines: string[], offer: [string, string, string], shop: string, app: string) => `<div dir="${rtl ? 'rtl' : 'ltr'}" style="text-align:${rtl ? 'right' : 'left'}">
+<h1 style="font-size:22px;line-height:1.35;margin:0 0 10px;font-weight:700;color:${INK}">${esc(title)}</h1>
+<p style="margin:0 0 10px">${esc(hello)}</p>${lines.map(l => `<p style="margin:0 0 10px">${esc(l)}</p>`).join('')}
+${codeBox(offer[0], offer[1], offer[2], rtl)}
+<div style="text-align:center">${button(shop, site)}</div>
+<p style="margin:14px 0 0;text-align:center;font-size:14px;color:${INK}">${esc(app)}</p>${badge}</div>`;
+  const ar = section(true, 'موقع برايم الجديد صار جاهزاً', first ? `مرحباً ${first}،` : 'مرحباً،',
+    ['أطلقنا موقع برايم للطباعة بحلّة جديدة: اطلب بسهولة أكبر، ارفع ملفك أو صمّم طلبك أونلاين، وتابع طلبك خطوة بخطوة حتى يصلك.', 'وحمّل تطبيق برايم لتطلب من جوالك في أي وقت.'],
+    [`خصم ${pctAr} على أول طلب`, `اضغط على الكود ليُطبَّق تلقائياً في الموقع. لمرة واحدة لكل عميل، حتى ${untilAr}.`, 'استخدم الخصم الآن'],
+    'زُر الموقع', 'حمّل تطبيق برايم من App Store');
+  const en = section(false, 'The new Prime website is live', first ? `Hello ${first},` : 'Hello,',
+    ['We have relaunched Prime Printing with a fresh new look: order more easily, upload your file or design online, and follow your order step by step until it reaches you.', 'Download the Prime app to order from your phone anytime.'],
+    [`${pct} off your first order`, `Tap the code and it is applied on the website automatically. Once per customer, until ${untilEn}.`, 'Use my discount'],
+    'Visit the website', 'Get the Prime app on the App Store');
+  const hero = d.imageUrl ? `<tr><td style="padding:0 0 14px"><a href="${esc(codeUrl)}"><img src="${esc(d.imageUrl)}" alt="${esc(`خصم ${pctAr} · ${pct} off · ${d.code}`)}" width="560" style="width:100%;max-width:560px;height:auto;border:0;border-radius:18px;display:block"></a></td></tr>` : '';
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:${PAPER}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${PAPER}"><tr><td align="center" style="padding:28px 14px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;font-family:-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;color:${INK};line-height:1.7;font-size:15px">
+<tr><td style="padding:0 6px 16px;text-align:center"><img src="cid:prime-logo" alt="Prime Printing Co." width="92" height="40" style="height:40px;width:auto;border:0"></td></tr>
+${hero}
+<tr><td style="background:#ffffff;border-radius:20px;border:1px solid #e6e1d6;overflow:hidden"><div style="height:5px;background:${INK}"></div>
+<div style="padding:28px 26px">${ar}<div style="height:1px;background:#e6e1d6;margin:28px 0"></div>${en}</div></td></tr>
+<tr><td style="padding:18px 10px 0;text-align:center;color:${MUTED};font-size:12.5px;line-height:1.7">Prime Printing Co. · <span dir="ltr">${SHOP.phone}</span> · ${SHOP.email}<br><a href="${esc(site)}" style="color:${MUTED}">primekw.net</a><br>
+<a href="${esc(d.unsubscribe)}" style="color:${MUTED}">إلغاء الاشتراك في رسائل العروض · Unsubscribe from offers</a></td></tr>
+</table></td></tr></table></body></html>`;
+  const text = [`موقع برايم الجديد صار جاهزاً`, `خصم ${pctAr} على أول طلب بالكود ${d.code} (لمرة واحدة، حتى ${untilAr}): ${codeUrl}`, `الموقع: ${site}`, `تطبيق برايم: ${APP_URL}`, '',
+    'The new Prime website is live', `${pct} off your first order with code ${d.code} (once per customer, until ${untilEn}): ${codeUrl}`, `Website: ${site}`, `Prime app: ${APP_URL}`, '',
+    `إلغاء الاشتراك · Unsubscribe: ${d.unsubscribe}`].join('\n');
+  return { subject: `موقع برايم الجديد + خصم ${pctAr} · New Prime website + ${pct} off`, html, text,
+    headers: { 'List-Unsubscribe': `<${d.unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } };
 }

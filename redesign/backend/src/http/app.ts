@@ -15,6 +15,8 @@ import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, s
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
 import { salesReport, validRange } from '../reports.ts';
+import { announcementStatus, sendAnnouncementBatch, unsubOk } from '../announce.ts';
+import { newSiteMail } from '../mail/templates.ts';
 import { reorderLines } from '../reorder.ts';
 import { BROWSER_EVENTS, browserEvent, metaFeedXml, notifyPurchase, sendMetaEvents, type MarketingConfig } from '../marketing/meta.ts';
 import { customerOrderView, mediaRef, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
@@ -49,7 +51,7 @@ export type AppConfig = {
   fileRetentionDays?: number;     // how long artwork is kept after upload (default 90)
   cronSecret?: string;            // lets the scheduler call /internal/purge-files
   photoStore?: PhotoStore;        // public bucket for product photos (copied from the old site)
-  mail?: { flush(): Promise<unknown>; resendOrder?(number: string, who: 'customer' | 'owners' | 'both'): Promise<unknown> };   // sends queued order emails (Resend)
+  mail?: { flush(): Promise<unknown>; resendOrder?(number: string, who: 'customer' | 'owners' | 'both'): Promise<unknown>; send?(to: string, mail: import('../mail/templates.ts').Mail): Promise<string> };   // sends queued order emails (Resend)
   settings?: Settings;            // keys entered in the admin page (encrypted in the database)
   payments?: PaymentsConfig;      // real payment gateways; absent = only the test button / staff-recorded payments
   testMode?: boolean;             // TEST SITE: enables the fake payment button. Must be off in production.
@@ -105,7 +107,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       if (origin && !sameOrigin && !config.allowedOrigins.includes(origin)) return c.json({ error: 'BAD_ORIGIN', message: 'Request not allowed from this origin' }, 403);
       const ct = c.req.header('content-type') ?? '';
       const rawUpload = c.req.method === 'PUT' && (/^\/staff\/products\/\d+\/digital-file\/content$/.test(c.req.path) || /^\/orders\/[\w-]+\/items\/\d+\/files\/content$/.test(c.req.path) || c.req.path === '/uploads/content') && c.req.header('x-prime-upload') === '1';   // a custom header cannot be sent cross-site without a CORS preflight, so this is as safe as JSON-only
-      if (!rawUpload && !ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
+      const unsubPost = c.req.method === 'POST' && c.req.path === '/unsubscribe';   // signed link, no cookies: mail apps post it as a form
+      if (!rawUpload && !unsubPost && !ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
     }
     await next();
   });
@@ -511,6 +514,63 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const r = validRange(c.req.query('from'), c.req.query('to'));
     if (!r) return c.json({ error: 'BAD_REQUEST', message: 'Give from and to as YYYY-MM-DD (to on or after from, at most three years)' }, 400);
     return c.json(await salesReport(pool, r));
+  });
+  // ───────────── announcement emails to past customers ─────────────
+  const siteBase = () => config.payments?.publicUrl ?? config.marketing?.siteUrl ?? 'https://primekw.net';
+  type AnnMeta = { code: string; percent: number; until: string; imageUrl?: string | null };
+  const announceDeps = (slug: string) => ({
+    pool, siteUrl: siteBase(), secret: config.codePepper,
+    send: (to: string, m: import('../mail/templates.ts').Mail) => { if (!config.mail?.send) throw new Error('Email is not set up'); return config.mail.send(to, m); },
+    build: (r: { email: string; name: string | null; unsubscribe: string }) => { const m = annMeta.get(slug)!; return newSiteMail({ name: r.name, code: m.code, percent: m.percent, until: m.until, siteUrl: siteBase(), unsubscribe: r.unsubscribe, imageUrl: m.imageUrl }); },
+  });
+  const annMeta = new Map<string, AnnMeta>();
+  const loadAnn = async (slug: string) => {
+    const a = (await pool.query<{ id: number; released: boolean; meta: AnnMeta }>('SELECT id, released, meta FROM announcements WHERE slug = $1', [slug])).rows[0];
+    if (!a) throw new FlowError('NOT_FOUND', 'No such announcement');
+    annMeta.set(slug, a.meta);
+    return a;
+  };
+  app.get('/staff/announcements', async c => { await needOwner(c, 'settings'); return c.json({ announcements: await announcementStatus(pool) }); });
+  /** Sends the announcement to the signed-in owner only, to check how it looks. */
+  app.post('/staff/announcements/:slug/test', async c => {
+    const actor = await needOwner(c, 'settings');
+    const slug = c.req.param('slug'); await loadAnn(slug);
+    const me = (await pool.query<{ email: string; name: string }>('SELECT email::text AS email, name FROM staff WHERE id = $1', [actor.id])).rows[0];
+    const d = announceDeps(slug);
+    const { unsubUrl } = await import('../announce.ts');
+    const id = await d.send(me.email, d.build({ email: me.email, name: me.name, unsubscribe: unsubUrl(d.siteUrl, d.secret, me.email) }));
+    return c.json({ sentTo: me.email, id });
+  });
+  /** Starts (or resumes) sending: today's batch goes now, the rest one batch a day. */
+  app.post('/staff/announcements/:slug/release', async c => {
+    await needOwner(c, 'settings');
+    const slug = c.req.param('slug'); await loadAnn(slug);
+    await pool.query('UPDATE announcements SET released = true WHERE slug = $1', [slug]);
+    return c.json(await sendAnnouncementBatch(announceDeps(slug), slug));
+  });
+  app.post('/staff/announcements/:slug/pause', async c => {
+    await needOwner(c, 'settings');
+    await pool.query('UPDATE announcements SET released = false WHERE slug = $1', [c.req.param('slug')]);
+    return c.json({ ok: true });
+  });
+  // Unsubscribe from offers: the link in every announcement, and the one-click POST that mail apps send.
+  const unsubscribe = async (c: Context) => {
+    const e = (c.req.query('e') ?? '').trim().toLowerCase(), t = c.req.query('t') ?? '';
+    if (!e || !t || e.length > 320 || !unsubOk(config.codePepper, e, t)) return null;
+    await pool.query('INSERT INTO email_suppressions (email) VALUES ($1) ON CONFLICT (email) DO NOTHING', [e]);
+    return e;
+  };
+  const unsubPage = (inner: string, status: 200 | 400, c: Context) => c.html(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Prime Printing</title><style>body{margin:0;background:#F4F1EA;color:#0C1830;font:16px/1.7 -apple-system,'Segoe UI',Tahoma,Arial,sans-serif}main{max-width:520px;margin:48px auto;padding:28px;background:#fff;border-radius:20px;border:1px solid #e6e1d6}h1{font-size:22px;margin:0 0 8px}hr{border:0;border-top:1px solid #e6e1d6;margin:22px 0}a{color:#0C1830}button{font:inherit;font-weight:600;background:#0C1830;color:#fff;border:0;border-radius:999px;padding:13px 26px;min-height:44px;cursor:pointer}</style></head><body><main>${inner}<p style="margin-top:22px"><a href="/">primekw.net</a></p></main></body></html>`, status);
+  const BAD_LINK = '<h1>الرابط غير صالح</h1><p>راسلنا على sales@primekw.net وسنلغي اشتراكك.</p><hr><h1 dir="ltr">This link is not valid</h1><p dir="ltr">Email sales@primekw.net and we will unsubscribe you.</p>';
+  app.post('/unsubscribe', async c => ((await unsubscribe(c))
+    ? unsubPage('<h1>تم إلغاء اشتراكك</h1><p>لن تصلك رسائل العروض من برايم بعد الآن. ستصلك رسائل طلباتك فقط.</p><hr><h1 dir="ltr">You are unsubscribed</h1><p dir="ltr">You will not get offer emails from Prime any more. Emails about your orders still arrive.</p>', 200, c)
+    : unsubPage(BAD_LINK, 400, c)));
+  // Opening the link only asks: some mail systems open every link in a message, and that must not unsubscribe anyone.
+  app.get('/unsubscribe', async c => {
+    const e = (c.req.query('e') ?? '').trim().toLowerCase(), t = c.req.query('t') ?? '';
+    if (!e || !t || e.length > 320 || !unsubOk(config.codePepper, e, t)) return unsubPage(BAD_LINK, 400, c);
+    const action = `/unsubscribe?e=${encodeURIComponent(e)}&t=${encodeURIComponent(t)}`;
+    return unsubPage(`<h1>إلغاء الاشتراك في رسائل العروض؟</h1><p>لن تصلك عروض برايم بعد ذلك. ستبقى رسائل طلباتك كما هي.</p><form method="post" action="${action}"><button type="submit">نعم، ألغِ اشتراكي · Yes, unsubscribe me</button></form><hr><p dir="ltr">Unsubscribe from Prime offer emails? Emails about your orders still arrive.</p>`, 200, c);
   });
   app.get('/staff/board', async c => { const { actor } = await requireStaff(c); return c.json(await staffBoard(pool, 300, actor.id)); });
   /** The signed-in staff member opened this order: it no longer counts as new for them. */
@@ -966,7 +1026,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   /** Daily safety net: sends any queued email that an earlier attempt missed. */
   app.get('/internal/send-notifications', async c => {
     if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
-    return c.json((await config.mail?.flush()) ?? { sent: 0, failed: 0 });
+    const orders = (await config.mail?.flush()) ?? { sent: 0, failed: 0 };
+    const announcements = [];
+    for (const a of (await pool.query<{ slug: string }>('SELECT slug FROM announcements WHERE released ORDER BY id')).rows) announcements.push(await loadAnn(a.slug).then(() => sendAnnouncementBatch(announceDeps(a.slug), a.slug)).catch(e => ({ slug: a.slug, error: String(e).slice(0, 200) })));
+    return c.json({ orders, announcements });
   });
   app.get('/internal/purge-files', async c => {
     if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);

@@ -49,12 +49,40 @@ export function lineView(l: CartLine) {
   return { total: pr.total, qty: pr.qty, spec: pr.lines.map(x => x.value) };
 }
 export const COUPONS: Record<string, number> = { PRIME10: 0.1, WELCOME5: 0.05 };
+const COUPON_KEY = 'prime-coupon';
+const CODE_RE = /^[A-Z0-9-]{3,40}$/;
+/** The code in ?code=… (before or after the #), upper-cased, or null. */
+function linkCode(): string | null {
+  try {
+    const q = new URLSearchParams(location.search).get('code') ?? new URLSearchParams(location.hash.split('?')[1] ?? '').get('code');
+    const c = q?.trim().toUpperCase() ?? '';
+    return CODE_RE.test(c) ? c : null;
+  } catch { return null; }
+}
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<CartLine[]>(() => connected ? [] : [
     { key: 'seed-1', productId: 101, sel: { qty: '500', size: '9x5', paper: 'st400', sides: 's2', finish: 'round' }, artwork: { kind: 'upload', file: 'bloom-cafe-cards.pdf' } },
   ]);
-  const [coupon, setCoupon] = useState<string | null>(null);
+  // A discount code can arrive in a link (primekw.net/?code=XYZ, e.g. from an email). It is kept on this device until an order uses it.
+  const [coupon, setCouponState] = useState<string | null>(() => {
+    const fromLink = linkCode();
+    if (fromLink) return fromLink;
+    try { const s = localStorage.getItem(COUPON_KEY); return s && CODE_RE.test(s) ? s : null; } catch { return null; }
+  });
+  const setCoupon = useCallback((c: string | null) => {
+    setCouponState(c);
+    try { if (c) localStorage.setItem(COUPON_KEY, c); else localStorage.removeItem(COUPON_KEY); } catch { /* private mode: the code still works for this visit */ }
+  }, []);
+  useEffect(() => {
+    const c = linkCode();
+    if (!c) return;
+    setCoupon(c);
+    const u = new URL(location.href); u.searchParams.delete('code');
+    history.replaceState(null, '', u.pathname + u.search + u.hash);   // take the code out of the address bar so a shared link does not carry it
+    const ar = document.documentElement.lang === 'ar';
+    window.setTimeout(() => setToast(ar ? `تم حفظ كود الخصم ${c}، وسيُطبَّق عند الدفع.` : `Discount code ${c} saved. It applies at checkout.`), 400);
+  }, [setCoupon]);
   const [testCode, setTestCode] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [addresses, setAddresses] = useState<Address[]>(connected ? [] : [

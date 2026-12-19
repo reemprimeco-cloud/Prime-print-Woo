@@ -15,7 +15,7 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
     if (!v.api_key) throw new Error('Email is not set up yet');
     const r = await f('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${v.api_key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: v.from || 'Prime Printing <sales@primekw.net>', to: Array.isArray(to) ? to : [to], reply_to: 'sales@primekw.net', subject: mail.subject, html: mail.html, text: mail.text, attachments: [{ filename: 'prime-logo.png', content: LOGO_PNG_BASE64, content_id: LOGO_CID }, ...(mail.attachments ?? [])] }),
+      body: JSON.stringify({ from: v.from || 'Prime Printing <sales@primekw.net>', to: Array.isArray(to) ? to : [to], reply_to: 'sales@primekw.net', subject: mail.subject, html: mail.html, text: mail.text, ...(mail.headers ? { headers: mail.headers } : {}), attachments: [{ filename: 'prime-logo.png', content: LOGO_PNG_BASE64, content_id: LOGO_CID }, ...(mail.attachments ?? [])] }),
     });
     const j = await r.json().catch(() => null);
     if (!r.ok) throw new Error(`Email provider refused the message (HTTP ${r.status}${j?.message ? `: ${String(j.message).slice(0, 120)}` : ''})`);
