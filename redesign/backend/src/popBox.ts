@@ -157,20 +157,33 @@ export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string;
   const sharp = (await import('sharp')).default;        // loaded on demand only
   const meta = await sharp(source, { limitInputPixels: MAX_SOURCE_PIXELS, failOn: 'error' }).metadata().catch(() => null);
   if (!meta?.width || !meta.height) throw new PopError('UNREADABLE', 'The picture could not be read');
-  // Very wide pictures are brought to 5,160 px wide first, as the shop's script does.
+  // Very wide pictures are brought to 5,160 px wide first, as the shop's script does; so are small ones (its measurements assume that size).
   let pipe = sharp(source, { limitInputPixels: MAX_SOURCE_PIXELS }).rotate().toColourspace('srgb').ensureAlpha();
-  if ((meta.orientation && meta.orientation >= 5 ? meta.height : meta.width) > 7000) pipe = pipe.resize({ width: 5160 });
+  { const w0 = meta.orientation && meta.orientation >= 5 ? meta.height : meta.width; if (w0 > 7000 || w0 < 4600) pipe = pipe.resize({ width: 5160, kernel: 'lanczos3' }); }
   const src = await pipe.raw().toBuffer({ resolveWithObject: true });
-  const sw = src.info.width, sh = src.info.height, px = src.data;
-  const N = sw * sh;
-  const diag: Record<string, unknown> = { w: meta.width, h: meta.height, alpha: meta.hasAlpha, used: [sw, sh] };
+  const sw = src.info.width, sh = src.info.height, N = sw * sh;
+  // Some layouts are transparent outside but carry the Canva grey frame and a WHITE window: those are read as a flat layout
+  // on white. If that does not work, the transparent-PNG reading is used, so classic layouts are never affected.
+  let opaqueN = 0; const greyHist = new Int32Array(256);
+  for (let i = 0, s = 0; i < N; i++, s += 4) { if (src.data[s + 3] <= 128) continue; opaqueN++; const r = src.data[s], g = src.data[s + 1], b = src.data[s + 2], lo = Math.min(r, g, b); if (Math.max(r, g, b) - lo <= 2 && lo >= 200 && lo <= 248) greyHist[lo]++; }
+  const fullyOpaque = opaqueN / N > 0.995, greyShare = Math.max(...greyHist) / Math.max(1, opaqueN);
+  if (!fullyOpaque && greyShare > 0.03) {
+    const onWhite = Buffer.from(src.data);
+    for (let s = 0; s < onWhite.length; s += 4) { const a = onWhite[s + 3] / 255; for (let c = 0; c < 3; c++) onWhite[s + c] = Math.round(onWhite[s + c] * a + 255 * (1 - a)); onWhite[s + 3] = 255; }
+    try { return await impose(onWhite, true); } catch (e) { if (!(e instanceof PopError)) throw e; }
+  }
+  return impose(Buffer.from(src.data), fullyOpaque);
+
+  async function impose(px: Buffer, allowFlat: boolean): Promise<PopResult> {
+  const diag: Record<string, unknown> = { w: meta!.width, h: meta!.height, alpha: meta!.hasAlpha, used: [sw, sh] };
   const fail = () => Object.assign(new PopError('PANELS', 'The panels could not be found: the layout needs clear gaps between the left side, front, right side and back card, with the lids above and below the front'), { detail: diag });
 
   // ── two kinds of layout: a transparent PNG (window = transparent hole, white frame) or a flat Canva export
   //    (light-grey frame between the panels, white window, no transparency). The flat kind is turned into the first kind here. ──
   let opaque = 0; for (let i = 0, s = 3; i < N; i++, s += 4) if (px[s] > 128) opaque++;
-  let frame: Uint8Array | null = null; diag.opaque = Number((opaque / N).toFixed(4));
-  if (opaque / N > 0.995) {
+  let windowEdge: Uint8Array | null = null;
+  let frame: Uint8Array | null = null; diag.opaque = Number((opaque / N).toFixed(4)); diag.greyShare = Number(greyShare.toFixed(3));
+  if (allowFlat && opaque / N > 0.995) {
     const mn = new Uint8Array(N), spread = new Uint8Array(N);
     for (let i = 0, s = 0; i < N; i++, s += 4) { const r = px[s], g = px[s + 1], b = px[s + 2]; const lo = Math.min(r, g, b); mn[i] = lo; spread[i] = Math.max(r, g, b) - lo; }
     const hist = new Int32Array(256); for (let i = 0; i < N; i++) if (spread[i] <= 2 && mn[i] >= 200 && mn[i] <= 248) hist[mn[i]]++;
@@ -192,6 +205,9 @@ export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string;
     diag.windowPx = best ? area[best] : 0;
     if (!best || area[best] <= 200000) throw Object.assign(new PopError('NO_WINDOW', 'The layout has no white window inside the front'), { detail: diag });
     for (let i = 0; i < N; i++) if (L.lab[i] === best) px[i * 4 + 3] = 0;   // the grey frame is part of the design and is printed as is
+    // the window's own edge (anti-aliasing, a thin border line) is not an element of the design
+    const win = new Uint8Array(N); for (let i = 0; i < N; i++) win[i] = L.lab[i] === best ? 1 : 0;
+    windowEdge = dilateX(win, sw, sh, 8);
   }
   const FLAT = frame !== null;
   // transparent = no ink (white); "content" = neither transparent, near-white nor the grey frame
@@ -199,7 +215,7 @@ export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string;
   for (let i = 0, s = 0, d = 0; i < N; i++, s += 4, d += 3) {
     const a = px[s + 3] > 128; alpha[i] = a ? 1 : 0;
     const r = a ? px[s] : 255, g = a ? px[s + 1] : 255, b = a ? px[s + 2] : 255; rgb[d] = r; rgb[d + 1] = g; rgb[d + 2] = b;
-    content[i] = a && Math.min(r, g, b) <= 247 && !(frame && frame[i]) ? 1 : 0;
+    content[i] = a && Math.min(r, g, b) <= 247 && !(frame && frame[i]) && !(windowEdge && windowEdge[i]) ? 1 : 0;
   }
   const rowMean = (y: number, x0: number, x1: number) => { let n = 0; for (let x = x0; x < x1; x++) n += content[y * sw + x]; return n / Math.max(1, x1 - x0); };
   const colMean = (x: number, y0: number, y1: number) => { let n = 0; for (let y = y0; y < y1; y++) n += content[y * sw + x]; return n / Math.max(1, y1 - y0); };
@@ -259,7 +275,7 @@ export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string;
     const groups = label(dilateX(rc, rw, rh, 25), rw, rh);
     const boxes: (Obj | null)[] = Array.from({ length: groups.n }, () => null);
     for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) { const i = y * rw + x; if (!rc[i]) continue; const k = groups.lab[i] - 1, b = boxes[k]; if (!b) boxes[k] = { y0: y, y1: y + 1, x0: x, x1: x + 1 }; else { if (y < b.y0) b.y0 = y; if (y + 1 > b.y1) b.y1 = y + 1; if (x < b.x0) b.x0 = x; if (x + 1 > b.x1) b.x1 = x + 1; } }
-    return (boxes.filter(Boolean) as Obj[]).filter(b => (b.y1 - b.y0) * (b.x1 - b.x0) >= 400);
+    return (boxes.filter(Boolean) as Obj[]).filter(b => (b.y1 - b.y0) * (b.x1 - b.x0) >= 400 && !(b.x1 - b.x0 > 0.6 * rw && b.y1 - b.y0 > 0.6 * rh));   // a box over most of the panel is a border, not an element
   };
   /** The name column: the right-most element and everything that overlaps it sideways (letters + number badge). */
   const nameGroup = (objs: Obj[]) => {
@@ -505,4 +521,5 @@ export async function makePopBox(source: Buffer, o: { icc: Buffer; name: string;
   const proofPng = await sharp(canvas, { raw: { width: W, height: H, channels: 3 } }).resize(pw, ph, { fit: 'fill' }).composite([{ input: Buffer.from(svg) }]).png({ compressionLevel: 9 }).toBuffer();
 
   return { printPdf, diecutEps, proofPng, window, windowMm, windowNodes: poly.length, nameScale, layout: FLAT ? 'flat' : 'transparent' };
+  }
 }
