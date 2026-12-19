@@ -8,7 +8,7 @@ import type { Mail } from './mail/templates.ts';
  * email provider's daily limit always leaves room for order emails. Everyone can unsubscribe;
  * an unsubscribed address never gets another announcement (order emails are not affected).
  */
-export const DAILY_CAP = Math.max(1, Number(process.env.ANNOUNCE_DAILY_CAP) || 80);
+export const DAILY_CAP = Math.max(1, Number(process.env.ANNOUNCE_DAILY_CAP) || 50);   // the email account's daily limit leaves room for order emails
 
 export const unsubToken = (secret: string, email: string) => createHmac('sha256', secret).update(`unsub:${email.trim().toLowerCase()}`).digest('base64url');
 export function unsubOk(secret: string, email: string, token: string) {

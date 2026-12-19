@@ -3,6 +3,7 @@ import { Eye, EyeOff, KeyRound, UserPlus } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
 import { api, ApiError } from '../../shared/api';
 import { Card, Field, Modal, PageHead, Pill, useAdmin } from '../ui';
+import { ClientLogosCard } from '../ClientLogos';
 
 type Member = { self?: boolean; id: number; email: string; name: string; role: 'owner' | 'employee'; active: boolean };
 const MIN = 12;
@@ -10,7 +11,7 @@ const MIN = 12;
 /** Real account settings: change your own password; the owner adds staff and switches them off. */
 export function LiveSettingsPage() {
   const { t } = useLang();
-  const { notify, role, staffName } = useAdmin();
+  const { notify, role, staffName, can } = useAdmin();
   const [team, setTeam] = useState<Member[]>([]);
   const [cur, setCur] = useState(''), [next, setNext] = useState(''), [show, setShow] = useState(false), [busy, setBusy] = useState(false);
   const [add, setAdd] = useState(false);
@@ -39,6 +40,7 @@ export function LiveSettingsPage() {
   return (
     <>
       <PageHead title={t('Settings', 'الإعدادات')} sub={t(`Signed in as ${staffName}.`, `مسجّلة الدخول باسم ${staffName}.`)} />
+      {can('products.edit') && <ClientLogosCard />}
       <Card title={t('Change my password', 'تغيير كلمة المرور')}>
         <div className="form one" style={{ maxWidth: 420 }}>
           <Field label={t('Current password', 'كلمة المرور الحالية')}><input className="inp" type="password" autoComplete="current-password" value={cur} onChange={e => setCur(e.target.value)} /></Field>

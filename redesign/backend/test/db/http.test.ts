@@ -321,3 +321,18 @@ test('visits: counted without cookies, bots ignored, products matched by slug, o
   assert.ok(after.referrers.some((r: { host: string | null }) => r.host === 'instagram.com'));
   assert.equal((await pool!.query("SELECT count(*)::int AS n FROM page_views WHERE slug LIKE '%secret%'")).rows[0].n, 0);
 });
+
+test('client logos: public list in order; only the owner reorders, renames and removes', { skip }, async () => {
+  const own = await staffLogin('owner@example.com'), emp = await staffLogin('staff@example.com');
+  const ids = (await pool!.query<{ id: number }>("INSERT INTO client_logos (name, image, position) VALUES ('Cafe A', 'https://example.test/a.png', 0), ('Shop B', 'https://example.test/b.png', 1) RETURNING id")).rows.map(r => r.id);
+  const list = (await get('/client-logos')).body.logos as { id: number; name: string }[];
+  assert.deepEqual(list.filter(l => ids.includes(l.id)).map(l => l.name), ['Cafe A', 'Shop B']);
+  assert.equal((await post('/staff/client-logos/set', { logos: [] }, emp.cookie)).status, 403);
+  const others = list.filter(l => !ids.includes(l.id)).map(l => ({ id: l.id, name: l.name }));
+  const r = await post('/staff/client-logos/set', { logos: [{ id: ids[1], name: 'Shop B (new)' }, ...others] }, own.cookie);
+  assert.equal(r.status, 200);
+  const after = (await get('/client-logos')).body.logos as { id: number; name: string }[];
+  assert.ok(!after.some(l => l.id === ids[0]));                                   // left out of the list: removed
+  assert.equal(after.find(l => l.id === ids[1])?.name, 'Shop B (new)');
+  assert.equal((await post('/staff/client-logos/set', { logos: [{ id: 99999999, name: 'x' }] }, own.cookie)).status, 409);
+});

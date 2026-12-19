@@ -241,14 +241,14 @@ function AnnouncementsCard() {
           return (
             <article key={a.slug} className="ig">
               <div className="ig-top"><span className="ig-mark" style={{ background: '#1A2541' }}><Mail size={16} /></span><b>{a.slug}</b>
-                {a.released ? (a.pending ? <Pill tone="info">{t('Sending', 'جارٍ الإرسال')}</Pill> : <Pill tone="ok">{t('Done', 'اكتمل')}</Pill>) : <Pill tone="muted">{t('Not started', 'لم يبدأ')}</Pill>}</div>
+                {a.released ? (a.pending ? <Pill tone="info">{t('Sending', 'جارٍ الإرسال')}</Pill> : <Pill tone="ok">{t('Done', 'اكتمل')}</Pill>) : a.sent > 0 ? <Pill tone="warn">{t('Paused', 'متوقف مؤقتاً')}</Pill> : <Pill tone="muted">{t('Not started', 'لم يبدأ')}</Pill>}</div>
               <p className="small num">{t(`${a.sent} sent · ${a.pending} waiting · ${a.skipped} unsubscribed · ${a.failed} failed, of ${total}`, `${a.sent} أُرسل · ${a.pending} بالانتظار · ${a.skipped} ألغى الاشتراك · ${a.failed} فشل، من ${total}`)}</p>
-              <p className="xs muted">{t('Sent in daily batches (about 80 a day) so order emails always have room. Everyone gets an unsubscribe link.', 'يُرسل على دفعات يومية (حوالي 80 يومياً) حتى يبقى مجال لرسائل الطلبات. وكل رسالة فيها رابط إلغاء الاشتراك.')}</p>
+              <p className="xs muted">{t('Sent automatically every morning at 7:00, 50 a day, so order emails always have room. Everyone gets an unsubscribe link.', 'يُرسل تلقائياً كل صباح الساعة 7:00، 50 رسالة يومياً، حتى يبقى مجال لرسائل الطلبات. وكل رسالة فيها رابط إلغاء الاشتراك.')}</p>
               <div className="btns">
                 <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => run(a, 'test')}><Send size={15} />{busy === `${a.slug}:test` ? t('Sending…', 'جارٍ الإرسال…') : t('Send a test to me', 'أرسل تجربة لي')}</button>
                 {a.released
                   ? <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => run(a, 'pause')}><Pause size={15} />{t('Pause', 'إيقاف مؤقت')}</button>
-                  : a.pending > 0 && <button type="button" className="btn primary sm" disabled={!!busy} onClick={() => setAsk(a)}><Mail size={15} />{t('Start sending', 'ابدأ الإرسال')}</button>}
+                  : a.pending > 0 && <button type="button" className="btn primary sm" disabled={!!busy} onClick={() => setAsk(a)}><Mail size={15} />{a.sent > 0 ? t('Resume sending', 'استئناف الإرسال') : t('Start sending', 'ابدأ الإرسال')}</button>}
               </div>
             </article>
           );

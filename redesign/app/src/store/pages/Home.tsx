@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Check, Clock, FileUp, Palette, ShieldCheck, Truck } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
@@ -6,6 +6,7 @@ import { waUrl } from '../../shared/contact';
 import { categories, img, products } from '../../shared/data';
 import { A, Arrow, Carousel, CategoryTile, ProductCard, Reveal } from '../ui';
 import { CatalogBook } from '../CatalogBook';
+import { api, connected } from '../../shared/api';
 
 function Steps() {
   const { t } = useLang();
@@ -98,6 +99,8 @@ export default function HomePage() {
       </section>
 
 
+      <ClientLogos />
+
       <section className="sec wrap">
         <Reveal className="cta">
           <div><h2>{t('Printing for a big event or a launch?', 'تطبع لفعالية كبيرة أو افتتاح؟')}</h2><p className="muted">{t('Send us the brief and we will quote within the day.', 'أرسل لنا التفاصيل ونرد عليك بعرض سعر في نفس اليوم.')}</p></div>
@@ -105,5 +108,24 @@ export default function HomePage() {
         </Reveal>
       </section>
     </>
+  );
+}
+
+/** "Trusted by": the owner's client logos as swipeable cards. Nothing is shown until there are logos. */
+function ClientLogos() {
+  const { t } = useLang();
+  const [logos, setLogos] = useState<{ id: number; name: string; image: string }[]>([]);
+  useEffect(() => {
+    if (!connected) return;
+    api.get<{ logos: { id: number; name: string; image: string }[] }>('/client-logos').then(r => setLogos(r.logos)).catch(() => undefined);
+  }, []);
+  if (!logos.length) return null;
+  return (
+    <section className="sec wrap clients">
+      <Reveal className="sec-h"><h2>{t('Trusted by', 'عملاء نفخر بهم')}</h2></Reveal>
+      <Carousel label={t('Our clients', 'عملاؤنا')} className="logos" autoplay={3200}>
+        {logos.map(l => <figure key={l.id} className="logo-card"><img src={l.image} alt={l.name} loading="lazy" /></figure>)}
+      </Carousel>
+    </section>
   );
 }

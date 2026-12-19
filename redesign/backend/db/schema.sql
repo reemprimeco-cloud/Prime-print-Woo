@@ -730,3 +730,12 @@ CREATE TABLE page_views (
 );
 CREATE INDEX page_views_at_idx ON page_views (at);
 CREATE INDEX page_views_page_idx ON page_views (page, slug);
+
+-- "Trusted by" client logos on the storefront home page, managed by the owner.
+CREATE TABLE client_logos (
+  id          bigserial PRIMARY KEY,
+  name        text NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  image       text NOT NULL CHECK (length(image) <= 600),   -- public address in the photos bucket
+  position    int NOT NULL DEFAULT 0,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);

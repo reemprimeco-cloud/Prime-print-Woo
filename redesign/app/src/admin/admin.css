@@ -592,3 +592,14 @@ button.kpi:disabled { cursor: default; opacity: 1; }
   .col { min-height: 0; }
   .col-empty { padding: 6px 0 12px; }
 }
+
+/* client logos manager */
+.cl-add { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.cl-add .inp { flex: 1 1 220px; min-height: 44px; }
+.cl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cl-list li { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.cl-img { inline-size: 96px; block-size: 56px; display: grid; place-items: center; background: #fff; border-radius: 8px; border: 1px solid var(--line); }
+.cl-img img { max-inline-size: 84px; max-block-size: 44px; object-fit: contain; }
+.cl-acts { display: flex; gap: 4px; }
+.ibtn.danger { color: var(--danger); }
+@media (max-width: 520px) { .cl-list li { grid-template-columns: 72px minmax(0, 1fr); } .cl-img { inline-size: 72px; } .cl-acts { grid-column: 1 / -1; justify-content: flex-end; } }

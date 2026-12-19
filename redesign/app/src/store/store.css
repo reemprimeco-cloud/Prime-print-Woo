@@ -808,3 +808,10 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .upbar.compact { font-size: 12px; margin-top: 4px; }
 .upload-wait { border: 1px solid var(--warn, #B5730C); background: #FBF2E3; border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; margin-bottom: 10px; }
 .upload-wait.quiet { border-color: var(--line-2); background: var(--bg-soft, #F4F7F9); }
+
+/* "Trusted by" client logos: white cards that swipe like the category cards */
+.logos { --slide: 16%; }
+@media (max-width: 1100px) { .logos { --slide: 22%; } }
+@media (max-width: 700px) { .logos { --slide: 42%; } }
+.logo-card { margin: 0; aspect-ratio: 3 / 2; display: grid; place-items: center; padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+.logo-card img { max-inline-size: 100%; max-block-size: 100%; object-fit: contain; }

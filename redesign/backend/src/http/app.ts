@@ -706,6 +706,40 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await audit(actor.id, 'product.create', String(out.id), { name: b.name });
     return c.json({ ok: true, ...out }, 201);
   });
+  // ───────────── client logos ("Trusted by" on the home page) ─────────────
+  const clientLogos = async () => (await pool.query<{ id: number; name: string; image: string }>('SELECT id, name, image FROM client_logos ORDER BY position, id')).rows;
+  app.get('/client-logos', async c => c.json({ logos: await clientLogos() }));
+  app.get('/staff/client-logos', async c => { await needProducts(c); return c.json({ logos: await clientLogos() }); });
+  app.post('/staff/client-logos', async c => {
+    const actor = await needProducts(c);
+    if (limited(c, 'photos', 60)) return tooMany(c);
+    if (!config.photoStore) throw new FlowError('NOT_FOUND', 'Photo storage is not set up on this server');
+    const b = z.object({ name: z.string().trim().min(1).max(80), data: z.string().min(100).max(2_800_000).regex(/^[A-Za-z0-9+/]+=*$/) }).strict().parse(await c.req.json());
+    const bytes = Buffer.from(b.data, 'base64'), type = imageType(bytes);
+    if (!type) return c.json({ error: 'BAD_FILE', message: 'Only PNG, JPG or WebP pictures' }, 422);
+    if (Number((await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM client_logos')).rows[0].n) >= 60) throw new FlowError('BAD_TRANSITION', 'Up to 60 client logos');
+    const key = `clients/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.${type.split('/')[1].replace('jpeg', 'jpg')}`;
+    const image = await uploadPhoto(config.photoStore, key, type, bytes);
+    await pool.query('INSERT INTO client_logos (name, image, position) VALUES ($1, $2, (SELECT coalesce(max(position), -1) + 1 FROM client_logos))', [b.name, image]);
+    await audit(actor.id, 'client_logo.add', key, { name: b.name });
+    return c.json({ logos: await clientLogos() }, 201);
+  });
+  /** The logos in the order given; a logo left out of the list is deleted (and its picture removed from storage). Names can be changed here too. */
+  app.post('/staff/client-logos/set', async c => {
+    const actor = await needProducts(c);
+    const b = z.object({ logos: z.array(z.object({ id: z.number().int(), name: z.string().trim().min(1).max(80) }).strict()).max(60) }).strict().parse(await c.req.json());
+    const gone: string[] = [];
+    await withTx(pool, async db => {
+      const cur = (await db.query<{ id: number; image: string }>('SELECT id, image FROM client_logos')).rows;
+      const keep = new Set(b.logos.map(l => l.id));
+      if (b.logos.some(l => !cur.some(r => r.id === l.id))) throw new FlowError('BAD_TRANSITION', 'Unknown logo');
+      for (const r of cur) if (!keep.has(r.id)) { await db.query('DELETE FROM client_logos WHERE id = $1', [r.id]); gone.push(r.image); }
+      for (const [i, l] of b.logos.entries()) await db.query('UPDATE client_logos SET position = $2, name = $3 WHERE id = $1', [l.id, i, l.name]);
+    });
+    if (config.photoStore) for (const g of gone) await removePhotoObject(config.photoStore, g);
+    await audit(actor.id, 'client_logo.set', String(b.logos.length), { removed: gone.length });
+    return c.json({ logos: await clientLogos() });
+  });
   /** Product photos. The browser shrinks the picture first; the server checks what the bytes really are, stores it in the public bucket and lists it last. */
   const productImages = async (id: number) => (await pool.query<{ storage_key: string; source_url: string | null }>('SELECT m.storage_key, m.source_url FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = $1 ORDER BY pi.position, m.id', [id])).rows.map(mediaRef);
   app.post('/staff/products/:id/photos', async c => {
