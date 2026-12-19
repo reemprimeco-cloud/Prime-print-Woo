@@ -129,7 +129,7 @@ function Shell() {
         </header>
         <AnimatePresence mode="wait">
           <motion.main key={r.slice(0, 2).join('/')} className="content" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .22 }}>
-            {live && cur !== '' && cur !== 'orders' && cur !== 'integrations' && cur !== 'settings' && <div className="banner info"><Info size={18} />{t('This section still shows sample data. Only Home and Orders are connected to the real store for now.', 'هذا القسم ما زال يعرض بيانات تجريبية. فقط «الرئيسية» و«الطلبات» مربوطتان بالمتجر الحقيقي حالياً.')}</div>}
+            {live && cur !== '' && cur !== 'orders' && cur !== 'reports' && cur !== 'integrations' && cur !== 'settings' && <div className="banner info"><Info size={18} />{t('This section still shows sample data. Only Home, Orders and Reports are connected to the real store for now.', 'هذا القسم ما زال يعرض بيانات تجريبية. فقط «الرئيسية» و«الطلبات» و«التقارير» مربوطة بالمتجر الحقيقي حالياً.')}</div>}
             {live && cur === '' && !hideAsk && (push.state === 'off' || push.state === 'install') && (
               <div className="banner info alerts-ask"><Bell size={18} /><span>{push.state === 'install' ? t('Get a phone alert for every new order: add the back office to your Home Screen.', 'استلمي تنبيهاً على الجوال لكل طلب جديد: أضيفي لوحة التحكم إلى الشاشة الرئيسية.') : t('Get a phone alert for every new paid order.', 'استلمي تنبيهاً على الجوال لكل طلب جديد مدفوع.')}</span>
                 <button type="button" className="btn primary sm" onClick={() => setAlerts(true)}>{push.state === 'install' ? t('Show me how', 'كيف؟') : t('Turn on', 'تفعيل')}</button>

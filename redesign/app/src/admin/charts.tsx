@@ -19,6 +19,13 @@ function useWidth<T extends HTMLElement>() {
   return [ref, w] as const;
 }
 
+/** The next round number at or above v (1, 2, 5 × 10ⁿ), so the axis reads 0 / 25 / 50 rather than 0 / 50 / 100 for small totals. */
+export function niceCeil(v: number) {
+  if (!(v > 0)) return 0;
+  const p = 10 ** Math.floor(Math.log10(v)), m = v / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+}
+
 /** Single-series area/line with crosshair + tooltip. No legend (one series). */
 export function AreaChart({ values, labels, money = true, height = 220, label }: { values: number[]; labels: string[]; money?: boolean; height?: number; label: string }) {
   const { lang } = useLang();
@@ -27,13 +34,14 @@ export function AreaChart({ values, labels, money = true, height = 220, label }:
   const [hover, setHover] = useState<number | null>(null);
   const pad = { t: 16, r: 12, b: 26, l: 44 };
   const iw = w - pad.l - pad.r, ih = height - pad.t - pad.b;
-  const max = Math.ceil(Math.max(...values) / 100) * 100 || 1;
+  const max = niceCeil(Math.max(0, ...values)) || 1;
   const rtl = lang === 'ar';
-  const x = (i: number) => { const v = (i / (values.length - 1)) * iw; return pad.l + (rtl ? iw - v : v); };
+  const x = (i: number) => { const v = values.length < 2 ? iw / 2 : (i / (values.length - 1)) * iw; return pad.l + (rtl ? iw - v : v); };
   const y = (v: number) => pad.t + ih - (v / max) * ih;
   const line = values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   const area = `${line} L${x(values.length - 1)},${pad.t + ih} L${x(0)},${pad.t + ih} Z`;
   const ticks = [0, max / 2, max];
+  const step = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor(iw / 64))));   // as many date labels as fit, about 64 px apart
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     let px = (e.clientX - r.left - pad.l) / iw;
@@ -45,10 +53,10 @@ export function AreaChart({ values, labels, money = true, height = 220, label }:
     <div ref={ref} className="chart" role="img" aria-label={label}>
       <svg width={w} height={height} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
         <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--series-1)" stopOpacity=".22" /><stop offset="1" stopColor="var(--series-1)" stopOpacity="0" /></linearGradient></defs>
-        {ticks.map(t => <g key={t}><line x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} stroke="var(--grid)" /><text x={rtl ? w - pad.r + 4 : pad.l - 8} y={y(t) + 4} textAnchor={rtl ? 'start' : 'end'} className="axis">{money ? Math.round(t) : t}</text></g>)}
+        {ticks.map(t => <g key={t}><line x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} stroke="var(--grid)" /><text x={rtl ? w - pad.r + 4 : pad.l - 8} y={y(t) + 4} textAnchor={rtl ? 'start' : 'end'} className="axis">{max < 10 ? Number(t.toFixed(1)) : Math.round(t)}</text></g>)}
         <path d={area} fill="url(#ag)" />
         <path d={line} fill="none" stroke="var(--series-1)" strokeWidth={2} strokeLinejoin="round" />
-        {labels.map((l, i) => ((i % 3 === 0 && i < labels.length - 2) || i === labels.length - 1) && <text key={i} x={x(i)} y={height - 6} textAnchor={i === labels.length - 1 ? (rtl ? 'start' : 'end') : 'middle'} className="axis">{l}</text>)}
+        {labels.map((l, i) => ((i % step === 0 && labels.length - 1 - i >= Math.max(2, step)) || i === labels.length - 1) && <text key={i} x={x(i)} y={height - 6} textAnchor={i === labels.length - 1 ? (rtl ? 'start' : 'end') : 'middle'} className="axis">{l}</text>)}
         <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r={4.5} fill="var(--series-1)" stroke="var(--surface)" strokeWidth={2} />
         {hover !== null && <g><line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={pad.t + ih} stroke="var(--ink-3)" strokeDasharray="3 3" /><circle cx={x(hover)} cy={y(values[hover])} r={5} fill="var(--series-1)" stroke="var(--surface)" strokeWidth={2} /></g>}
       </svg>

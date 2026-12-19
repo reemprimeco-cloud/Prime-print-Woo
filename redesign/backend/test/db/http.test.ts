@@ -284,3 +284,21 @@ test('tracking is stored only with consent, the feed lists products, public conf
   assert.ok(xml.startsWith('<?xml') && xml.includes('<rss') && xml.includes('Prime Printing Co.'));   // products without a photo are left out of the feed on purpose
   assert.ok(!/pricing_config|cost|margin/i.test(xml));
 });
+
+test('sales report: only paid, real orders count; owner only', { skip }, async () => {
+  const own = await staffLogin('owner@example.com'), emp = await staffLogin('staff@example.com');
+  const day = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);   // today in Kuwait
+  const url = `/staff/reports/sales?from=${day}&to=${day}`;
+  assert.equal((await get(url, emp.cookie)).status, 403);
+  assert.equal((await get('/staff/reports/sales?from=2026-12-10&to=2026-12-01', own.cookie)).status, 400);
+  const before = (await get(url, own.cookie)).body;
+  const paid = (await post('/orders', orderBody('report-paid@example.com'))).body.order;
+  await post('/orders', orderBody('report-unpaid@example.com'));
+  await pool!.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = (SELECT id FROM orders WHERE number = $1)", [paid.number]);
+  const after = (await get(url, own.cookie)).body;
+  assert.equal(after.summary.orders, before.summary.orders + 1);                                   // the unpaid one does not count
+  assert.equal(Math.round((after.summary.gross - before.summary.gross) * 1000), Math.round(Number(paid.total) * 1000));
+  assert.equal(after.series.length, 1);
+  assert.ok(after.products.length >= 1 && after.categories.length >= 1 && after.payments.length >= 1);
+  assert.ok(after.previous.range.to < day);
+});

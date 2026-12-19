@@ -14,6 +14,7 @@ import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '..
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
+import { salesReport, validRange } from '../reports.ts';
 import { reorderLines } from '../reorder.ts';
 import { BROWSER_EVENTS, browserEvent, metaFeedXml, notifyPurchase, sendMetaEvents, type MarketingConfig } from '../marketing/meta.ts';
 import { customerOrderView, mediaRef, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
@@ -504,6 +505,13 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json({ ok: true });
   });
 
+  /** Sales report for the owner: real paid orders in a date range (Kuwait days), with the previous period for comparison. */
+  app.get('/staff/reports/sales', async c => {
+    await needOwner(c, 'reports');
+    const r = validRange(c.req.query('from'), c.req.query('to'));
+    if (!r) return c.json({ error: 'BAD_REQUEST', message: 'Give from and to as YYYY-MM-DD (to on or after from, at most three years)' }, 400);
+    return c.json(await salesReport(pool, r));
+  });
   app.get('/staff/board', async c => { const { actor } = await requireStaff(c); return c.json(await staffBoard(pool, 300, actor.id)); });
   /** The signed-in staff member opened this order: it no longer counts as new for them. */
   app.post('/staff/orders/:id/seen', async c => {
