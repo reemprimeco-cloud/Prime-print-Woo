@@ -792,8 +792,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (Number((await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM product_images WHERE product_id = $1', [id])).rows[0].n) >= 12) throw new FlowError('BAD_TRANSITION', 'A product can have up to 12 photos');
     const key = `p/n${id}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.${type.split('/')[1].replace('jpeg', 'jpg')}`;
     const address = await uploadPhoto(config.photoStore, key, type, bytes);
+    // the picture's size is kept for the Meta catalogue (it needs 500 × 500 or more); sharp is loaded only here
+    const dims = await import('sharp').then(async ({ default: sharp }) => { const md = await sharp(bytes).metadata(); return md.width && md.height ? { width: md.width, height: md.height } : null; }).catch(() => null);
     await withTx(pool, async db => {
-      const m = (await db.query<{ id: number }>('INSERT INTO media (storage_key, mime, bytes) VALUES ($1,$2,$3) RETURNING id', [address, type, bytes.length])).rows[0];
+      const m = (await db.query<{ id: number }>('INSERT INTO media (storage_key, mime, bytes, width, height) VALUES ($1,$2,$3,$4,$5) RETURNING id', [address, type, bytes.length, dims?.width ?? null, dims?.height ?? null])).rows[0];
       await db.query('INSERT INTO product_images (product_id, media_id, position) VALUES ($1,$2,(SELECT coalesce(max(position), -1) + 1 FROM product_images WHERE product_id = $1))', [id, m.id]);
     });
     await audit(actor.id, 'product.photo', String(id), { added: key });

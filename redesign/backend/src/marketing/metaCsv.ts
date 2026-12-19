@@ -64,12 +64,18 @@ export async function metaCatalogRows(db: Db): Promise<FeedReport> {
     'SELECT c.slug, c.name_en, p.name_en AS parent FROM categories c LEFT JOIN categories p ON p.id = c.parent_id')).rows;
   const catOf = new Map(cats.map(c => [c.slug, c]));
   const catalog = await loadCatalog(db, products.map(p => p.id));
+  // Picture sizes (measured when uploaded): Meta wants at least 500 × 500, so smaller pictures are skipped. An unknown size is allowed.
+  const sizes = new Map((await db.query<{ ref: string; width: number | null; height: number | null }>(
+    "SELECT CASE WHEN storage_key LIKE 'woo/%' AND source_url IS NOT NULL THEN source_url ELSE storage_key END AS ref, width, height FROM media")).rows.map(r => [r.ref, r]));
+  const bigEnough = (u: string) => { const s = sizes.get(u); return !s || s.width == null || s.height == null || (s.width >= 500 && s.height >= 500); };
   const rows: Row[] = [], skipped: FeedReport['skipped'] = [], variable: FeedReport['variable'] = [];
 
   for (const p of products) {
     const name = p.name.en || p.name.ar;
-    const images = p.images.map(absImage).filter((u): u is string => !!u);
-    if (!images.length) { skipped.push({ id: p.id, name, reason: 'no picture' }); continue; }
+    const all = p.images.filter(u => bigEnough(u)).map(absImage).filter((u): u is string => !!u);
+    if (!p.images.length) { skipped.push({ id: p.id, name, reason: 'no picture' }); continue; }
+    if (!all.length) { skipped.push({ id: p.id, name, reason: 'every picture is smaller than 500 × 500' }); continue; }
+    const images = all;
 
     // Price: what the product page opens with, at the smallest quantity.
     let price: number | null = null, starting = false, note = '';
@@ -89,7 +95,7 @@ export async function metaCatalogRows(db: Db): Promise<FeedReport> {
         } else price = tier.price;
         starting = p.tiers.length > 1 || priced.length > 0 || p.kind === 'variable';
         if (starting) {
-          note = `${tier.qty} pieces`;
+          note = tier.qty > 1 ? `${tier.qty} pieces` : '';
           variable.push({ id: p.id, name, how: `${p.tiers.length} quantity tier${p.tiers.length > 1 ? 's' : ''}${priced.length ? `, ${priced.length} priced option group${priced.length > 1 ? 's' : ''}` : ''}: smallest tier (${tier.qty}) with the cheapest options` });
         }
       }
@@ -99,7 +105,7 @@ export async function metaCatalogRows(db: Db): Promise<FeedReport> {
     const c = p.category ? catOf.get(p.category) : undefined;
     const title = cut(p.name.ar && p.name.ar !== p.name.en ? `${p.name.en} | ${p.name.ar}` : name, 150);
     const about = plain(p.description.en || p.short.en || p.description.ar || p.short.ar || name);
-    const description = cut(starting ? `${about} Starting price for ${note}; the final price depends on the quantity and options you choose.` : about, 5000);
+    const description = cut(starting ? `${about} ${note ? `Starting price for ${note}` : 'Starting price'}; the final price depends on the quantity and options you choose.` : about, 5000);
     rows.push({
       id: String(p.id),
       title,
