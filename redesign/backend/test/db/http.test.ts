@@ -203,7 +203,7 @@ test('staff: sign-in, roles, and a separate session from customers', { skip }, a
   assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'new' }, emp.cookie)).status, 409);              // stale
   assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'artwork', to: 'ready' }, emp.cookie)).status, 403);   // employees go one step
   assert.equal((await post(`/staff/orders/${id}/cancel`, { reason: 'x' }, emp.cookie)).status, 403);                         // and never cancel
-  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'artwork' }, emp.cookie)).body.error, 'ARTWORK_NOT_READY');
+  assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'artwork' }, emp.cookie)).body.error, 'PAYMENT_REQUIRED');   // the artwork check is optional; payment is not
   assert.equal((await post(`/staff/orders/${id}/notes`, { text: 'Called the customer' }, emp.cookie)).status, 201);
   assert.deepEqual((await post(`/staff/orders/${id}/cancel`, { reason: 'customer called' }, own.cookie)).body.refundDue, false);
   assert.equal((await post(`/staff/orders/${id}/advance`, { expectedStage: 'cancelled' }, own.cookie)).status, 400);          // not a valid stage to advance from

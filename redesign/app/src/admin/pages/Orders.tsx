@@ -9,7 +9,10 @@ import { api, ApiError } from '../../shared/api';
 import { A, Card, ConfirmModal, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
 
 const PAY: Record<Order['payment']['method'], { en: string; ar: string }> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema', ar: 'ديما' } };
-const nextStage = (o: Order): Stage | null => { if (o.shipping.method === 'digital') return null; const f = flowFor(o).filter(s => o.shipping.method !== 'pickup' || s !== 'delivery'); const i = f.indexOf(o.stage); return i >= 0 && i < f.length - 1 ? f[i + 1] : null; };
+const nextStage = (o: Order): Stage | null => { if (o.shipping.method === 'digital') return null; const f = flowFor(o).filter(s => o.shipping.method !== 'pickup' || s !== 'delivery'); const i = f.indexOf(o.stage); if (i < 0 || i >= f.length - 1) return null; if (o.proof === 'sent' || o.proof === 'changes') return f[i + 1]; return f.slice(i + 1).find(s => !OPTIONAL_STAGES.includes(s)) ?? f[i + 1]; };
+/** Artwork check, proof sent and approved are optional: the main button goes straight to the next required step; these stay available as side steps. */
+const OPTIONAL_STAGES: Stage[] = ['artwork', 'proof', 'approved'];
+const sideStages = (o: Order): Stage[] => { if (o.shipping.method === 'digital') return []; const f = flowFor(o); const i = f.indexOf(o.stage), n = nextStage(o); const j = n ? f.indexOf(n) : -1; return i < 0 || j < 0 ? [] : f.slice(i + 1, j).filter(s => s === 'artwork'); };
 
 /* ============================== PIPELINE ============================== */
 export function OrdersPage() {
@@ -220,6 +223,7 @@ function OrderView({ o }: { o: Order }) {
           {live && can('orders.override') && o.stage !== 'delivered' && o.stage !== 'cancelled' && <button type="button" className="btn ghost" onClick={() => { setDoneNote(''); setDoneAsk(true); }}><Check size={16} />{t('Complete now', 'إنهاء الطلب مباشرة')}</button>}
           {live && <button type="button" className="btn ghost" onClick={() => setMailAsk(true)}><Send size={16} />{t('Resend emails', 'إعادة إرسال الإيميلات')}</button>}
           {live && can('orders.cancel') && <button type="button" className="btn danger-ghost" onClick={() => setAskDel(true)}><XCircle size={16} />{t('Delete', 'حذف')}</button>}
+          {can('orders.update') && sideStages(o).map(s => <button key={s} type="button" className="btn ghost" onClick={() => { void moveOrder(o.id, s).then(ok => { if (ok) notify(t(`Moved to ${stageLabel[s].en}`, `نُقل إلى ${stageLabel[s].ar}`)); }); }}>{t(`${stageLabel[s].en} (optional)`, `${stageLabel[s].ar} (اختياري)`)}</button>)}
           {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, next).then(ok => { if (ok) notify(next === 'delivered' ? live ? t('Order finalized.', 'تم إنهاء الطلب.') : t('Order finalized. Customer notified.', 'تم إنهاء الطلب وإشعار العميل.') : live ? t('Stage updated.', 'تم تحديث المرحلة.') : t('Stage updated. Customer notified.', 'تم تحديث المرحلة وإشعار العميل.')); }); }}>{next === 'delivered' ? <><Check size={16} />{t('Finalize order', 'إنهاء الطلب')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
           {o.stage === 'ready' && o.shipping.method === 'pickup' && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, 'delivered').then(ok => { if (ok) notify(t('Picked up. Order finalized.', 'تم الاستلام وإنهاء الطلب.')); }); }}><Check size={16} />{t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب')}</button>}
         </>} />

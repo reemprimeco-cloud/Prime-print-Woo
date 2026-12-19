@@ -29,11 +29,6 @@ async function notify(db: Db, o: OrderRow, template: string) {
 }
 const STAGE_MESSAGE: Partial<Record<Stage, string>> = { ready: 'order_ready', delivery: 'order_out_for_delivery', delivered: 'order_delivered' };
 
-async function artworkReady(db: Db, orderId: number) {
-  const items = (await db.query<{ id: number; artwork_kind: string; ok: number }>(
-    `SELECT i.id, i.artwork_kind, (SELECT count(*)::int FROM order_files f WHERE f.order_item_id = i.id AND f.check_status = 'ok') AS ok FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND coalesce(p.kind::text, '') <> 'digital' AND NOT coalesce(p.ready_made, false)`, [orderId])).rows;   // downloads and ready-made designs need no customer file
-  return items.every(i => i.ok > 0 || i.artwork_kind === 'designer');
-}
 const isPaid = async (db: Db, o: OrderRow) =>
   Number((await db.query<{ s: number | null }>("SELECT sum(amount_kwd) AS s FROM payments WHERE order_id = $1 AND status IN ('paid','partially_refunded')", [o.id])).rows[0].s ?? 0) >= o.total - 0.0005;
 
@@ -54,7 +49,9 @@ export async function advance(db: Db, actor: Actor, orderId: number, opts: { exp
   const target = opts.to ?? nextStage({ stage: o.stage, proofRequired: o.proof_required, deliveryMethod: o.delivery_method });
   if (!target || !flow.includes(target) || target === o.stage) throw new FlowError('BAD_TRANSITION', 'That step is not part of this order');
   const ti = flow.indexOf(target);
-  if (a.role === 'employee' && ti !== cur + 1) throw new FlowError('FORBIDDEN', 'Employees move an order one step forward');
+  // Artwork check, proof sent and approved are optional: anyone may pass over them. Employees otherwise move one required step forward.
+  const OPTIONAL: Stage[] = ['artwork', 'proof', 'approved'];
+  if (a.role === 'employee' && (ti <= cur || flow.slice(cur + 1, ti).some(s => !OPTIONAL.includes(s)))) throw new FlowError('FORBIDDEN', 'Employees move an order one step forward');
   const wantsOverride = !!opts.override;
   if (wantsOverride && !can(a.role, 'orders.override')) throw new FlowError('FORBIDDEN', 'Only the owner can override');
   if (wantsOverride && !opts.note?.trim()) throw new FlowError('NOTE_REQUIRED', 'Say why you are overriding');
@@ -63,9 +60,11 @@ export async function advance(db: Db, actor: Actor, orderId: number, opts: { exp
   const guard = async (ok: boolean, code: FlowErrorCode, msg: string) => { if (ok) return; if (wantsOverride) { overridden.push(code); return; } throw new FlowError(code, msg); };
   if (ti > cur) {
     const crosses = (s: Stage) => flow.indexOf(s) > cur && flow.indexOf(s) <= ti;
-    if (flow.indexOf('artwork') >= cur && flow.indexOf('artwork') < ti) await guard(await artworkReady(db, o.id), 'ARTWORK_NOT_READY', 'Every item needs a checked file (or a design from the online designer)');
-    if (crosses('proof')) await guard(!!(await db.query('SELECT 1 FROM proofs WHERE order_id = $1', [o.id])).rows[0], 'PROOF_REQUIRED', 'Send the proof first');
-    if (crosses('approved')) await guard(o.proof_status === 'approved', 'PROOF_REQUIRED', 'The proof is not approved yet');
+    // Optional steps are only checked when the order is put INTO them. Passing over them is free, with one exception:
+    // a proof that was sent and is still waiting for the customer's answer holds printing (the owner can override).
+    if (target === 'proof') await guard(!!(await db.query('SELECT 1 FROM proofs WHERE order_id = $1', [o.id])).rows[0], 'PROOF_REQUIRED', 'Send the proof first');
+    if (target === 'approved') await guard(o.proof_status === 'approved', 'PROOF_REQUIRED', 'The proof is not approved yet');
+    if (crosses('production') && (o.proof_status === 'sent' || o.proof_status === 'changes')) await guard(false, 'PROOF_REQUIRED', 'A proof was sent and the customer has not approved it yet');
     if (crosses('production')) await guard(await isPaid(db, o), 'PAYMENT_REQUIRED', 'The order is not paid yet');
     if (crosses('delivery')) await guard(!!(await db.query('SELECT 1 FROM shipments WHERE order_id = $1 AND driver_id IS NOT NULL', [o.id])).rows[0], 'DRIVER_REQUIRED', 'Assign a driver first');
   }

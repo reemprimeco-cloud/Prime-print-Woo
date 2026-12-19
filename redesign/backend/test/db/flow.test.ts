@@ -33,8 +33,7 @@ after(async () => { await pool?.end(); });
 test('the whole path of a delivery order without a proof', { skip }, async () => {
   const o = await mk();
   await step(o.orderId, 'new');                                                              // → artwork
-  assert.equal(await code(() => step(o.orderId, 'artwork')), 'ARTWORK_NOT_READY');            // no checked file yet
-  await addCheckedFile(o.orderId);
+  // the artwork check is optional: no checked file is needed to go on
   assert.equal(await code(() => step(o.orderId, 'artwork')), 'PAYMENT_REQUIRED');             // unpaid orders do not go to print
   await markPaid(o.orderId);
   assert.deepEqual(await step(o.orderId, 'artwork'), { from: 'artwork', to: 'production' });   // proof and approved were skipped
@@ -61,18 +60,19 @@ test('a pickup order goes ready → delivered with no driver', { skip }, async (
 
 test('employees move one step at a time; only the owner can skip, go back or override', { skip }, async () => {
   const o = await mk();
-  assert.equal(await code(() => step(o.orderId, 'new', worker, { to: 'production' })), 'FORBIDDEN');
+  assert.equal(await code(() => step(o.orderId, 'new', worker, { to: 'ready' })), 'FORBIDDEN');              // production is a required step
+  assert.equal(await code(() => step(o.orderId, 'new', worker, { to: 'production' })), 'PAYMENT_REQUIRED');   // passing over the optional artwork check is allowed
   assert.equal(await code(() => step(o.orderId, 'new', worker, { override: true, note: 'x' })), 'FORBIDDEN');
   await step(o.orderId, 'new');
   assert.equal(await code(() => step(o.orderId, 'artwork', worker, { to: 'new' })), 'FORBIDDEN');   // no going back
   await step(o.orderId, 'artwork', owner, { to: 'new' });                                          // the owner can
   assert.equal(await stageOf(o.orderId), 'new');
-  assert.equal(await code(() => step(o.orderId, 'new', owner, { to: 'ready' })), 'ARTWORK_NOT_READY');
+  assert.equal(await code(() => step(o.orderId, 'new', owner, { to: 'ready' })), 'PAYMENT_REQUIRED');
   assert.equal(await code(() => step(o.orderId, 'new', owner, { to: 'ready', override: true })), 'NOTE_REQUIRED');
   await step(o.orderId, 'new', owner, { to: 'ready', override: true, note: 'cash customer, file collected in the shop' });
   assert.equal(await stageOf(o.orderId), 'ready');
   const ev = (await q<{ data: { overridden: string[] } }>("SELECT data FROM order_events WHERE order_id = $1 AND to_stage = 'ready'", [o.orderId]))[0];
-  assert.ok(ev.data.overridden.includes('ARTWORK_NOT_READY') && ev.data.overridden.includes('PAYMENT_REQUIRED'));   // the override is on the record
+  assert.ok(ev.data.overridden.includes('PAYMENT_REQUIRED'));   // the override is on the record
 });
 
 test('two people clicking the same order: the second one is told it already moved', { skip }, async () => {
@@ -86,7 +86,7 @@ test('proof is optional per order: send, approve, or send back for changes', { s
   const bag = { productId: 2, qty: 100, bag: { w: 25, h: 32, d: 10, paper: 'p230', handle: 'twisted' } };
   const o = await mk({ lines: [bag] });                                                       // the bag product requires a proof
   await step(o.orderId, 'new'); await addCheckedFile(o.orderId);
-  assert.equal(await code(() => step(o.orderId, 'artwork')), 'PROOF_REQUIRED');               // cannot skip the proof
+  assert.equal(await code(() => step(o.orderId, 'artwork', owner, { to: 'proof' })), 'PROOF_REQUIRED');   // the proof step itself needs a sent proof
   await tx(db => sendProof(db, worker, o.orderId, 'proofs/1.pdf'));
   assert.equal(await stageOf(o.orderId), 'proof');
   assert.equal(await code(() => tx(db => decideProof(db, { kind: 'customer', accessToken: 'wrong' }, o.orderId, 'approved'))), 'FORBIDDEN');
