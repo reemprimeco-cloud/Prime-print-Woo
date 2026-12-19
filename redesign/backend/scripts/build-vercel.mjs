@@ -47,7 +47,7 @@ import { appendFileSync } from 'node:fs';
 appendFileSync(join(out, 'functions/api.func/index.js'), '\nmodule.exports = module.exports.default || module.exports;\n');
 writeFileSync(join(out, 'functions/api.func/package.json'), JSON.stringify({ type: 'commonjs' }));
 writeFileSync(join(out, 'functions/api.func/.vc-config.json'), JSON.stringify({
-  runtime: 'nodejs22.x', handler: 'index.js', launcherType: 'Nodejs', shouldAddHelpers: false, supportsResponseStreaming: false, regions: ['bom1'], maxDuration: 30,
+  runtime: 'nodejs22.x', handler: 'index.js', launcherType: 'Nodejs', shouldAddHelpers: false, supportsResponseStreaming: false, regions: ['bom1'], maxDuration: 60,
 }, null, 2));
 
 const SECURITY_HEADERS = {

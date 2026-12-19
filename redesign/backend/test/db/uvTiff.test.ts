@@ -55,7 +55,7 @@ test('other products, other file types and oversize orders are left alone, with 
   const rb = await prepareUvFile(pool!, store, b.id);
   assert.equal(rb.status, 'skipped');
   assert.match((await pool!.query('SELECT meta FROM order_files WHERE id = $1', [b.id])).rows[0].meta.uv.reason, /PNG and JPG/);
-  const c = await upload(3, { qty: 1, sticker: { w: 30, h: 30 } }, 'big.png');
+  const c = await upload(3, { qty: 1, sticker: { w: 40, h: 40 } }, 'big.png');
   const rc = await prepareUvFile(pool!, store, c.id);
   assert.equal(rc.status, 'failed'); assert.match(rc.status === 'failed' ? rc.reason : '', /too large/);
 });
