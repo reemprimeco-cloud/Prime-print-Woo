@@ -266,7 +266,6 @@ CREATE TABLE login_codes (
 );
 CREATE TABLE staff_login_failures (email text NOT NULL, at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX staff_login_failures_idx ON staff_login_failures(email, at DESC);
-ALTER TABLE staff_login_failures ENABLE ROW LEVEL SECURITY;
 
 CREATE INDEX login_codes_email_idx ON login_codes(email, created_at DESC);
 
@@ -654,7 +653,6 @@ CREATE TABLE quickbooks_sync (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX quickbooks_sync_due_idx ON quickbooks_sync(status, next_try_at);
-ALTER TABLE quickbooks_sync ENABLE ROW LEVEL SECURITY;
 
 -- Prime Flow (production board): one row per paid order, from queued to sent (see src/primeFlow.ts). Failed rows retry with back-off.
 CREATE TABLE primeflow_sync (
@@ -667,4 +665,3 @@ CREATE TABLE primeflow_sync (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX primeflow_sync_due_idx ON primeflow_sync(status, next_try_at);
-ALTER TABLE primeflow_sync ENABLE ROW LEVEL SECURITY;
