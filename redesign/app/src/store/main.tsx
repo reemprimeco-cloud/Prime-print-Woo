@@ -6,6 +6,7 @@ import './store.css';
 import './ios.css';
 import './catalog-book.css';
 document.documentElement.style.setProperty('--paper', `url(${new URL('./img/paper.jpg', document.baseURI).href})`);
+document.documentElement.style.setProperty('--paper-bg', `url(${new URL('./img/paper-bg.webp', document.baseURI).href})`);
 import { LangProvider } from '../shared/i18n';
 import { useRoute } from '../shared/router';
 import { initRadioKeys } from '../shared/radioKeys';
