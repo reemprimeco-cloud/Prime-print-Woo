@@ -4,7 +4,10 @@ import { safeName } from './storage.ts';
 import { makePopBox, PopError } from './popBox.ts';
 import type { PopWindow } from './popBox.ts';
 
-const MAX_SOURCE_BYTES = 40 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 400 * 1024 * 1024;
+/** Layouts print 37 cm tall: 4,370 px at 300 DPI. Bigger uploads (phones skip resizing very large pictures) are shrunk here first. */
+const POP_HEIGHT_PX = Math.round((37 / 2.54) * 300);
+const MAX_INPUT_PIXELS = 400_000_000;
 let icc: Buffer | null = null;
 
 export const POP_KINDS = ['pop_print', 'pop_diecut', 'pop_proof'] as const;
@@ -29,10 +32,17 @@ export async function preparePopFiles(pool: Pool, store: FileStore, fileId: numb
   if (ext !== 'png') return note({ status: 'skipped', reason: `The POP layout must be a PNG with a transparent background (this is .${ext})` });
   try {
     const src = await store.read(f.storage_key, MAX_SOURCE_BYTES);
-    if (!src) return note({ status: 'skipped', reason: 'The artwork is missing or larger than 40 MB' });
+    if (!src) return note({ status: 'skipped', reason: 'The artwork is missing or larger than 400 MB' });
+    let layout = src;
+    {
+      const sharp = (await import('sharp')).default;   // loaded on demand only
+      const m = await sharp(src, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true }).metadata().catch(() => null);
+      if (m?.height && m.height > POP_HEIGHT_PX * 1.02)
+        layout = await sharp(src, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true }).resize({ height: POP_HEIGHT_PX, kernel: 'lanczos3' }).png({ compressionLevel: 6 }).toBuffer();
+    }
     if (!icc) icc = Buffer.from((await import('./data/coatedIcc.ts')).COATED_ICC_B64, 'base64');   // 2.4 MB of text: parsed only when a POP file is made
     const base = safeName(f.original_name.replace(/\.[^.]+$/, '')).replace(/[^\w.-]+/g, '_').slice(0, 50).toUpperCase() || 'POP';
-    const r = await makePopBox(src, { icc, name: base, window });
+    const r = await makePopBox(layout, { icc, name: base, window });
     const meta = { window: r.window, windowMm: [Number(r.windowMm[0].toFixed(1)), Number(r.windowMm[1].toFixed(1))], windowNodes: r.windowNodes, nameScale: Number(r.nameScale.toFixed(3)) };
     const out: { kind: (typeof POP_KINDS)[number]; name: string; mime: string; data: Buffer }[] = [
       { kind: 'pop_print', name: `${base}_PRINT.pdf`, mime: 'application/pdf', data: r.printPdf },

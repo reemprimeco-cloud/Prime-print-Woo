@@ -27,6 +27,27 @@ export async function uploadArtwork(number: string, token: string, itemId: numbe
 /** POP box layouts are printed 37 cm tall: at 300 DPI that is 4,370 px. Anything taller is only a heavier upload. */
 export const POP_HEIGHT_PX = Math.round((37 / 2.54) * 300);
 const MAX_CANVAS = 16_000_000;   // iPhone canvases stop at about 16.7 million pixels
+/** Above this, decoding the whole picture can take the phone's browser down (a 70 MB PNG is hundreds of MB once opened): such files upload as they are and the server shrinks them. */
+const SAFE_DECODE_PIXELS = 24_000_000;
+const SAFE_DECODE_BYTES = 30 * 1048576;
+
+/** Width and height read from the file header, without opening the picture. PNG and JPEG; null when unknown. */
+async function headerSize(f: File): Promise<[number, number] | null> {
+  const b = new Uint8Array(await f.slice(0, 256 * 1024).arrayBuffer());
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+    const v = new DataView(b.buffer); return [v.getUint32(16), v.getUint32(20)];
+  }
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const m = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return [(b[i + 7] << 8) | b[i + 8], (b[i + 5] << 8) | b[i + 6]];
+      i += 2 + len;
+    }
+  }
+  return null;
+}
 
 /**
  * Scales a PNG or JPG down to `maxH` pixels tall in the browser (transparency kept), before it is uploaded.
@@ -37,6 +58,12 @@ export async function shrinkToHeight(f: File, maxH = POP_HEIGHT_PX): Promise<{ f
   if ((!jpg && !png) || typeof createImageBitmap !== 'function') return { file: f };
   let full: ImageBitmap | null = null;
   try {
+    const hs = await headerSize(f);
+    if (!hs) { if (f.size > SAFE_DECODE_BYTES) return { file: f }; }
+    else {
+      if (hs[1] <= maxH * 1.02) return { file: f };                                  // already 37 cm or less
+      if (hs[0] * hs[1] > SAFE_DECODE_PIXELS || f.size > SAFE_DECODE_BYTES * 4) return { file: f };   // too big to open safely on a phone: the server shrinks it
+    }
     full = await createImageBitmap(f);
     const { width: w, height: h } = full;
     if (h <= maxH * 1.02) return { file: f };
