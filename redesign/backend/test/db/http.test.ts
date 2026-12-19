@@ -352,3 +352,29 @@ test('sitemap lists published products and categories; old product addresses mov
   const gone = await app.request('/product/no-such-old-product/');
   assert.equal(gone.status, 301);
 });
+
+test('Meta catalogue CSV: BOM, exact columns, KWD prices, absolute links, published products only', { skip }, async () => {
+  const r = await app.request('/feeds/meta-catalog.csv');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type') ?? '', /text\/csv/);
+  assert.match(r.headers.get('cache-control') ?? '', /max-age=3600/);
+  const body = await r.text();
+  const raw = new Uint8Array(await (await app.request('/feeds/meta-catalog.csv')).arrayBuffer());
+  assert.deepEqual([...raw.slice(0, 3)], [0xef, 0xbb, 0xbf]);                          // UTF-8 byte-order mark
+  const lines = body.replace(/^\uFEFF/, '').trim().split('\r\n');
+  assert.equal(lines[0], 'id,title,description,availability,condition,price,sale_price,link,image_link,additional_image_link,brand,google_product_category,product_type,custom_label_0');
+  const cells = (l: string) => [...l.matchAll(/"((?:[^"]|"")*)"/g)].map(m => m[1].replace(/""/g, '"'));
+  const rows = lines.slice(1).map(cells);
+  const hidden = (await pool!.query<{ id: string }>("SELECT id::text FROM products WHERE status <> 'published'")).rows.map(x => x.id);
+  for (const c of rows) {
+    assert.equal(c.length, 14);
+    assert.ok(!hidden.includes(c[0]), `hidden product ${c[0]} in feed`);
+    assert.match(c[5], /^\d+\.\d{3} KWD$/);
+    assert.match(c[7], /^https:\/\/primekw\.net\/product\/.+\/$/);
+    assert.match(c[8], /^https:\/\//);
+    assert.equal(c[10], 'Prime Printing'); assert.equal(c[4], 'new');
+    assert.ok(['in stock', 'out of stock'].includes(c[3]));
+    assert.ok(c[1].length <= 150 && !/<[a-z]/i.test(c[2]));
+    assert.ok(['', 'starting_price'].includes(c[13]));
+  }
+});

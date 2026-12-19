@@ -29,6 +29,7 @@ import { GatewayError, testDeema, testUpayments } from '../payments/gateways.ts'
 import { ARTWORK_EXT, INCOMING, MAX_FILES_PER_ITEM, purgeAbandonedUploads, purgeExpiredFiles, purgeOrphanOrderFiles, UPLOAD_STAGES } from '../orderFiles.ts';
 import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../deletion.ts';
 import { legacyTarget } from '../legacyUrls.ts';
+import { metaCatalogRows, toCsv } from '../marketing/metaCsv.ts';
 import { categoryLanding, productLanding, renderLanding, ROBOTS, SITE, sitemapXml, type Landing } from '../seo.ts';
 import { importProductTexts } from '../importTexts.ts';
 import { prepareUvFile } from '../uvPrep.ts';
@@ -226,6 +227,14 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const ip = config.trustProxy ? c.req.header('x-forwarded-for')?.split(',')[0].trim() : undefined;
     await sendMetaEvents(m, [browserEvent({ ...b, url, ip, ua: c.req.header('user-agent')?.slice(0, 400) })]);
     return c.body(null, 204);
+  });
+  /** Meta product catalogue as CSV (public, cached for an hour). Commerce Manager fetches it on a schedule. */
+  app.get('/feeds/meta-catalog.csv', async c => {
+    const { rows } = await metaCatalogRows(pool);
+    c.header('Content-Type', 'text/csv; charset=utf-8');
+    c.header('Content-Disposition', 'inline; filename="prime-meta-catalog.csv"');
+    c.header('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+    return c.body(toCsv(rows));
   });
   app.get('/marketing/meta-feed.xml', async c => {
     const m = await marketingNow();
