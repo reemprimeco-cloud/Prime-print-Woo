@@ -17,6 +17,7 @@ import { staffBoard, staffProducts } from '../staffViews.ts';
 import { salesReport, validRange } from '../reports.ts';
 import { announcementStatus, sendAnnouncementBatch, unsubOk } from '../announce.ts';
 import { newSiteMail } from '../mail/templates.ts';
+import { wlcm27Mail } from '../mail/wlcm27.ts';
 import { reorderLines } from '../reorder.ts';
 import { BROWSER_EVENTS, browserEvent, metaFeedXml, notifyPurchase, sendMetaEvents, type MarketingConfig } from '../marketing/meta.ts';
 import { customerOrderView, mediaRef, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
@@ -517,11 +518,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   // ───────────── announcement emails to past customers ─────────────
   const siteBase = () => config.payments?.publicUrl ?? config.marketing?.siteUrl ?? 'https://primekw.net';
-  type AnnMeta = { code: string; percent: number; until: string; imageUrl?: string | null };
+  type AnnMeta = { template?: 'wlcm27'; code: string; percent: number; until: string; imageUrl?: string | null };
   const announceDeps = (slug: string) => ({
     pool, siteUrl: siteBase(), secret: config.codePepper,
     send: (to: string, m: import('../mail/templates.ts').Mail) => { if (!config.mail?.send) throw new Error('Email is not set up'); return config.mail.send(to, m); },
-    build: (r: { email: string; name: string | null; unsubscribe: string }) => { const m = annMeta.get(slug)!; return newSiteMail({ name: r.name, code: m.code, percent: m.percent, until: m.until, siteUrl: siteBase(), unsubscribe: r.unsubscribe, imageUrl: m.imageUrl }); },
+    build: (r: { email: string; name: string | null; unsubscribe: string }) => { const m = annMeta.get(slug)!; if (m.template === 'wlcm27') return wlcm27Mail({ unsubscribe: r.unsubscribe, siteUrl: siteBase() }); return newSiteMail({ name: r.name, code: m.code, percent: m.percent, until: m.until, siteUrl: siteBase(), unsubscribe: r.unsubscribe, imageUrl: m.imageUrl }); },
   });
   const annMeta = new Map<string, AnnMeta>();
   const loadAnn = async (slug: string) => {

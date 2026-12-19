@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Eye, EyeOff, Image as ImageIcon, Info, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, Image as ImageIcon, Info, Mail, Pause, Send, ShieldCheck } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
 import { api, ApiError } from '../../shared/api';
-import { Field, Modal, PageHead, Pill, useAdmin } from '../ui';
+import { ConfirmModal, Field, Modal, PageHead, Pill, useAdmin } from '../ui';
 
 /** The real "Integrations" page: the owner types keys here, the server stores them encrypted and never sends them back. */
 type FieldView = { key: string; label: { en: string; ar: string }; secret: boolean; options?: string[]; placeholder?: string; optional: boolean; set: boolean; value?: string; last4?: string };
@@ -161,6 +161,7 @@ export function LiveIntegrationsPage() {
       {err && <div className="banner info"><Info size={18} />{err}</div>}
       {data?.testMode && <div className="banner info"><Info size={18} />{t('This is the test site. Behind Vercel sign-in, the payment providers cannot send their confirmation calls, so a payment is confirmed when the customer returns to the site.', 'هذا الموقع التجريبي. لأنه محمي بتسجيل دخول Vercel لا تستطيع بوابات الدفع إرسال إشعاراتها، فيتأكد الدفع عند عودة العميل إلى الموقع.')}</div>}
       <PhotosCard />
+      <AnnouncementsCard />
       {data && GROUPS.map(g => (
         <section key={g.id} className="ig-group">
           <h2 className="ig-h">{t(g.en, g.ar)}</h2>
@@ -170,7 +171,6 @@ export function LiveIntegrationsPage() {
                 <div className="ig-top"><span className="ig-mark" style={{ background: MARK[p.id]?.c ?? '#444' }}>{MARK[p.id]?.m ?? ''}</span><b>{p.name}</b>
                   {p.ready ? <Pill tone="ok">{t('Keys saved', 'المفاتيح محفوظة')}</Pill> : <Pill tone="muted">{t('Not set up', 'غير مُعدّ')}</Pill>}</div>
                 <p className="muted small">{tx(p.purpose)}</p>
-                {p.id === 'resend' && <p className="xs muted">{t('Order emails are not sent yet; this saves the key for when they are switched on.', 'رسائل الطلبات لا تُرسل بعد؛ هذا يحفظ المفتاح لحين تفعيلها.')}</p>}
                 {p.id === 'quickbooks' && <QuickBooksPanel refreshKey={qbKey} />}
                 {p.id === 'primeflow' && <PrimeFlowPanel refreshKey={qbKey} />}
                 <div className="btns"><button type="button" className="btn ghost sm" onClick={() => start(p)}>{p.ready ? t('Configure', 'إعدادات') : t('Add keys', 'إضافة المفاتيح')}</button></div>
@@ -210,5 +210,54 @@ export function LiveIntegrationsPage() {
         )}
       </Modal>
     </>
+  );
+}
+
+/** Announcement emails to past customers: progress, a test to the owner's own inbox, start and pause. Nothing goes out until started. */
+type Announcement = { slug: string; released: boolean; pending: number; sent: number; failed: number; skipped: number };
+function AnnouncementsCard() {
+  const { t } = useLang();
+  const { notify } = useAdmin();
+  const [list, setList] = useState<Announcement[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [ask, setAsk] = useState<Announcement | null>(null);
+  const load = useCallback(() => { api.get<{ announcements: Announcement[] }>('/staff/announcements').then(r => setList(r.announcements)).catch(() => setList([])); }, []);
+  useEffect(load, [load]);
+  if (!list?.length) return null;
+  const run = async (a: Announcement, what: 'test' | 'release' | 'pause') => {
+    setBusy(`${a.slug}:${what}`);
+    try {
+      const r = await api.post<{ sentTo?: string; sent?: number; left?: number }>(`/staff/announcements/${a.slug}/${what}`, {});
+      notify(what === 'test' ? t(`Test sent to ${r.sentTo}`, `أُرسلت التجربة إلى ${r.sentTo}`) : what === 'release' ? t(`Sending started: ${r.sent ?? 0} sent now, ${r.left ?? 0} waiting`, `بدأ الإرسال: ${r.sent ?? 0} الآن، و${r.left ?? 0} بالانتظار`) : t('Sending paused', 'تم إيقاف الإرسال مؤقتاً'));
+    } catch (e) { notify(e instanceof Error ? e.message : 'Something went wrong'); }
+    setBusy(null); setAsk(null); load();
+  };
+  return (
+    <section className="ig-group">
+      <h2 className="ig-h">{t('Customer announcements', 'إعلانات للعملاء')}</h2>
+      <div className="ig-grid">
+        {list.map(a => {
+          const total = a.pending + a.sent + a.failed + a.skipped;
+          return (
+            <article key={a.slug} className="ig">
+              <div className="ig-top"><span className="ig-mark" style={{ background: '#1A2541' }}><Mail size={16} /></span><b>{a.slug}</b>
+                {a.released ? (a.pending ? <Pill tone="info">{t('Sending', 'جارٍ الإرسال')}</Pill> : <Pill tone="ok">{t('Done', 'اكتمل')}</Pill>) : <Pill tone="muted">{t('Not started', 'لم يبدأ')}</Pill>}</div>
+              <p className="small num">{t(`${a.sent} sent · ${a.pending} waiting · ${a.skipped} unsubscribed · ${a.failed} failed, of ${total}`, `${a.sent} أُرسل · ${a.pending} بالانتظار · ${a.skipped} ألغى الاشتراك · ${a.failed} فشل، من ${total}`)}</p>
+              <p className="xs muted">{t('Sent in daily batches (about 80 a day) so order emails always have room. Everyone gets an unsubscribe link.', 'يُرسل على دفعات يومية (حوالي 80 يومياً) حتى يبقى مجال لرسائل الطلبات. وكل رسالة فيها رابط إلغاء الاشتراك.')}</p>
+              <div className="btns">
+                <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => run(a, 'test')}><Send size={15} />{busy === `${a.slug}:test` ? t('Sending…', 'جارٍ الإرسال…') : t('Send a test to me', 'أرسل تجربة لي')}</button>
+                {a.released
+                  ? <button type="button" className="btn ghost sm" disabled={!!busy} onClick={() => run(a, 'pause')}><Pause size={15} />{t('Pause', 'إيقاف مؤقت')}</button>
+                  : a.pending > 0 && <button type="button" className="btn primary sm" disabled={!!busy} onClick={() => setAsk(a)}><Mail size={15} />{t('Start sending', 'ابدأ الإرسال')}</button>}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      <ConfirmModal open={!!ask} onClose={() => setAsk(null)} tone="primary" busy={!!busy} busyLabel={t('Starting…', 'جارٍ البدء…')} cancelLabel={t('Not yet', 'ليس بعد')}
+        title={t('Start sending to customers?', 'بدء الإرسال للعملاء؟')} confirmLabel={t('Start sending', 'ابدأ الإرسال')}
+        body={<p>{t(`The email goes to ${ask?.pending ?? 0} customers, starting with today's batch. You can pause at any time; sent emails cannot be taken back.`, `ستصل الرسالة إلى ${ask?.pending ?? 0} عميل، بدءاً بدفعة اليوم. يمكنك الإيقاف في أي وقت، لكن الرسائل المُرسلة لا يمكن استرجاعها.`)}</p>}
+        onConfirm={() => { if (ask) void run(ask, 'release'); }} />
+    </section>
   );
 }
