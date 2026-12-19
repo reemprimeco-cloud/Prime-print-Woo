@@ -60,7 +60,7 @@ export async function shrinkToHeight(f: File, maxH = POP_HEIGHT_PX): Promise<{ f
     const x = c.getContext('2d'); if (!x) return { file: f };
     x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, tw, th);
     const blob = await new Promise<Blob | null>(r => c.toBlob(r, png ? 'image/png' : 'image/jpeg', 0.95));
-    if (!blob || blob.size >= f.size) return { file: f };
+    if (!blob) return { file: f };                       // the print size is what matters, so the 37 cm version is used even in the rare case it is not smaller
     return { file: new File([blob], f.name, { type: blob.type, lastModified: Date.now() }), from: [w, h], to: [tw, th] };
   } catch { return { file: f }; }
   finally { full?.close(); }
