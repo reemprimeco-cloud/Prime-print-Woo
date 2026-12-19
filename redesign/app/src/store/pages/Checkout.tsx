@@ -11,6 +11,7 @@ import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
 import { DEEMA_MIN, forgetPublicConfig, payOnline, publicConfig, type PublicConfig } from '../../shared/config';
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
+import { uploadArtwork } from '../uploadArtwork';
 
 const DELIVERY_FEE = 2;
 
@@ -120,6 +121,7 @@ export function CheckoutPage() {
   const [submitted, setSubmitted] = useState(false);
   const [payFail, setPayFail] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState('');
   const reduce = useReducedMotion();
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(x => ({ ...x, [k]: v }));
   useEffect(() => { if (!cart.length && !busy) go('cart'); }, [cart.length, busy]);
@@ -147,16 +149,33 @@ export function CheckoutPage() {
         tracking: testCode ? undefined : trackingForOrder(),
       }, { 'Idempotency-Key': attempt.current });
       if (!pickup && useSaved === 'new' && f.remember && address) saveAddress(address);
-      setLastOrder({ number: order.number, total: order.total, method: f.pay === 'deema' && !testCode ? 'deema' : 'upayments', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken, test: !!order.test });
+      // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
+      const failed: string[] = [];
+      const toSend = cart.map((l, i) => ({ l, i })).filter(x => x.l.artwork.kind === 'upload' && x.l.artwork.blob);
+      if (toSend.length) {
+        try {
+          const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);
+          for (const [n, { l, i }] of toSend.entries()) {
+            setStep(toSend.length > 1 ? t(`Sending your files… ${n + 1} of ${toSend.length}`, `جارٍ إرسال ملفاتك… ${n + 1} من ${toSend.length}`) : t('Sending your file…', 'جارٍ إرسال ملفك…'));
+            const item = view.order.items[i];
+            try { if (!item) throw new Error('no item'); await uploadArtwork(order.number, order.accessToken, item.id, l.artwork.blob!); } catch { failed.push(l.artwork.file ?? l.artwork.blob!.name); }
+          }
+        } catch { failed.push(...toSend.map(x => x.l.artwork.file ?? '')); }
+        setStep('');
+      }
+      setLastOrder({ number: order.number, total: order.total, method: f.pay === 'deema' && !testCode ? 'deema' : 'upayments', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken, test: !!order.test, uploadFailed: failed.filter(Boolean) });
       clear();
-      if (order.test) { go('order-received'); return; }
+      if (order.test) {
+        await api.post(`/orders/${encodeURIComponent(order.number)}/test-complete?token=${encodeURIComponent(order.accessToken)}`, {}).catch(() => undefined);
+        go('order-received'); return;
+      }
       // With keys saved, the customer pays on the gateway's page. Without (test site), the confirmation page offers the test button.
       forgetPublicConfig();   // read fresh: keys may have been saved after this page was opened
       const cfg = await publicConfig();
       if (cfg.payments[f.pay === 'deema' ? 'deema' : 'upayments']) { try { await payOnline(order.number, order.accessToken); return; } catch { /* the confirmation page offers "Pay now" again */ } }
       go('order-received');
     } catch (e) {
-      setBusy(false);
+      setBusy(false); setStep('');
       const err = e as ApiError, map: Record<string, keyof Errors> = { email: 'email', name: 'name', phone: 'phone', recipientPhone: 'phone', block: 'block', street: 'street', area: 'area', pay: 'pay' };
       const k = map[err.field ?? ''];
       setErrors(k ? { [k]: err.message } : { pay: err.message });
@@ -344,6 +363,7 @@ export function CheckoutPage() {
           <button type="submit" className="btn primary block lg" disabled={busy}>
             {busy ? <span className="spinner" aria-label={t('Processing', 'جارٍ المعالجة')} /> : testCode ? <><FlaskConical size={16} />{t('Place test order', 'إرسال طلب تجريبي')}</> : <><Lock size={16} />{f.pay === 'deema' ? t(`Pay ${money(total / 4)} with Deema`, `ادفع ${money(total / 4)} مع ديما`) : t(`Pay ${money(total)}`, `ادفع ${money(total)}`)}</>}
           </button>
+          {step && <p className="muted xsmall center" role="status">{step}</p>}
           <p className="muted xsmall center">{testCode ? t('Test order: no payment page. It goes straight to the order board marked TEST.', 'طلب تجريبي: بدون صفحة دفع. يصل مباشرة إلى لوحة الطلبات بعلامة «تجريبي».') : lang === 'ar' ? 'سيتم تحويلك إلى صفحة الدفع الآمنة.' : 'You will be taken to the secure payment page.'}</p>
           <WaLink className="btn quiet block" text={t(`Hi Prime Printing, I need help with checkout (${money(total)}).`, `مرحباً برايم للطباعة، أحتاج مساعدة في إتمام الطلب (${money(total)}).`)}>{t('Need help? Ask on WhatsApp', 'تحتاج مساعدة؟ اسألنا عبر واتساب')}</WaLink>
         </aside>
@@ -386,6 +406,13 @@ export function ConfirmationPage() {
       <div className="confirm">
         <motion.div className="tick" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}><Check size={36} strokeWidth={2.5} /></motion.div>
         <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .15 }}>{t('Thank you! Your order is in.', 'شكراً لك! استلمنا طلبك.')}</motion.h1>
+        {!!o.uploadFailed?.length && o.accessToken && (
+          <div className="test-box warn" role="alert">
+            <b>{t('Your design file did not arrive', 'لم يصل ملف التصميم')}</b>
+            <p>{t(`The order is saved, but ${o.uploadFailed.join(', ')} could not be sent. Upload it again from the order page.`, `الطلب محفوظ، لكن تعذّر إرسال ${o.uploadFailed.join('، ')}. ارفعه مرة أخرى من صفحة الطلب.`)}</p>
+            <A to={`track/${o.number}/${o.accessToken}`} className="btn primary">{t('Upload it now', 'ارفعه الآن')}</A>
+          </div>
+        )}
         {o.test && (
           <div className="test-box" role="note">
             <b><FlaskConical size={16} /> {t('Test order', 'طلب تجريبي')}</b>

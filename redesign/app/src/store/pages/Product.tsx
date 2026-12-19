@@ -111,7 +111,7 @@ export default function ProductPage({ slug }: { slug: string }) {
   useEffect(() => { if (p.allowArtwork) setArt('later'); }, [p.id, p.allowArtwork]);   // sending a design is optional for these
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
-  const [file, setFile] = useState<{ name: string; size: number; progress: number } | null>(null);
+  const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File } | null>(null);
   const [err, setErr] = useState('');
   const [specs, setSpecs] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -123,9 +123,7 @@ export default function ProductPage({ slug }: { slug: string }) {
     if (!ACCEPT.includes(ext)) { setErr(t(`${nm} can’t be used: ${ext ? `.${ext} files are` : 'this file type is'} not supported. Upload a PDF, AI, EPS, TIFF, PNG or JPG.`, `تعذّر استخدام ${nm}: ${ext ? `ملفات .${ext} غير مدعومة` : 'نوع الملف غير مدعوم'}. ارفع ملف PDF أو AI أو EPS أو TIFF أو PNG أو JPG.`)); return; }
     if (f.size > 200 * 1024 * 1024) { const mb = Math.round(f.size / 1048576); setErr(t(`${nm} is ${mb} MB and the limit is 200 MB. Upload a smaller export, or choose “Send it later”.`, `حجم ${nm} ${mb} ميغابايت والحد الأقصى 200. ارفع نسخة أصغر، أو اختر «أرسله لاحقاً».`)); return; }
     setErr('');
-    setFile({ name: f.name, size: f.size, progress: 0 });
-    let pr = 0;
-    const id = window.setInterval(() => { pr = Math.min(100, pr + 12 + Math.random() * 18); setFile(x => (x ? { ...x, progress: pr } : x)); if (pr >= 100) window.clearInterval(id); }, 160);
+    setFile({ name: f.name, size: f.size, progress: 100, blob: f });   // the file itself is sent with the order, right after checkout
   };
 
   const noFile = (single && !p.allowArtwork) || !!p.readyMade;   // ready-made designs are bought as they are
@@ -135,7 +133,7 @@ export default function ProductPage({ slug }: { slug: string }) {
     if (miss) { setErr(t(`Please fill in: ${miss.label.en}`, `يرجى تعبئة: ${miss.label.ar}`)); document.getElementById(`ex-${miss.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     if (single) {
       if (p.allowArtwork && !canAdd) { setErr(t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-      add(p, sel, p.allowArtwork ? { kind: art, file: file?.name } : { kind: 'later' }, { total: price.total, qty: qty1, spec: extraSpec, api: Object.keys(exClean).length ? { extras: exClean } : {} });
+      add(p, sel, p.allowArtwork ? { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined } : { kind: 'later' }, { total: price.total, qty: qty1, spec: extraSpec, api: Object.keys(exClean).length ? { extras: exClean } : {} });
       showToast(t('Added to cart', 'أُضيف إلى السلة')); return;
     }
     if (calc && st && !st.valid) { setErr(st.error); return; }
@@ -145,7 +143,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       return;
     }
-    add(p, sel, p.readyMade ? { kind: 'later' } : { kind: art, file: file?.name }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
+    add(p, sel, p.readyMade ? { kind: 'later' } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -297,7 +295,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                     ) : (
                       <div className="file-row">
                         <FileCheck2 size={22} />
-                        <div><b className="clamp1">{file.name}</b><small className="muted num">{(file.size / 1048576).toFixed(1)} MB · {file.progress >= 100 ? t('Uploaded. We will check it before printing.', 'تم الرفع، وسنراجعه قبل الطباعة.') : `${Math.round(file.progress)}%`}</small>
+                        <div><b className="clamp1">{file.name}</b><small className="muted num">{(file.size / 1048576).toFixed(1)} MB · {t('Ready. It is sent with your order and we check it before printing.', 'جاهز. يُرسل مع طلبك ونراجعه قبل الطباعة.')}</small>
                           <span className="bar"><i style={{ width: `${file.progress}%` }} /></span></div>
                         <button type="button" className="linkbtn" onClick={() => setFile(null)}>{t('Replace', 'استبدال')}</button>
                       </div>

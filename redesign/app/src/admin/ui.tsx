@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { dropPushOnThisDevice } from './push';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useLang } from '../shared/i18n';
@@ -124,7 +125,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         const r = await api.post<{ staff: { name: string; role: Role } }>('/staff/login', { email, password });
         setStaffName(r.staff.name); setRole(r.staff.role); setSession('in'); await refresh();
       },
-      signOut: async () => { try { await api.post('/staff/logout', {}); } catch { /* the cookie is cleared on the next 401 anyway */ } setOrders([]); setCustomers([]); setSession('out'); },
+      signOut: async () => { await dropPushOnThisDevice(); try { await api.post('/staff/logout', {}); } catch { /* the cookie is cleared on the next 401 anyway */ } setOrders([]); setCustomers([]); setSession('out'); },
       orders, customers, drivers, loadError, refresh, products, toast, notify,
       customerOf: o => customers.find(c => c.id === o.customerId) ?? customers[0] ?? fallback,
       moveOrder: async (id, stage, override) => {

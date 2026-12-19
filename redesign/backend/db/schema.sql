@@ -293,6 +293,19 @@ CREATE TABLE staff (
 );
 ALTER TABLE sessions ADD FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE;
 
+-- Back-office phones that turned on order alerts (Web Push). One row per browser; deleted when the push service says it is gone.
+CREATE TABLE staff_push_subscriptions (
+  id           bigserial PRIMARY KEY,
+  staff_id     bigint NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  endpoint     text UNIQUE NOT NULL CHECK (length(endpoint) <= 1000),
+  p256dh       text NOT NULL CHECK (length(p256dh) <= 200),
+  auth         text NOT NULL CHECK (length(auth) <= 100),
+  user_agent   text,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  last_ok_at   timestamptz
+);
+CREATE INDEX ON staff_push_subscriptions (staff_id);
+
 CREATE TABLE drivers (
   id        bigserial PRIMARY KEY,
   name      text NOT NULL,
@@ -366,6 +379,7 @@ CREATE SEQUENCE order_number_seq START 10500;      -- continues after the last W
 CREATE TABLE orders (
   id               bigserial PRIMARY KEY,
   number           text UNIQUE NOT NULL DEFAULT ('PP-' || nextval('order_number_seq')),
+  staff_alerted_at timestamptz,                              -- when staff phones were told about this paid order (sent once)
   is_test          boolean NOT NULL DEFAULT false,           -- placed with the owner's test code: no payment taken, never sent to accounting, Prime Flow or Meta
   customer_id      bigint REFERENCES customers(id) ON DELETE SET NULL,   -- NULL for guest checkout: an account is optional
   guest_email      citext,

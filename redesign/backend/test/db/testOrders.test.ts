@@ -56,8 +56,12 @@ test('with the code: the cart recognises it, the order is placed paid as a test,
   assert.equal(r.status, 201); assert.equal(r.body.order.test, true);
   const o = (await pool!.query('SELECT id, is_test, tracking, discount FROM orders WHERE number = $1', [r.body.order.number])).rows[0];
   assert.deepEqual([o.is_test, o.tracking, Number(o.discount)], [true, null, 0]);
-  const p = (await pool!.query('SELECT status, method::text, gateway FROM payments WHERE order_id = $1', [o.id])).rows[0];
-  assert.deepEqual(p, { status: 'paid', method: 'other', gateway: 'test' });
+  const pay = async () => (await pool!.query('SELECT status, method::text, gateway FROM payments WHERE order_id = $1', [o.id])).rows[0];
+  assert.deepEqual(await pay(), { status: 'pending', method: 'other', gateway: 'test' });        // waits for the design files
+  const done = `/orders/${r.body.order.number}/test-complete?token=${r.body.order.accessToken}`;
+  assert.equal((await post(done, {})).status, 200);
+  assert.equal((await post(done, {})).status, 200);                                                // a second tap changes nothing
+  assert.deepEqual(await pay(), { status: 'paid', method: 'other', gateway: 'test' });
   const ok = await pool!.query("SELECT 1 FROM orders o JOIN payments p ON p.order_id = o.id AND p.status = 'paid' WHERE o.id = $1 AND NOT o.is_test", [o.id]);
   assert.equal(ok.rowCount, 0);                                                          // the filter both sync queues use
   await deleteOrder(pool!, o.id, { testMode: false });                                    // paid, but a test: the owner can delete it
@@ -69,4 +73,5 @@ test('a normal order with the same body stays a real, unpaid order', { skip }, a
   assert.equal(r.status, 201); assert.equal(r.body.order.test, false);
   const o = (await pool!.query("SELECT o.is_test, p.status FROM orders o JOIN payments p ON p.order_id = o.id WHERE o.number = $1", [r.body.order.number])).rows[0];
   assert.deepEqual(o, { is_test: false, status: 'pending' });
+  assert.equal((await post(`/orders/${r.body.order.number}/test-complete?token=${r.body.order.accessToken}`, {})).status, 403);   // a real order cannot be "paid" this way
 });

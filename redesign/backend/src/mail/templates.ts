@@ -60,7 +60,7 @@ export function orderMail(template: string, lang: Lang, siteUrl: string, o: { nu
 /** The "new order" email for the shop owner: who ordered, what, how much, how it was paid, and a link to manage it. English first, Arabic labels beside. */
 export function staffOrderMail(siteUrl: string, d: { id: number; number: string; date: Date; name: string; phone: string | null; email: string | null; method: 'delivery' | 'pickup' | 'digital'; address: { en: string; ar: string } | null;
   payment: { method: string; status: string } | null; gatewayRef: string | null; items: { name: { en: string; ar: string }; qty: number; total: number; spec: { group: { en: string; ar: string }; value: { en: string; ar: string } }[] }[];
-  subtotal: number; discount: number; delivery: number; total: number; note: string | null; fileNames: string[] }): Mail {
+  subtotal: number; discount: number; delivery: number; total: number; note: string | null; fileNames: string[]; bigFiles?: string[] }): Mail {
   const k = (n: number) => `${n.toFixed(3)} KWD`;
   const pay = d.payment ? `${({ knet: 'KNET', card: 'Card', deema: 'Deema' } as Record<string, string>)[d.payment.method] ?? d.payment.method} · ${d.payment.status.toUpperCase()}` : '-';
   const row = (a: string, b: string, bold = false) => `<tr><td style="padding:6px 0;${bold ? 'font-weight:700;' : ''}">${a}</td><td style="padding:6px 0;text-align:right;${bold ? 'font-weight:700;' : ''}">${b}</td></tr>`;
@@ -76,6 +76,7 @@ export function staffOrderMail(siteUrl: string, d: { id: number; number: string;
 <p style="margin:14px 0 4px"><b>${d.method === 'delivery' ? 'Deliver to · التوصيل إلى' : 'Delivery · التسليم'}</b><br>${where}</p>
 <p style="margin:14px 0 4px"><b>Customer · العميل</b><br>${esc(d.name)}${d.phone ? `<br><a href="tel:${esc(d.phone)}" style="color:#0C1830">${esc(d.phone)}</a>` : ''}${d.email ? `<br>${esc(d.email)}` : ''}</p>
 ${d.note ? `<p style="margin:14px 0 4px"><b>Customer note · ملاحظة العميل</b><br>${esc(d.note)}</p>` : ''}
-<p style="margin:14px 0 4px;color:#5d6b80">${d.fileNames.length ? `Attached: invoice PDF and the customer's design file${d.fileNames.length > 1 ? 's' : ''} (${esc(d.fileNames.join(', '))}).` : 'Attached: invoice PDF. The customer has not uploaded a design file yet.'}</p>`;
+<p style="margin:14px 0 4px;color:#5d6b80">${d.fileNames.length ? `Attached: invoice PDF and the customer's design file${d.fileNames.length > 1 ? 's' : ''} (${esc(d.fileNames.join(', '))}).` : d.bigFiles?.length ? 'Attached: invoice PDF.' : 'Attached: invoice PDF. The customer has not uploaded a design file yet.'}</p>
+${d.bigFiles?.length ? `<p style="margin:4px 0;color:#5d6b80">Too large to attach, download from the order page: ${esc(d.bigFiles.join(', '))}<br><span dir="rtl">ملفات كبيرة لا تُرفق بالبريد، حمّليها من صفحة الطلب.</span></p>` : ''}`;
   return { subject: `New order: ${d.number} · ${k(d.total)}`, html: shell('en', siteUrl, `New order: ${d.number}`, body, { label: 'Manage the order', url }), text: `New order ${d.number} from ${d.name}\nTotal ${k(d.total)}\n${url}` };
 }

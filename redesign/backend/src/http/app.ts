@@ -27,6 +27,7 @@ import { legacyTarget } from '../legacyUrls.ts';
 import { importProductTexts } from '../importTexts.ts';
 import { prepareUvFile } from '../uvPrep.ts';
 import { preparePopFiles } from '../popPrep.ts';
+import { alertNewOrder, pushToStaff, validPushEndpoint, vapidKeys } from '../webPush.ts';
 import { checkFileLink, primeFlowStatus, runPrimeFlow } from '../primeFlow.ts';
 import { authUrl, disconnect as qbDisconnect, finishConnect, makeState, qbStatus, readState, runSync as qbRun } from '../quickbooks.ts';
 import { copyPhotos, imageType, photoStatus, removePhotoObject, uploadPhoto, type PhotoStore } from '../mediaCopy.ts';
@@ -210,7 +211,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const h = (s: string) => createHash('sha256').update(s.trim().toUpperCase()).digest();
     return timingSafeEqual(h(saved), h(code));
   };
-  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await Promise.all([toQuickBooks(), toPrimeFlow()]); };
+  const pushDeps = () => (config.settings ? { pool, settings: config.settings, subject: config.payments?.publicUrl ?? config.marketing?.siteUrl ?? 'https://primekw.net' } : null);
+  /** Tells staff phones about a new paid order (once per order). Never in the way of the payment. */
+  const alertStaff = async (orderId: number) => { const d = pushDeps(); if (!d) return; try { await Promise.race([alertNewOrder(d, orderId), new Promise(r => setTimeout(r, 9_000))]); } catch (e) { console.error('order alert failed', e instanceof Error ? e.message : e); } };
+  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await Promise.all([toQuickBooks(), toPrimeFlow(), alertStaff(orderId)]); };
   /** Sends whatever the order flow queued. Never lets an email problem break the request that triggered it. */
   const flushMail = async () => { try { await config.mail?.flush(); } catch (e) { console.error('email flush failed', e instanceof Error ? e.message : e); } };
 
@@ -347,14 +351,12 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const out = await withTx(pool, async db => {
       const made = await createOrder(db, { ...orderInput, lines: orderInput.lines as OrderLineInput[], customerId: uid, idempotencyKey: key });
       if (tracking && !made.duplicate) await db.query('UPDATE orders SET tracking = $2 WHERE number = $1', [made.number, JSON.stringify({ ...tracking, ip, ua: c.req.header('user-agent')?.slice(0, 300) })]);
-      if (test && !made.duplicate) {                              // no gateway: marked paid as a test, so the whole flow after payment can be tried
+      if (test && !made.duplicate) {                              // no gateway: the browser uploads the design files, then calls /test-complete
         await db.query('UPDATE orders SET is_test = true WHERE id = $1', [made.orderId]);
         await db.query("UPDATE payments SET method = 'other', gateway = 'test' WHERE order_id = $1 AND status = 'pending'", [made.orderId]);
-        await simulatePaid(db, made.orderId);
       }
       return made;
     });
-    if (test) await flushMail();
     return c.json({ order: { ...out, test } }, out.duplicate ? 200 : 201);
   });
   const store: FileStore | null = config.fileStore ?? (config.digitalDir ? localStore(config.digitalDir) : null);
@@ -391,6 +393,20 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.post('/orders/:number/reorder', async c => {
     const { o } = await orderFor(c, c.req.param('number'));
     return c.json(await reorderLines(pool, o.id));
+  });
+  /** A test order (placed with the owner's test code) is marked paid here, after its design files are uploaded, so the emails carry them. */
+  app.post('/orders/:number/test-complete', async c => {
+    const { o } = await orderFor(c, c.req.param('number'), true);
+    const t = (await pool.query<{ is_test: boolean }>('SELECT is_test FROM orders WHERE id = $1', [o.id])).rows[0];
+    if (!t?.is_test) throw new FlowError('FORBIDDEN', 'Only test orders can be completed this way');
+    const settled = await withTx(pool, async db => {
+      const pending = await db.query("SELECT 1 FROM payments WHERE order_id = $1 AND status = 'pending'", [o.id]);
+      if (!pending.rowCount) return false;                        // already done (a second tap): nothing to repeat
+      await simulatePaid(db, o.id);
+      return true;
+    });
+    if (settled) { await flushMail(); await alertStaff(o.id); }
+    return c.json({ ok: true });
   });
   app.post('/orders/:number/cancel', async c => {
     const { o, actor } = await orderFor(c, c.req.param('number'), true);
@@ -844,6 +860,37 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { f, store: st } = await staffFile(c);
     if (limited(c, 'uv', 20)) return tooMany(c);
     return c.json(await prepareUvFile(pool, st, f.id));
+  });
+  // ───────────── order alerts on staff phones (Web Push) ─────────────
+  app.get('/staff/push/key', async c => {
+    await requireStaff(c);
+    if (!config.settings) return c.json({ publicKey: null });
+    return c.json({ publicKey: (await vapidKeys(config.settings)).publicKey });
+  });
+  const pushSub = z.object({ endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().regex(/^[A-Za-z0-9_-]{80,100}$/), auth: z.string().regex(/^[A-Za-z0-9_-]{16,30}$/) }) });
+  app.post('/staff/push/subscribe', async c => {
+    const { actor } = await requireStaff(c);
+    if (limited(c, 'push', 20)) return tooMany(c);
+    const b = pushSub.parse(await c.req.json());
+    if (!validPushEndpoint(b.endpoint)) throw new FlowError('BAD_TRANSITION', 'This browser\'s push service is not supported');
+    if (Number((await pool.query('SELECT count(*) AS n FROM staff_push_subscriptions WHERE staff_id = $1', [actor.id])).rows[0].n) >= 10)
+      await pool.query('DELETE FROM staff_push_subscriptions WHERE id IN (SELECT id FROM staff_push_subscriptions WHERE staff_id = $1 ORDER BY coalesce(last_ok_at, created_at) LIMIT 1)', [actor.id]);
+    await pool.query(`INSERT INTO staff_push_subscriptions (staff_id, endpoint, p256dh, auth, user_agent) VALUES ($1,$2,$3,$4,$5)
+      ON CONFLICT (endpoint) DO UPDATE SET staff_id = EXCLUDED.staff_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, user_agent = EXCLUDED.user_agent`,
+      [actor.id, b.endpoint, b.keys.p256dh, b.keys.auth, c.req.header('user-agent')?.slice(0, 300) ?? null]);
+    return c.json({ ok: true });
+  });
+  app.post('/staff/push/unsubscribe', async c => {
+    const { actor } = await requireStaff(c);
+    const b = z.object({ endpoint: z.string().max(1000) }).parse(await c.req.json());
+    await pool.query('DELETE FROM staff_push_subscriptions WHERE endpoint = $1 AND staff_id = $2', [b.endpoint, actor.id]);
+    return c.json({ ok: true });
+  });
+  app.post('/staff/push/test', async c => {
+    const { actor, name } = await requireStaff(c);
+    if (limited(c, 'pushtest', 5)) return tooMany(c);
+    const d = pushDeps(); if (!d) return c.json({ sent: 0 });
+    return c.json(await pushToStaff(d, () => ({ title: 'Order alerts are on', body: `${name}, new paid orders will show here.`, url: './#/orders', tag: 'test' }), actor.id));
   });
   app.post('/staff/orders/:id/files/:fileId/pop-box', async c => {
     const { f, store: st } = await staffFile(c);

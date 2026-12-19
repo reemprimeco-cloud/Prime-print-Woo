@@ -121,6 +121,11 @@ export function createSettings(pool: Pool, sealer: Sealer) {
       else await pool.query(`INSERT INTO integration_settings (provider, key, value_enc) VALUES ($1,$2,$3) ON CONFLICT (provider, key) DO UPDATE SET value_enc = EXCLUDED.value_enc, updated_at = now()`, [provider, key, sealer.seal(value)]);
       cache.delete(provider);
     },
+    /** Like putInternal for several keys, but never replaces a value that is already there (first writer wins). */
+    async putInternalOnce(provider: string, values: Record<string, string>) {
+      for (const [k, v] of Object.entries(values)) await pool.query('INSERT INTO integration_settings (provider, key, value_enc) VALUES ($1,$2,$3) ON CONFLICT (provider, key) DO NOTHING', [provider, k, sealer.seal(v)]);
+      cache.delete(provider);
+    },
     forget() { cache.clear(); },
   };
 }

@@ -22,19 +22,19 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
     return String(j?.id ?? '');
   }
   /** The customer's design files for an order, as email attachments (small ones only; big files stay in the admin). */
-  async function artwork(orderId: number): Promise<{ filename: string; content: string }[]> {
+  async function artwork(orderId: number): Promise<{ filename: string; content: string }[] & { skipped?: string[] }> {
     if (!o.orderFiles) return [];
     const rows = (await o.pool.query<{ storage_key: string; original_name: string; size: string | null }>(
       `SELECT f.storage_key, f.original_name, f.bytes::text AS size FROM order_files f JOIN order_items i ON i.id = f.order_item_id
         WHERE i.order_id = $1 AND f.purged_at IS NULL AND f.kind = 'artwork' ORDER BY f.id LIMIT 10`, [orderId]).catch(() => ({ rows: [] as { storage_key: string; original_name: string; size: string | null }[] }))).rows;
-    const out: { filename: string; content: string }[] = []; let total = 0;
+    const out: { filename: string; content: string }[] & { skipped?: string[] } = []; let total = 0; out.skipped = [];
     for (const r of rows) {
       try {
-        if (r.size && Number(r.size) > 8 * 1024 * 1024) continue;
+        if (r.size && Number(r.size) > 8 * 1024 * 1024) { out.skipped.push(r.original_name); continue; }
         const res = await o.orderFiles.serve(r.storage_key, r.original_name); if (!res) continue;
         const loc = res.headers.get('location'); const file = loc ? await fetch(loc, { signal: AbortSignal.timeout(20000) }) : res;
         const buf = Buffer.from(await file.arrayBuffer());
-        if (buf.length > 8 * 1024 * 1024 || total + buf.length > 18 * 1024 * 1024) continue;
+        if (buf.length > 8 * 1024 * 1024 || total + buf.length > 18 * 1024 * 1024) { out.skipped.push(r.original_name); continue; }
         total += buf.length; out.push({ filename: r.original_name, content: buf.toString('base64') });
       } catch { /* a file that cannot be read is simply left out of the email */ }
     }
@@ -51,7 +51,7 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
       const to = (await o.pool.query<{ email: string }>("SELECT email::text AS email FROM staff WHERE active AND role = 'owner'")).rows.map(r => r.email);
       if (!to.length) return { ok: false, to, error: 'No active owner account to send to' };
       const files = await artwork(inv.d.id);
-      const mail = staffOrderMail(o.siteUrl, { ...inv.d, fileNames: files.map(f => f.filename) });
+      const mail = staffOrderMail(o.siteUrl, { ...inv.d, fileNames: files.map(f => f.filename), bigFiles: files.skipped ?? [] });
       mail.attachments = [{ filename: `invoice-${inv.d.number}.pdf`, content: inv.pdf.toString('base64') }, ...files];
       await send(to, mail);
       return { ok: true, to };

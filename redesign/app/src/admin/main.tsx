@@ -19,6 +19,7 @@ import Reports from './pages/Reports';
 import { IntegrationsPage, SettingsPage } from './pages/Setup';
 import { LiveIntegrationsPage } from './pages/LiveIntegrations';
 import { LiveSettingsPage } from './pages/LiveSettings';
+import { AlertsPanel, usePush } from './push';
 
 function Login() {
   const { t } = useLang();
@@ -60,6 +61,9 @@ function Shell() {
   const { orders, role, setRole, can, live, staffName, signOut } = useAdmin();
   const [theme, setTheme] = useTheme();
   const [nav, setNav] = useState(false);
+  const push = usePush();
+  const [alerts, setAlerts] = useState(false);
+  const [hideAsk, setHideAsk] = useState(() => { try { return localStorage.getItem('pp-alerts-ask') === 'no'; } catch { return false; } });
   useEffect(() => { setNav(false); }, [r.join('/')]);
   const pending = orders.filter(o => o.stage === 'new' || o.stage === 'artwork').length;
   const items = [
@@ -120,16 +124,22 @@ function Shell() {
             {can('products.edit') && <button type="button" className="btn primary sm hide-s" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button>}
             <button type="button" className="ibtn" onClick={() => setTheme(themeNext)} aria-label={t(`Theme: ${theme}`, `المظهر: ${theme === 'dark' ? 'داكن' : theme === 'light' ? 'فاتح' : 'حسب النظام'}`)} title={theme}>{theme === 'dark' ? <Moon size={18} /> : theme === 'light' ? <Sun size={18} /> : <Monitor size={18} />}</button>
             <button type="button" className="ibtn lang" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>{lang === 'en' ? 'ع' : 'EN'}</button>
-            <button type="button" className="ibtn" aria-label={t('Notifications', 'الإشعارات')} onClick={() => go('orders')}><Bell size={18} /><span className="dot" /></button>
+            <button type="button" className="ibtn" aria-label={t('Order alerts', 'تنبيهات الطلبات')} onClick={() => (live ? setAlerts(true) : go('orders'))}><Bell size={18} />{(!live || push.state === 'off' || push.state === 'install') && <span className="dot" />}</button>
           </div>
         </header>
         <AnimatePresence mode="wait">
           <motion.main key={r.slice(0, 2).join('/')} className="content" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .22 }}>
             {live && cur !== '' && cur !== 'orders' && cur !== 'integrations' && cur !== 'settings' && <div className="banner info"><Info size={18} />{t('This section still shows sample data. Only Home and Orders are connected to the real store for now.', 'هذا القسم ما زال يعرض بيانات تجريبية. فقط «الرئيسية» و«الطلبات» مربوطتان بالمتجر الحقيقي حالياً.')}</div>}
+            {live && cur === '' && !hideAsk && (push.state === 'off' || push.state === 'install') && (
+              <div className="banner info alerts-ask"><Bell size={18} /><span>{push.state === 'install' ? t('Get a phone alert for every new order: add the back office to your Home Screen.', 'استلمي تنبيهاً على الجوال لكل طلب جديد: أضيفي لوحة التحكم إلى الشاشة الرئيسية.') : t('Get a phone alert for every new paid order.', 'استلمي تنبيهاً على الجوال لكل طلب جديد مدفوع.')}</span>
+                <button type="button" className="btn primary sm" onClick={() => setAlerts(true)}>{push.state === 'install' ? t('Show me how', 'كيف؟') : t('Turn on', 'تفعيل')}</button>
+                <button type="button" className="linkbtn xs" onClick={() => { setHideAsk(true); try { localStorage.setItem('pp-alerts-ask', 'no'); } catch { /* fine */ } }}>{t('Not now', 'ليس الآن')}</button></div>
+            )}
             {page}
           </motion.main>
         </AnimatePresence>
       </div>
+      {live && <AlertsPanel open={alerts} onClose={() => setAlerts(false)} push={push} />}
       <Toast />
     </div>
   );
