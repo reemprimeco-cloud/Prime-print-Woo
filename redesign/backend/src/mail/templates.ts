@@ -1,6 +1,6 @@
 /** Email text in both languages. White page, one ink colour: light to print and light to load. */
 export type Lang = 'ar' | 'en';
-export type Mail = { subject: string; html: string; text: string; attachments?: { filename: string; content: string }[] };
+export type Mail = { subject: string; html: string; text: string; attachments?: { filename: string; content: string; content_id?: string }[] };
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const SHOP = { phone: '+965 6506 8000', email: 'sales@primekw.net' };
@@ -65,7 +65,7 @@ const ART_L: Record<string, L2> = { uploaded: { en: 'Design file attached', ar: 
 
 /** The owners' "new order" email: every label and value in English (left) and Arabic (right), side by side. */
 export function staffOrderMail(siteUrl: string, d: { id: number; number: string; date: Date; name: string; phone: string | null; email: string | null; method: 'delivery' | 'pickup' | 'digital'; address: { en: string; ar: string } | null;
-  payment: { method: string; status: string; gateway?: string | null } | null; gatewayRef: string | null; isTest?: boolean; items: { name: L2; qty: number; total: number; artwork?: string; spec: { group: L2; value: L2 }[] }[];
+  payment: { method: string; status: string; gateway?: string | null } | null; gatewayRef: string | null; isTest?: boolean; items: { name: L2; qty: number; total: number; artwork?: string; thumb?: Buffer | null; spec: { group: L2; value: L2 }[] }[];
   subtotal: number; discount: number; delivery: number; total: number; note: string | null; fileNames: string[]; bigFiles?: string[] }): Mail {
   const k = (n: number) => `<span dir="ltr">${n.toFixed(3)} KWD</span>`;
   const MUT = 'color:#5d6b80', LN = 'border-top:1px solid #d9e0e8';
@@ -79,10 +79,11 @@ export function staffOrderMail(siteUrl: string, d: { id: number; number: string;
   const pm = test ? { en: 'Test order, no payment', ar: 'طلب تجريبي بدون دفع' } : PAY_L[d.payment?.method ?? ''] ?? { en: d.payment?.method ?? '-', ar: d.payment?.method ?? '-' };
   const ps = STATUS_L[d.payment?.status ?? ''] ?? { en: '-', ar: '-' };
   const date = d.date.toLocaleDateString('en-GB', { timeZone: 'Asia/Kuwait', day: '2-digit', month: 'short', year: 'numeric' });
-  const items = d.items.map(i => {
+  const items = d.items.map((i, n) => {
     const specs = i.spec.map(s => bi(`${esc(s.group.en || 'Option')}: ${esc(s.value.en)}`, `${esc(s.group.ar || s.group.en || 'الخيار')}: ${esc(s.value.ar || s.value.en)}`, { muted: true })).join('');
     const art = i.artwork && ART_L[i.artwork] ? bi(esc(ART_L[i.artwork]!.en), esc(ART_L[i.artwork]!.ar), { muted: true }) : '';
-    return `<tr><td colspan="2" style="padding:12px 0 0;${LN}"></td></tr>${bi(`<b>${esc(i.name.en)}</b>`, `<b>${esc(i.name.ar || i.name.en)}</b>`)}${bi(`Quantity: ${i.qty} · ${k(i.total)}`, `الكمية: ${i.qty}`, { muted: true })}${specs}${art}`;
+    const pic = i.thumb ? `<tr><td colspan="2" style="padding:2px 0 6px"><img src="cid:item-${n}" alt="" width="64" height="64" style="width:64px;height:64px;border-radius:10px;border:1px solid #e6e1d6;display:block"></td></tr>` : '';
+    return `<tr><td colspan="2" style="padding:12px 0 0;${LN}"></td></tr>${pic}${bi(`<b>${esc(i.name.en)}</b>`, `<b>${esc(i.name.ar || i.name.en)}</b>`)}${bi(`Quantity: ${i.qty} · ${k(i.total)}`, `الكمية: ${i.qty}`, { muted: true })}${specs}${art}`;
   }).join('');
   const where = d.method === 'pickup' ? { en: 'Pick up from Prime Printing', ar: 'استلام من المطبعة' } : d.method === 'digital' ? { en: 'Digital download', ar: 'تحميل رقمي' } : { en: esc(d.address?.en ?? ''), ar: esc(d.address?.ar ?? '') };
   const files = d.fileNames.length ? { en: `Attached: invoice and design file${d.fileNames.length > 1 ? 's' : ''} (${esc(d.fileNames.join(', '))})`, ar: `مرفق: الفاتورة وملف التصميم (${esc(d.fileNames.join('، '))})` }
@@ -98,5 +99,6 @@ ${table(head('Customer', 'العميل') + bi(esc(d.name), esc(d.name)) + (d.pho
 ${d.note ? table(head('Customer note', 'ملاحظة العميل') + bi(esc(d.note), esc(d.note))) : ''}
 ${table(bi(files.en, files.ar, { muted: true }) + (d.bigFiles?.length ? bi(`Too large to attach, download from the order page: ${esc(d.bigFiles.join(', '))}`, `ملفات كبيرة لا تُرفق، حمّلها من صفحة الطلب: ${esc(d.bigFiles.join('، '))}`, { muted: true }) : ''))}`;
   const subject = `${test ? 'TEST · ' : ''}New order · طلب جديد: ${d.number} · ${d.total.toFixed(3)} KWD`;
-  return { subject, html: shell('en', siteUrl, 'New order · طلب جديد', body, { label: 'Manage the order · إدارة الطلب', url }, { lead: `${d.number} · ${date}` }), text: `New order · طلب جديد ${d.number} - ${d.name}\nTotal · الإجمالي ${d.total.toFixed(3)} KWD\n${url}` };
+  const pics = d.items.flatMap((i, n) => (i.thumb ? [{ filename: `item-${n + 1}.jpg`, content: i.thumb.toString('base64'), content_id: `item-${n}` }] : []));
+  return { attachments: pics, subject, html: shell('en', siteUrl, 'New order · طلب جديد', body, { label: 'Manage the order · إدارة الطلب', url }, { lead: `${d.number} · ${date}` }), text: `New order · طلب جديد ${d.number} - ${d.name}\nTotal · الإجمالي ${d.total.toFixed(3)} KWD\n${url}` };
 }

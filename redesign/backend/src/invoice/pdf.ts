@@ -11,7 +11,7 @@ export type InvoiceData = {
   id: number; gatewayRef: string | null; number: string; date: Date; name: string; phone: string | null; email: string | null; company: string | null; taxNo: string | null;
   method: 'delivery' | 'pickup' | 'digital'; address: { en: string; ar: string; recipient?: string; phone?: string } | null;
   payment: { method: string; status: string; gateway?: string | null } | null; isTest?: boolean;
-  items: { name: L; qty: number; unit: number; total: number; artwork?: string; spec: { group: L; value: L }[] }[];
+  items: { name: L; qty: number; unit: number; total: number; artwork?: string; thumb?: Buffer | null; spec: { group: L; value: L }[] }[];
   subtotal: number; discount: number; delivery: number; total: number; note: string | null;
 };
 
@@ -83,26 +83,27 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
     let y = Math.max(y1, y2, y3) + 10; rule(y); y += 10;
 
     // items: English on the left, Arabic on the right of the same row, then quantity and total
-    const EN_W = 190, AR_X = L + 200, AR_W = 170, Q_X = AR_X + AR_W + 10, Q_W = 40;
-    put('ITEM', L, y, { w: EN_W, size: 8, color: SOFT }); put('المنتج', AR_X, y, { w: AR_W, size: 8, color: SOFT, right: true });
+    const TH = 34, TX = L + TH + 10, EN_W = 160, AR_X = TX + EN_W + 8, AR_W = 150, Q_X = AR_X + AR_W + 6, Q_W = 36;
+    put('ITEM', TX, y, { w: EN_W, size: 8, color: SOFT }); put('المنتج', AR_X, y, { w: AR_W, size: 8, color: SOFT, right: true });
     put('QTY', Q_X, y, { w: Q_W, size: 8, color: SOFT, right: true }); put('الكمية', Q_X, y + 10, { w: Q_W, size: 8, color: SOFT, right: true });
-    put('TOTAL (KWD)', R - 70, y, { w: 70, size: 8, color: SOFT, right: true }); put('المبلغ (د.ك)', R - 70, y + 10, { w: 70, size: 8, color: SOFT, right: true }); y += 26;
+    put('TOTAL (KWD)', R - 70, y, { w: 70, size: 8, color: SOFT, right: true }); put('المبلغ بالدينار', R - 70, y + 10, { w: 70, size: 8, color: SOFT, right: true }); y += 26;
     const ART: Record<string, L> = { later: { en: 'File: sent later by the customer', ar: 'الملف: يرسله العميل لاحقاً' }, designer: { en: 'Designed online', ar: 'صُمّم أونلاين' } };
     for (const it of d.items) {
       if (y > 700) { doc.addPage(); y = 50; }
       const top = y;
-      let ye = put(it.name.en, L, y, { w: EN_W, size: 10.5, bold: true }) + 2;
+      if (it.thumb) { try { doc.image(it.thumb, L, top, { fit: [TH, TH], align: 'center', valign: 'center' }); doc.roundedRect(L, top, TH, TH, 4).lineWidth(.5).strokeColor(LINE).stroke(); } catch { /* a picture that cannot be drawn is left out */ } }
+      let ye = put(it.name.en, TX, y, { w: EN_W, size: 10.5, bold: true }) + 2;
       let ya = put(it.name.ar || it.name.en, AR_X, y, { w: AR_W, size: 10.5, bold: true, right: true }) + 2;
       for (const s of it.spec) {
-        ye = put(`${s.group.en || 'Option'}: ${s.value.en}`, L, ye, { w: EN_W, size: 8.5, color: SOFT }) + 1;
+        ye = put(`${s.group.en || 'Option'}: ${s.value.en}`, TX, ye, { w: EN_W, size: 8.5, color: SOFT }) + 1;
         ya = put(`${s.group.ar || s.group.en || 'الخيار'}: ${s.value.ar || s.value.en}`, AR_X, ya, { w: AR_W, size: 8.5, color: SOFT, right: true }) + 1;
       }
       const art = it.artwork ? ART[it.artwork] : undefined;
-      if (art) { ye = put(art.en, L, ye, { w: EN_W, size: 8.5, color: SOFT }) + 1; ya = put(art.ar, AR_X, ya, { w: AR_W, size: 8.5, color: SOFT, right: true }) + 1; }
+      if (art) { ye = put(art.en, TX, ye, { w: EN_W, size: 8.5, color: SOFT }) + 1; ya = put(art.ar, AR_X, ya, { w: AR_W, size: 8.5, color: SOFT, right: true }) + 1; }
       put(String(it.qty), Q_X, top, { w: Q_W, size: 10.5, right: true });
       put(kwd(it.total), R - 70, top, { w: 70, size: 10.5, bold: true, right: true });
       put(`${kwd(it.unit)} × ${it.qty}`, R - 70, top + 14, { w: 70, size: 7.5, color: SOFT, right: true });
-      y = Math.max(ye, ya, top + 26) + 6; rule(y); y += 8;
+      y = Math.max(ye, ya, top + (it.thumb ? TH + 2 : 26)) + 6; rule(y); y += 8;
     }
     if (d.note) { put('Customer note', L, y, { w: 120, size: 8, color: SOFT }); put('ملاحظة العميل', R - 120, y, { w: 120, size: 8, color: SOFT, right: true }); y = put(d.note, L, y + 12, { w: W, size: 9 }) + 8; }
 
@@ -131,10 +132,13 @@ export async function loadInvoiceData(pool: Pool, number: string): Promise<Invoi
              o.subtotal, o.discount, o.delivery_fee, o.total, o.customer_note, o.is_test
         FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.number = $1`, [number])).rows[0];
   if (!o) return null;
-  const items = (await pool.query<{ product_name_en: string; product_name_ar: string | null; qty: number; unit_price: string; line_total: string; spec: unknown; artwork: string }>(
-    'SELECT product_name_en, product_name_ar, qty, unit_price, line_total, spec, artwork_kind::text AS artwork FROM order_items WHERE order_id = $1 ORDER BY position, id', [o.id])).rows;
+  const items = (await pool.query<{ product_name_en: string; product_name_ar: string | null; qty: number; unit_price: string; line_total: string; spec: unknown; artwork: string; image: string | null }>(
+    `SELECT i.product_name_en, i.product_name_ar, i.qty, i.unit_price, i.line_total, i.spec, i.artwork_kind::text AS artwork,
+            (SELECT CASE WHEN m.storage_key LIKE 'woo/%' AND m.source_url IS NOT NULL THEN m.source_url ELSE m.storage_key END FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = i.product_id ORDER BY pi.position LIMIT 1) AS image
+       FROM order_items i WHERE i.order_id = $1 ORDER BY i.position, i.id`, [o.id])).rows;
   const payRow = (await pool.query<{ method: string; status: string; gateway: string | null; gateway_ref: string | null }>('SELECT method::text, status::text, gateway, gateway_ref FROM payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1', [o.id])).rows[0] ?? null;
   const pay = payRow ? { method: payRow.method, status: payRow.status, gateway: payRow.gateway } : null;
+  const thumbs = await Promise.all(items.map(i => productThumb(i.image)));
   const a = o.address_snapshot;
   const line = (x: any, lang: 'en' | 'ar') => [x.governorate?.[lang], x.area?.[lang], x.block && (lang === 'en' ? `Block ${x.block}` : `قطعة ${x.block}`), x.street && (lang === 'en' ? `St ${x.street}` : `شارع ${x.street}`), x.avenue && (lang === 'en' ? `Ave ${x.avenue}` : `جادة ${x.avenue}`), x.house && (lang === 'en' ? `House ${x.house}` : `منزل ${x.house}`), x.floor && (lang === 'en' ? `Floor ${x.floor}` : `دور ${x.floor}`), x.apartment && (lang === 'en' ? `Apt ${x.apartment}` : `شقة ${x.apartment}`)].filter(Boolean).join(', ');   // eslint-disable-line @typescript-eslint/no-explicit-any
   const toL = (v: unknown): L => (typeof v === 'string' ? { en: v, ar: v } : v && typeof v === 'object' ? { en: String((v as L).en ?? ''), ar: String((v as L).ar ?? (v as L).en ?? '') } : { en: '', ar: '' });
@@ -142,8 +146,31 @@ export async function loadInvoiceData(pool: Pool, number: string): Promise<Invoi
     id: o.id, gatewayRef: payRow?.gateway_ref ?? null, number: o.number, date: new Date(o.placed_at), name: o.contact_name, phone: o.contact_phone, email: o.email, company: o.company_name, taxNo: o.tax_number, method: o.delivery_method,
     address: a && o.delivery_method === 'delivery' ? { en: line(a, 'en'), ar: line(a, 'ar'), recipient: a.recipient, phone: a.phone } : null,
     payment: pay, isTest: o.is_test,
-    items: items.map(i => ({ name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, unit: Number(i.unit_price), total: Number(i.line_total), artwork: i.artwork,
+    items: items.map((i, n) => ({ name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, unit: Number(i.unit_price), total: Number(i.line_total), artwork: i.artwork, thumb: thumbs[n] ?? null,
       spec: (Array.isArray(i.spec) ? i.spec : []).map((s: { group?: unknown; value?: unknown }) => ({ group: toL(s.group), value: toL(s.value) })).filter(s => s.value.en || s.value.ar) })),
     subtotal: Number(o.subtotal), discount: Number(o.discount), delivery: Number(o.delivery_fee), total: Number(o.total), note: o.customer_note,
   };
+}
+
+/** Only our own product pictures are fetched (file storage and the old shop's media), over https. */
+const THUMB_HOSTS = [/\.supabase\.co$/, /(^|\.)primekw\.net$/, /(^|\.)wp\.com$/, /(^|\.)wordpress\.com$/];
+const thumbCache = new Map<string, Buffer | null>();
+/** A small square JPEG of a product picture, for emails and the invoice (WebP shows in neither). null when there is none or it cannot be read. */
+export async function productThumb(url: string | null): Promise<Buffer | null> {
+  if (!url) return null;
+  if (thumbCache.has(url)) return thumbCache.get(url)!;
+  let out: Buffer | null = null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || !THUMB_HOSTS.some(r => r.test(u.hostname))) return null;
+    const r = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+    const len = Number(r.headers.get('content-length') ?? 0);
+    if (r.ok && len <= 15 * 1048576) {
+      const sharp = (await import('sharp')).default;   // loaded on demand only
+      out = await sharp(Buffer.from(await r.arrayBuffer()), { limitInputPixels: 60_000_000 }).rotate().resize(160, 160, { fit: 'cover' }).flatten({ background: '#ffffff' }).jpeg({ quality: 80 }).toBuffer();
+    }
+  } catch { out = null; }
+  if (thumbCache.size > 300) thumbCache.clear();
+  thumbCache.set(url, out);
+  return out;
 }

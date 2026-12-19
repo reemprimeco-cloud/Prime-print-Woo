@@ -52,7 +52,7 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
       if (!to.length) return { ok: false, to, error: 'No active owner account to send to' };
       const files = await artwork(inv.d.id);
       const mail = staffOrderMail(o.siteUrl, { ...inv.d, fileNames: files.map(f => f.filename), bigFiles: files.skipped ?? [] });
-      mail.attachments = [{ filename: `invoice-${inv.d.number}.pdf`, content: inv.pdf.toString('base64') }, ...files];
+      mail.attachments = [...(mail.attachments ?? []), { filename: `invoice-${inv.d.number}.pdf`, content: inv.pdf.toString('base64') }, ...files];
       await send(to, mail);
       return { ok: true, to };
     } catch (e) { console.error('owner email failed', e instanceof Error ? e.message : e); return { ok: false, to: [], error: e instanceof Error ? e.message : 'failed' }; }
