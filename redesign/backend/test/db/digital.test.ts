@@ -93,7 +93,7 @@ test('the owner uploads a digital file, customers then download that file; emplo
 
   const bad = await app.request('/staff/products/5/digital-file/prepare', json(owner, { fileName: 'virus.exe', size: 10 }));
   assert.ok(bad.status >= 400 && bad.status < 500);
-  assert.ok((await app.request('/staff/products/5/digital-file/prepare', json(owner, { fileName: 'big.pdf', size: 999_999_999 }))).status >= 400);
+  assert.ok((await app.request('/staff/products/5/digital-file/prepare', json(owner, { fileName: 'big.pdf', size: 600 * 1024 ** 3 }))).status >= 400);
   assert.ok((await app.request('/staff/products/1/digital-file/prepare', json(owner, { fileName: 'a.pdf', size: 10 }))).status >= 400);   // not a digital product
 
   const prep = await (await app.request('/staff/products/5/digital-file/prepare', json(owner, { fileName: 'New Guide.pdf', size: 8 }))).json();

@@ -448,7 +448,7 @@ CREATE TABLE order_files (
   storage_key   text UNIQUE NOT NULL,
   original_name text NOT NULL,
   mime          text,
-  bytes         bigint CHECK (bytes IS NULL OR bytes <= 200 * 1024 * 1024),
+  bytes         bigint CHECK (bytes IS NULL OR bytes <= 500::bigint * 1024 * 1024 * 1024),
   check_status  text NOT NULL DEFAULT 'pending' CHECK (check_status IN ('pending', 'ok', 'needs_fix')),
   check_note    text,                                      -- what to fix, shown to the customer
   uploaded_at   timestamptz NOT NULL DEFAULT now(),

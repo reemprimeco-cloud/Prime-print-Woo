@@ -788,3 +788,10 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .rich ol { margin: 0; padding-inline-start: 22px; display: grid; gap: 4px; }
 @media (min-width: 900px) { .pdp-desc .rich { display: block; columns: 2; column-gap: 48px; } .pdp-desc .rich > * { break-inside: avoid; margin-bottom: 10px; } }
 .pdp-desc .rich h3 { break-after: avoid; break-inside: avoid; margin-bottom: 6px; }
+
+/* file too large to upload: send by email or WhatsApp */
+.send-later { border: 1px solid var(--line-2); background: var(--surface, #fff); border-radius: 14px; padding: 14px 16px; display: grid; gap: 10px; justify-items: start; margin: 16px 0; text-align: start; }
+.send-later.compact { margin: 8px 0 0; padding: 12px; }
+.send-later p { margin: 0; }
+.send-later .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.info-card.warn { border-color: var(--warn, #B5730C); }

@@ -174,7 +174,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   /** Public, harmless facts the storefront needs: the pixel id, whether the test button exists, and which gateways have keys (never the keys). */
   app.get('/config/public', async c => {
     const ready = async (id: string) => !!(config.payments && config.settings && (await config.settings.get(id, 'api_key')));
-    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, testMode: !!config.testMode, payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
+    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, testMode: !!config.testMode, maxUploadMb: Math.floor(MAX_BYTES / 1048576), payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
   });
   /** The browser reports each pixel event here too (only after the visitor accepted tracking), and we pass it to Meta's Conversions API with the same id. */
   app.post('/marketing/event', async c => {
@@ -820,6 +820,17 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!st.save || !key.startsWith(`orders/${o.id}/${itemId}/`) || key.includes('..')) throw new FlowError('BAD_TRANSITION', 'Upload not allowed here');
     if (Number(c.req.header('content-length') ?? 0) > MAX_BYTES) throw new FlowError('BAD_TRANSITION', `The file is larger than ${MAX_BYTES / 1048576} MB`);
     return c.json({ ok: true, size: await st.save(key, c.req.raw.body) });
+  });
+  /** The customer's file is too large to upload: the item waits for it by email or WhatsApp, and staff see a note on the order. */
+  app.post('/orders/:number/items/:itemId/send-later', async c => {
+    if (limited(c, 'upload', 30)) return tooMany(c);
+    const { o } = await orderFor(c, c.req.param('number'), true);
+    const b = z.object({ fileName: z.string().trim().min(1).max(200), sizeMb: z.number().nonnegative().max(10_000_000) }).parse(await c.req.json());
+    const it = (await pool.query<{ id: number; product_name_en: string }>("UPDATE order_items SET artwork_kind = 'later' WHERE id = $1 AND order_id = $2 RETURNING id, product_name_en", [Number(c.req.param('itemId')), o.id])).rows[0];
+    if (!it) throw new FlowError('NOT_FOUND', 'Item not found');
+    await pool.query("INSERT INTO order_events (order_id, kind, note) VALUES ($1, 'note', $2)",
+      [o.id, `${it.product_name_en}: the design file ${safeName(b.fileName)} (${Math.round(b.sizeMb)} MB) is too large to upload. The customer will send it by email or WhatsApp.`]);
+    return c.json({ ok: true });
   });
   app.post('/orders/:number/items/:itemId/files/commit', async c => {
     const itemId = Number(c.req.param('itemId'));

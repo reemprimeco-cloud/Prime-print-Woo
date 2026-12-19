@@ -10,14 +10,14 @@ type L = { en: string; ar: string };
 export type InvoiceData = {
   id: number; gatewayRef: string | null; number: string; date: Date; name: string; phone: string | null; email: string | null; company: string | null; taxNo: string | null;
   method: 'delivery' | 'pickup' | 'digital'; address: { en: string; ar: string; recipient?: string; phone?: string } | null;
-  payment: { method: string; status: string } | null;
-  items: { name: L; qty: number; unit: number; total: number; spec: { group: L; value: L }[] }[];
+  payment: { method: string; status: string; gateway?: string | null } | null; isTest?: boolean;
+  items: { name: L; qty: number; unit: number; total: number; artwork?: string; spec: { group: L; value: L }[] }[];
   subtotal: number; discount: number; delivery: number; total: number; note: string | null;
 };
 
 const INK = '#0C1830', SOFT = '#5d6b80', LINE = '#c9d2de';
-const PAY: Record<string, L> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema (4 instalments)', ar: 'ديما (4 دفعات)' } };
-const PAY_STATUS: Record<string, L> = { paid: { en: 'Paid', ar: 'مدفوع' }, pending: { en: 'Awaiting payment', ar: 'بانتظار الدفع' }, failed: { en: 'Failed', ar: 'فشل الدفع' }, refunded: { en: 'Refunded', ar: 'تم الاسترداد' } };
+const PAY: Record<string, L> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema (4 instalments)', ar: 'ديما (4 دفعات)' }, cash: { en: 'Cash', ar: 'نقداً' }, bank_transfer: { en: 'Bank transfer', ar: 'تحويل بنكي' }, other: { en: 'Other', ar: 'أخرى' } };
+const PAY_STATUS: Record<string, L> = { paid: { en: 'Paid', ar: 'مدفوع' }, pending: { en: 'Awaiting payment', ar: 'بانتظار الدفع' }, failed: { en: 'Failed', ar: 'فشل الدفع' }, refunded: { en: 'Refunded', ar: 'تم الاسترداد' }, partially_refunded: { en: 'Partly refunded', ar: 'مسترد جزئياً' } };
 const kwd = (n: number) => n.toFixed(3);
 const hasArabic = (s: string) => /[\u0600-\u06FF]/.test(s);
 
@@ -55,12 +55,6 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
       }
       return yy;
     };
-    /** English line, then (when different) the Arabic line under it. */
-    const pair = (x: number, y: number, w: number, l: L, o: { size?: number; bold?: boolean; color?: string } = {}) => {
-      let yy = put(l.en, x, y, { w, ...o });
-      if (l.ar && l.ar !== l.en) yy = put(l.ar, x, yy, { w, right: true, ...o });
-      return yy;
-    };
     const rule = (y: number, color = LINE, wd = .6) => { doc.moveTo(L, y).lineTo(R, y).lineWidth(wd).strokeColor(color).stroke(); };
 
     // header
@@ -69,6 +63,7 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
     put('فاتورة', 330, 54, { w: 225, size: 14, bold: true, right: true });
     put(d.number.replace('PP', 'INV'), 330, 73, { w: 225, size: 10, right: true });
     put(d.date.toLocaleDateString('en-GB', { timeZone: 'Asia/Kuwait', day: '2-digit', month: 'short', year: 'numeric' }), 330, 86, { w: 225, size: 10, right: true, color: SOFT });
+    if (d.isTest || d.payment?.gateway === 'test') { doc.roundedRect(L + 150, 46, 150, 22, 11).lineWidth(.8).strokeColor(INK).stroke(); put('TEST ORDER', L + 160, 52, { w: 62, size: 8.5, bold: true }); put('طلب تجريبي', L + 222, 52, { w: 70, size: 8.5, bold: true, right: true }); }
     rule(104, INK, 1.2);
 
     // three blocks: bill to, delivery, order
@@ -81,28 +76,35 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
     const mid = d.method === 'pickup' ? ['Prime Printing Co. - pick up', 'استلام من برايم']
       : d.method === 'digital' ? ['Download link by email', 'رابط التحميل بالإيميل']
         : [d.address?.recipient ?? '', d.address?.en ?? '', d.address?.ar ?? '', d.address?.phone ?? ''];
-    const pm = d.payment ? (PAY[d.payment.method] ?? PAY.card!) : null, ps = d.payment ? (PAY_STATUS[d.payment.status] ?? PAY_STATUS.pending!) : null;
+    const pm = d.payment ? (d.payment.gateway === 'test' ? { en: 'Test, no payment', ar: 'تجريبي بدون دفع' } : PAY[d.payment.method] ?? { en: d.payment.method, ar: d.payment.method }) : null, ps = d.payment ? (PAY_STATUS[d.payment.status] ?? PAY_STATUS.pending!) : null;
     const y1 = col(L, 'BILL TO · فاتورة إلى', bill);
     const y2 = col(L + 178, d.method === 'pickup' ? 'PICK UP · استلام' : d.method === 'digital' ? 'DELIVERY · التسليم' : 'DELIVER TO · التوصيل إلى', mid);
-    const y3 = col(L + 356, 'ORDER · الطلب', [d.number, pm ? pm.en : '', pm ? pm.ar : '', ps ? ps.en : '', ps ? ps.ar : '']);
+    const y3 = col(L + 356, 'ORDER · الطلب', [d.number, pm ? `${pm.en} · ${ps?.en ?? ''}` : '', pm ? `${pm.ar} · ${ps?.ar ?? ''}` : '']);
     let y = Math.max(y1, y2, y3) + 10; rule(y); y += 10;
 
-    // items
-    put('ITEM', L, y, { w: 330, size: 8, color: SOFT }); put('المنتج', L, y, { w: 330, size: 8, color: SOFT, right: true }); put('TOTAL (KWD)', R - 90, y, { w: 90, size: 8, color: SOFT, right: true }); y += 16;
+    // items: English on the left, Arabic on the right of the same row, then quantity and total
+    const EN_W = 190, AR_X = L + 200, AR_W = 170, Q_X = AR_X + AR_W + 10, Q_W = 40;
+    put('ITEM', L, y, { w: EN_W, size: 8, color: SOFT }); put('المنتج', AR_X, y, { w: AR_W, size: 8, color: SOFT, right: true });
+    put('QTY', Q_X, y, { w: Q_W, size: 8, color: SOFT, right: true }); put('الكمية', Q_X, y + 10, { w: Q_W, size: 8, color: SOFT, right: true });
+    put('TOTAL (KWD)', R - 70, y, { w: 70, size: 8, color: SOFT, right: true }); put('المبلغ (د.ك)', R - 70, y + 10, { w: 70, size: 8, color: SOFT, right: true }); y += 26;
+    const ART: Record<string, L> = { later: { en: 'File: sent later by the customer', ar: 'الملف: يرسله العميل لاحقاً' }, designer: { en: 'Designed online', ar: 'صُمّم أونلاين' } };
     for (const it of d.items) {
       if (y > 700) { doc.addPage(); y = 50; }
       const top = y;
-      let yy = pair(L, y, 360, it.name, { size: 11, bold: true }) + 3;
-      yy = pair(L, yy, 360, { en: `Quantity: ${it.qty}`, ar: `الكمية: ${it.qty}` }, { size: 9, color: SOFT }) + 1;
+      let ye = put(it.name.en, L, y, { w: EN_W, size: 10.5, bold: true }) + 2;
+      let ya = put(it.name.ar || it.name.en, AR_X, y, { w: AR_W, size: 10.5, bold: true, right: true }) + 2;
       for (const s of it.spec) {
-        const g = s.group.en || 'Option', gar = s.group.ar && s.group.ar !== g ? s.group.ar : 'الخيار';
-        yy = pair(L, yy, 360, { en: `${g}: ${s.value.en}`, ar: s.value.ar && s.value.ar !== s.value.en ? `${gar}: ${s.value.ar}` : '' }, { size: 9, color: SOFT }) + 1;
+        ye = put(`${s.group.en || 'Option'}: ${s.value.en}`, L, ye, { w: EN_W, size: 8.5, color: SOFT }) + 1;
+        ya = put(`${s.group.ar || s.group.en || 'الخيار'}: ${s.value.ar || s.value.en}`, AR_X, ya, { w: AR_W, size: 8.5, color: SOFT, right: true }) + 1;
       }
-      put(kwd(it.total), R - 90, top, { w: 90, size: 11, bold: true, right: true });
-      put(`${kwd(it.unit)} × ${it.qty}`, R - 90, top + 15, { w: 90, size: 8, color: SOFT, right: true });
-      y = yy + 8; rule(y); y += 8;
+      const art = it.artwork ? ART[it.artwork] : undefined;
+      if (art) { ye = put(art.en, L, ye, { w: EN_W, size: 8.5, color: SOFT }) + 1; ya = put(art.ar, AR_X, ya, { w: AR_W, size: 8.5, color: SOFT, right: true }) + 1; }
+      put(String(it.qty), Q_X, top, { w: Q_W, size: 10.5, right: true });
+      put(kwd(it.total), R - 70, top, { w: 70, size: 10.5, bold: true, right: true });
+      put(`${kwd(it.unit)} × ${it.qty}`, R - 70, top + 14, { w: 70, size: 7.5, color: SOFT, right: true });
+      y = Math.max(ye, ya, top + 26) + 6; rule(y); y += 8;
     }
-    if (d.note) { y = pair(L, y, W, { en: `Customer note: ${d.note}`, ar: '' }, { size: 9, color: SOFT }) + 8; }
+    if (d.note) { put('Customer note', L, y, { w: 120, size: 8, color: SOFT }); put('ملاحظة العميل', R - 120, y, { w: 120, size: 8, color: SOFT, right: true }); y = put(d.note, L, y + 12, { w: W, size: 9 }) + 8; }
 
     // totals
     if (y > 690) { doc.addPage(); y = 50; }
@@ -114,7 +116,8 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
     row('Delivery', 'التوصيل', kwd(d.delivery));
     rule(y, INK, 1); y += 6; row('Total (KWD)', 'الإجمالي', kwd(d.total), true);
 
-    put('Prime Printing Co. · Kuwait · +965 6506 8000 · sales@primekw.net · primekw.net', L, 806, { w: W, size: 8, color: SOFT, right: false });
+    put('Prime Printing Co. · Kuwait · +965 6506 8000 · sales@primekw.net · primekw.net', L, 806, { w: 330, size: 8, color: SOFT });
+    put('برايم للطباعة · الكويت', R - 170, 806, { w: 170, size: 8, color: SOFT, right: true });
     doc.end();
   });
 }
@@ -123,23 +126,23 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
 export async function loadInvoiceData(pool: Pool, number: string): Promise<InvoiceData | null> {
   const o = (await pool.query<{
     id: number; number: string; placed_at: Date; contact_name: string; contact_phone: string | null; email: string | null; company_name: string | null; tax_number: string | null; delivery_method: 'delivery' | 'pickup' | 'digital';
-    address_snapshot: any; subtotal: string; discount: string; delivery_fee: string; total: string; customer_note: string | null;   // eslint-disable-line @typescript-eslint/no-explicit-any
+    address_snapshot: any; subtotal: string; discount: string; delivery_fee: string; total: string; customer_note: string | null; is_test: boolean;   // eslint-disable-line @typescript-eslint/no-explicit-any
   }>(`SELECT o.id, o.number, o.placed_at, o.contact_name, o.contact_phone, coalesce(o.guest_email::text, c.email::text) AS email, o.company_name, o.tax_number, o.delivery_method, o.address_snapshot,
-             o.subtotal, o.discount, o.delivery_fee, o.total, o.customer_note
+             o.subtotal, o.discount, o.delivery_fee, o.total, o.customer_note, o.is_test
         FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.number = $1`, [number])).rows[0];
   if (!o) return null;
-  const items = (await pool.query<{ product_name_en: string; product_name_ar: string | null; qty: number; unit_price: string; line_total: string; spec: unknown }>(
-    'SELECT product_name_en, product_name_ar, qty, unit_price, line_total, spec FROM order_items WHERE order_id = $1 ORDER BY position, id', [o.id])).rows;
-  const payRow = (await pool.query<{ method: string; status: string; gateway_ref: string | null }>('SELECT method::text, status::text, gateway_ref FROM payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1', [o.id])).rows[0] ?? null;
-  const pay = payRow ? { method: payRow.method, status: payRow.status } : null;
+  const items = (await pool.query<{ product_name_en: string; product_name_ar: string | null; qty: number; unit_price: string; line_total: string; spec: unknown; artwork: string }>(
+    'SELECT product_name_en, product_name_ar, qty, unit_price, line_total, spec, artwork_kind::text AS artwork FROM order_items WHERE order_id = $1 ORDER BY position, id', [o.id])).rows;
+  const payRow = (await pool.query<{ method: string; status: string; gateway: string | null; gateway_ref: string | null }>('SELECT method::text, status::text, gateway, gateway_ref FROM payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1', [o.id])).rows[0] ?? null;
+  const pay = payRow ? { method: payRow.method, status: payRow.status, gateway: payRow.gateway } : null;
   const a = o.address_snapshot;
   const line = (x: any, lang: 'en' | 'ar') => [x.governorate?.[lang], x.area?.[lang], x.block && (lang === 'en' ? `Block ${x.block}` : `قطعة ${x.block}`), x.street && (lang === 'en' ? `St ${x.street}` : `شارع ${x.street}`), x.avenue && (lang === 'en' ? `Ave ${x.avenue}` : `جادة ${x.avenue}`), x.house && (lang === 'en' ? `House ${x.house}` : `منزل ${x.house}`), x.floor && (lang === 'en' ? `Floor ${x.floor}` : `دور ${x.floor}`), x.apartment && (lang === 'en' ? `Apt ${x.apartment}` : `شقة ${x.apartment}`)].filter(Boolean).join(', ');   // eslint-disable-line @typescript-eslint/no-explicit-any
   const toL = (v: unknown): L => (typeof v === 'string' ? { en: v, ar: v } : v && typeof v === 'object' ? { en: String((v as L).en ?? ''), ar: String((v as L).ar ?? (v as L).en ?? '') } : { en: '', ar: '' });
   return {
     id: o.id, gatewayRef: payRow?.gateway_ref ?? null, number: o.number, date: new Date(o.placed_at), name: o.contact_name, phone: o.contact_phone, email: o.email, company: o.company_name, taxNo: o.tax_number, method: o.delivery_method,
     address: a && o.delivery_method === 'delivery' ? { en: line(a, 'en'), ar: line(a, 'ar'), recipient: a.recipient, phone: a.phone } : null,
-    payment: pay,
-    items: items.map(i => ({ name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, unit: Number(i.unit_price), total: Number(i.line_total),
+    payment: pay, isTest: o.is_test,
+    items: items.map(i => ({ name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, unit: Number(i.unit_price), total: Number(i.line_total), artwork: i.artwork,
       spec: (Array.isArray(i.spec) ? i.spec : []).map((s: { group?: unknown; value?: unknown }) => ({ group: toL(s.group), value: toL(s.value) })).filter(s => s.value.en || s.value.ar) })),
     subtotal: Number(o.subtotal), discount: Number(o.discount), delivery: Number(o.delivery_fee), total: Number(o.total), note: o.customer_note,
   };

@@ -14,7 +14,8 @@ test('the invoice PDF is a real PDF with the order number', async () => {
 });
 test('the owner email names the order, the total and links to the admin order', () => {
   const m = staffOrderMail('https://primekw.net', { ...data, fileNames: ['logo.pdf'] });
-  assert.match(m.subject, /New order: PP-10504/);
+  assert.match(m.subject, /New order · طلب جديد: PP-10504/);
+  assert.match(m.html, /طلب جديد/); assert.match(m.html, /إدارة الطلب/);
   assert.match(m.html, /\/admin\/#\/orders\/7/);
   assert.match(m.html, /logo\.pdf/);
   assert.match(m.html, /22\.500 KWD/);

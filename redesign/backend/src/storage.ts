@@ -26,8 +26,8 @@ export type FileStore = {
   save?(key: string, body: ReadableStream<Uint8Array> | null): Promise<number>;
 };
 
-/** Largest file a customer may send. File storage refuses anything over its own per-file cap (50 MB on the Supabase Free plan), so this must not be higher. */
-export const MAX_BYTES = (Number(process.env.MAX_UPLOAD_MB) || 50) * 1024 * 1024;
+/** Largest file a customer may send: 500 GB, the most Supabase Pro allows per file (the project's global storage limit must be set to match). MAX_UPLOAD_MB lowers it. */
+export const MAX_BYTES = (Number(process.env.MAX_UPLOAD_MB) || 500 * 1024) * 1024 * 1024;
 export const ALLOWED_EXT = ['pdf', 'zip', 'png', 'jpg', 'jpeg', 'svg', 'psd', 'ai', 'eps', 'tif', 'tiff', 'mp4', 'mov', 'mp3', 'wav', 'docx', 'xlsx', 'pptx', 'txt', 'csv'];
 export const safeName = (n: string) => n.normalize('NFKD').replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, '_').replace(/^\.+/, '').slice(0, 100) || 'file';
 

@@ -4,7 +4,8 @@ import { useLang, useMoney } from '../../shared/i18n';
 import { ApiError, api } from '../../shared/api';
 import { go } from '../../shared/router';
 import { useStore } from '../state';
-import { TooLargeError, UPLOAD_MAX_MB, uploadArtwork } from '../uploadArtwork';
+import { TooLargeError, UPLOAD_MAX_MB, limitLabel, markSendLater, uploadArtwork } from '../uploadArtwork';
+import { SendLaterBox } from '../SendLater';
 import { A, DownloadList, type DownloadItem } from '../ui';
 
 type View = {
@@ -25,6 +26,7 @@ function ArtworkBox({ number, token, item, onDone }: { number: string; token: st
   const { t, lang } = useLang();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [later, setLater] = useState<string | null>(null);
   const pick = async (f: File | undefined) => {
     if (!f) return;
     setBusy(true); setMsg('');
@@ -33,9 +35,8 @@ function ArtworkBox({ number, token, item, onDone }: { number: string; token: st
       await uploadArtwork(number, token, item.id, f);
       onDone();
     } catch (e) {
-      setMsg(e instanceof TooLargeError
-        ? t(`This file is ${Math.round(f.size / 1048576)} MB and the limit is ${UPLOAD_MAX_MB} MB. Save it as a PDF or a compressed JPG, or send it to us on WhatsApp.`, `حجم الملف ${Math.round(f.size / 1048576)} ميغابايت والحد الأقصى ${UPLOAD_MAX_MB}. احفظه كملف PDF أو JPG مضغوط، أو أرسله لنا على واتساب.`)
-        : e instanceof ApiError ? e.message : t('The upload did not finish. Check your connection and try again.', 'لم يكتمل الرفع. تأكد من الاتصال وحاول مرة أخرى.'));
+      if (e instanceof TooLargeError) { setLater(f.name); await markSendLater(number, token, item.id, f); }
+      else setMsg(e instanceof ApiError ? e.message : t('The upload did not finish. Check your connection and try again.', 'لم يكتمل الرفع. تأكد من الاتصال وحاول مرة أخرى.'));
     }
     setBusy(false);
   };
@@ -45,8 +46,9 @@ function ArtworkBox({ number, token, item, onDone }: { number: string; token: st
       {item.files.map((f, i) => <p key={i} className="small"><Check size={13} /> <span dir="ltr">{f.name}</span> <span className="muted">{f.expired ? t('· removed to save space', '· حُذف لتوفير المساحة') : t(`· kept until ${date(f.expiresAt)}`, `· محفوظ حتى ${date(f.expiresAt)}`)}</span></p>)}
       {item.canUpload && <>
         <label className="btn ghost sm"><input type="file" accept={ACCEPT} hidden disabled={busy} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />{busy ? t('Uploading…', 'جارٍ الرفع…') : item.files.some(f => !f.expired) ? t('Add another file', 'إضافة ملف آخر') : t('Upload your design', 'ارفع تصميمك')}</label>
-        <small className="muted">{t(`PDF, PNG, JPG, SVG, AI, PSD, EPS, TIFF or ZIP, up to ${UPLOAD_MAX_MB} MB. We keep your file for 3 months after you send it, then delete it.`, `PDF أو PNG أو JPG أو SVG أو AI أو PSD أو EPS أو TIFF أو ZIP حتى ${UPLOAD_MAX_MB} ميغابايت. نحتفظ بملفك 3 أشهر بعد رفعه ثم نحذفه.`)}</small>
+        <small className="muted">{t(`PDF, PNG, JPG, SVG, AI, PSD, EPS, TIFF or ZIP, up to ${limitLabel()}. We keep your file for 3 months after you send it, then delete it.`, `PDF أو PNG أو JPG أو SVG أو AI أو PSD أو EPS أو TIFF أو ZIP حتى ${limitLabel()}. نحتفظ بملفك 3 أشهر بعد رفعه ثم نحذفه.`)}</small>
       </>}
+      {later && <SendLaterBox number={number} files={[later]} compact />}
       {msg && <p className="field-err" role="alert"><AlertCircle size={14} />{msg}</p>}
     </div>
   );

@@ -58,25 +58,45 @@ export function orderMail(template: string, lang: Lang, siteUrl: string, o: { nu
 }
 
 /** The "new order" email for the shop owner: who ordered, what, how much, how it was paid, and a link to manage it. English first, Arabic labels beside. */
+type L2 = { en: string; ar: string };
+const PAY_L: Record<string, L2> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema (4 instalments)', ar: 'ديما (4 دفعات)' }, cash: { en: 'Cash', ar: 'نقداً' }, bank_transfer: { en: 'Bank transfer', ar: 'تحويل بنكي' }, other: { en: 'Other', ar: 'أخرى' } };
+const STATUS_L: Record<string, L2> = { paid: { en: 'Paid', ar: 'مدفوع' }, pending: { en: 'Awaiting payment', ar: 'بانتظار الدفع' }, failed: { en: 'Failed', ar: 'فشل الدفع' }, refunded: { en: 'Refunded', ar: 'مسترد' }, partially_refunded: { en: 'Partly refunded', ar: 'مسترد جزئياً' } };
+const ART_L: Record<string, L2> = { uploaded: { en: 'Design file attached', ar: 'ملف التصميم مرفق' }, designer: { en: 'Designed online', ar: 'صُمّم أونلاين' }, later: { en: 'Customer will send the file (email or WhatsApp)', ar: 'سيرسل العميل الملف (إيميل أو واتساب)' } };
+
+/** The owners' "new order" email: every label and value in English (left) and Arabic (right), side by side. */
 export function staffOrderMail(siteUrl: string, d: { id: number; number: string; date: Date; name: string; phone: string | null; email: string | null; method: 'delivery' | 'pickup' | 'digital'; address: { en: string; ar: string } | null;
-  payment: { method: string; status: string } | null; gatewayRef: string | null; items: { name: { en: string; ar: string }; qty: number; total: number; spec: { group: { en: string; ar: string }; value: { en: string; ar: string } }[] }[];
+  payment: { method: string; status: string; gateway?: string | null } | null; gatewayRef: string | null; isTest?: boolean; items: { name: L2; qty: number; total: number; artwork?: string; spec: { group: L2; value: L2 }[] }[];
   subtotal: number; discount: number; delivery: number; total: number; note: string | null; fileNames: string[]; bigFiles?: string[] }): Mail {
-  const k = (n: number) => `${n.toFixed(3)} KWD`;
-  const pay = d.payment ? `${({ knet: 'KNET', card: 'Card', deema: 'Deema' } as Record<string, string>)[d.payment.method] ?? d.payment.method} · ${d.payment.status.toUpperCase()}` : '-';
-  const row = (a: string, b: string, bold = false) => `<tr><td style="padding:6px 0;${bold ? 'font-weight:700;' : ''}">${a}</td><td style="padding:6px 0;text-align:right;${bold ? 'font-weight:700;' : ''}">${b}</td></tr>`;
-  const items = d.items.map(i => `<tr><td style="padding:10px 0;border-top:1px solid #d9e0e8;vertical-align:top"><b>${esc(i.name.en)}</b>${i.name.ar && i.name.ar !== i.name.en ? `<br><span dir="rtl">${esc(i.name.ar)}</span>` : ''}${i.spec.map(s => `<br><span style="color:#5d6b80">${esc(s.group.en || 'Option')}: ${esc(s.value.en)}${s.value.ar && s.value.ar !== s.value.en ? ` · <span dir="rtl">${esc(s.value.ar)}</span>` : ''}</span>`).join('')}</td>
-<td style="padding:10px 12px;border-top:1px solid #d9e0e8;vertical-align:top;white-space:nowrap">× ${i.qty}</td><td style="padding:10px 0;border-top:1px solid #d9e0e8;vertical-align:top;text-align:right;white-space:nowrap">${k(i.total)}</td></tr>`).join('');
-  const where = d.method === 'pickup' ? 'Pick up from Prime Printing · استلام من المطبعة' : d.method === 'digital' ? 'Digital download · تحميل رقمي' : `${esc(d.address?.en ?? '')}<br><span dir="rtl">${esc(d.address?.ar ?? '')}</span>`;
+  const k = (n: number) => `<span dir="ltr">${n.toFixed(3)} KWD</span>`;
+  const MUT = 'color:#5d6b80', LN = 'border-top:1px solid #d9e0e8';
+  /** one row: English cell on the left, Arabic cell on the right */
+  const bi = (en: string, ar: string, o: { bold?: boolean; muted?: boolean; size?: number } = {}) => `<tr><td style="padding:3px 0;vertical-align:top;${o.bold ? 'font-weight:700;' : ''}${o.muted ? MUT + ';' : ''}${o.size ? `font-size:${o.size}px;` : ''}">${en}</td><td dir="rtl" style="padding:3px 0 3px 12px;vertical-align:top;text-align:right;${o.bold ? 'font-weight:700;' : ''}${o.muted ? MUT + ';' : ''}${o.size ? `font-size:${o.size}px;` : ''}">${ar}</td></tr>`;
+  /** English | Arabic | amount (kept on one line) */
+  const tri = (en: string, ar: string, v: string, o: { bold?: boolean; muted?: boolean; size?: number } = {}) => `<tr><td style="padding:3px 0;vertical-align:top;${o.bold ? 'font-weight:700;' : ''}${o.muted ? MUT + ';' : ''}${o.size ? `font-size:${o.size}px;` : ''}">${en}</td><td dir="rtl" style="padding:3px 8px;vertical-align:top;text-align:right;${o.bold ? 'font-weight:700;' : ''}${o.muted ? MUT + ';' : ''}${o.size ? `font-size:${o.size}px;` : ''}">${ar}</td><td style="padding:3px 0;vertical-align:top;text-align:right;white-space:nowrap;${o.bold ? 'font-weight:700;' : ''}${o.size ? `font-size:${o.size}px;` : ''}">${v}</td></tr>`;
+  const table = (rows: string, top = 16) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;margin-top:${top}px">${rows}</table>`;
+  const head = (en: string, ar: string) => bi(`<b>${en}</b>`, `<b>${ar}</b>`, { size: 13 });
+  const test = d.isTest || d.payment?.gateway === 'test';
+  const pm = test ? { en: 'Test order, no payment', ar: 'طلب تجريبي بدون دفع' } : PAY_L[d.payment?.method ?? ''] ?? { en: d.payment?.method ?? '-', ar: d.payment?.method ?? '-' };
+  const ps = STATUS_L[d.payment?.status ?? ''] ?? { en: '-', ar: '-' };
+  const date = d.date.toLocaleDateString('en-GB', { timeZone: 'Asia/Kuwait', day: '2-digit', month: 'short', year: 'numeric' });
+  const items = d.items.map(i => {
+    const specs = i.spec.map(s => bi(`${esc(s.group.en || 'Option')}: ${esc(s.value.en)}`, `${esc(s.group.ar || s.group.en || 'الخيار')}: ${esc(s.value.ar || s.value.en)}`, { muted: true })).join('');
+    const art = i.artwork && ART_L[i.artwork] ? bi(esc(ART_L[i.artwork]!.en), esc(ART_L[i.artwork]!.ar), { muted: true }) : '';
+    return `<tr><td colspan="2" style="padding:12px 0 0;${LN}"></td></tr>${bi(`<b>${esc(i.name.en)}</b>`, `<b>${esc(i.name.ar || i.name.en)}</b>`)}${bi(`Quantity: ${i.qty} · ${k(i.total)}`, `الكمية: ${i.qty}`, { muted: true })}${specs}${art}`;
+  }).join('');
+  const where = d.method === 'pickup' ? { en: 'Pick up from Prime Printing', ar: 'استلام من المطبعة' } : d.method === 'digital' ? { en: 'Digital download', ar: 'تحميل رقمي' } : { en: esc(d.address?.en ?? ''), ar: esc(d.address?.ar ?? '') };
+  const files = d.fileNames.length ? { en: `Attached: invoice and design file${d.fileNames.length > 1 ? 's' : ''} (${esc(d.fileNames.join(', '))})`, ar: `مرفق: الفاتورة وملف التصميم (${esc(d.fileNames.join('، '))})` }
+    : { en: 'Attached: invoice. No design file uploaded yet.', ar: 'مرفق: الفاتورة. لم يُرفع ملف تصميم بعد.' };
   const url = `${siteUrl}/admin/#/orders/${d.id}`;
-  const body = `<p style="margin:0 0 10px">You have received a new order from <b>${esc(d.name)}</b>.<br><span dir="rtl">وصلك طلب جديد من ${esc(d.name)}</span></p>
-<p style="margin:0 0 14px;color:#5d6b80">${esc(d.number)} · ${esc(d.date.toLocaleDateString('en-GB', { timeZone: 'Asia/Kuwait', day: '2-digit', month: 'short', year: 'numeric' }))}</p>
-<table style="width:100%;border-collapse:collapse;font-size:14px">${items}</table>
-<table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:8px">${row('Subtotal · المجموع', k(d.subtotal))}${d.discount > 0 ? row('Discount · الخصم', `-${k(d.discount)}`) : ''}${row('Delivery · التوصيل', k(d.delivery))}${row('Total · الإجمالي', k(d.total), true)}</table>
-<p style="margin:18px 0 4px"><b>Payment · الدفع</b><br>${esc(pay)}${d.gatewayRef ? `<br><span style="color:#5d6b80">${esc(d.gatewayRef)}</span>` : ''}</p>
-<p style="margin:14px 0 4px"><b>${d.method === 'delivery' ? 'Deliver to · التوصيل إلى' : 'Delivery · التسليم'}</b><br>${where}</p>
-<p style="margin:14px 0 4px"><b>Customer · العميل</b><br>${esc(d.name)}${d.phone ? `<br><a href="tel:${esc(d.phone)}" style="color:#0C1830">${esc(d.phone)}</a>` : ''}${d.email ? `<br>${esc(d.email)}` : ''}</p>
-${d.note ? `<p style="margin:14px 0 4px"><b>Customer note · ملاحظة العميل</b><br>${esc(d.note)}</p>` : ''}
-<p style="margin:14px 0 4px;color:#5d6b80">${d.fileNames.length ? `Attached: invoice PDF and the customer's design file${d.fileNames.length > 1 ? 's' : ''} (${esc(d.fileNames.join(', '))}).` : d.bigFiles?.length ? 'Attached: invoice PDF.' : 'Attached: invoice PDF. The customer has not uploaded a design file yet.'}</p>
-${d.bigFiles?.length ? `<p style="margin:4px 0;color:#5d6b80">Too large to attach, download from the order page: ${esc(d.bigFiles.join(', '))}<br><span dir="rtl">ملفات كبيرة لا تُرفق بالبريد، حمّليها من صفحة الطلب.</span></p>` : ''}`;
-  return { subject: `New order: ${d.number} · ${k(d.total)}`, html: shell('en', siteUrl, `New order: ${d.number}`, body, { label: 'Manage the order', url }), text: `New order ${d.number} from ${d.name}\nTotal ${k(d.total)}\n${url}` };
+  const body = `${test ? `<div style="margin:0 0 14px;padding:8px 12px;border:1px dashed #3F6F96;border-radius:10px;background:#EAF1F6">${table(bi('<b>TEST ORDER</b> · no payment taken', '<b>طلب تجريبي</b> · بدون دفع'), 0)}</div>` : ''}
+${table(bi(`From <b>${esc(d.name)}</b>`, `من <b>${esc(d.name)}</b>`), 0)}
+${table(head('Items', 'المنتجات') + items)}
+${table(`<tr><td colspan="3" style="padding:6px 0 0;${LN}"></td></tr>${tri('Subtotal', 'المجموع', k(d.subtotal))}${d.discount > 0 ? tri('Discount', 'الخصم', `-${k(d.discount)}`) : ''}${tri('Delivery', 'التوصيل', k(d.delivery))}${tri('Total', 'الإجمالي', k(d.total), { bold: true, size: 16 })}`, 10)}
+${table(head('Payment', 'الدفع') + bi(`${esc(pm.en)} · ${esc(ps.en)}`, `${esc(pm.ar)} · ${esc(ps.ar)}`) + (d.gatewayRef ? bi(`<span dir="ltr">${esc(d.gatewayRef)}</span>`, '', { muted: true }) : ''))}
+${table(head(d.method === 'delivery' ? 'Deliver to' : 'Delivery', d.method === 'delivery' ? 'التوصيل إلى' : 'التسليم') + bi(where.en, where.ar))}
+${table(head('Customer', 'العميل') + bi(esc(d.name), esc(d.name)) + (d.phone ? bi(`<a href="tel:${esc(d.phone)}" style="color:#0C1830" dir="ltr">${esc(d.phone)}</a>`, '') : '') + (d.email ? bi(esc(d.email), '') : ''))}
+${d.note ? table(head('Customer note', 'ملاحظة العميل') + bi(esc(d.note), esc(d.note))) : ''}
+${table(bi(files.en, files.ar, { muted: true }) + (d.bigFiles?.length ? bi(`Too large to attach, download from the order page: ${esc(d.bigFiles.join(', '))}`, `ملفات كبيرة لا تُرفق، حمّلها من صفحة الطلب: ${esc(d.bigFiles.join('، '))}`, { muted: true }) : ''))}`;
+  const subject = `${test ? 'TEST · ' : ''}New order · طلب جديد: ${d.number} · ${d.total.toFixed(3)} KWD`;
+  return { subject, html: shell('en', siteUrl, 'New order · طلب جديد', body, { label: 'Manage the order · إدارة الطلب', url }, { lead: `${d.number} · ${date}` }), text: `New order · طلب جديد ${d.number} - ${d.name}\nTotal · الإجمالي ${d.total.toFixed(3)} KWD\n${url}` };
 }

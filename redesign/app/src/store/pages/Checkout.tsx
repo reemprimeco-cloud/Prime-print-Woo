@@ -11,7 +11,8 @@ import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
 import { DEEMA_MIN, forgetPublicConfig, payOnline, publicConfig, type PublicConfig } from '../../shared/config';
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
-import { uploadArtwork } from '../uploadArtwork';
+import { TooLargeError, markSendLater, uploadArtwork } from '../uploadArtwork';
+import { SendLaterBox } from '../SendLater';
 
 const DELIVERY_FEE = 2;
 
@@ -150,20 +151,24 @@ export function CheckoutPage() {
       }, { 'Idempotency-Key': attempt.current });
       if (!pickup && useSaved === 'new' && f.remember && address) saveAddress(address);
       // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
-      const failed: string[] = [];
-      const toSend = cart.map((l, i) => ({ l, i })).filter(x => x.l.artwork.kind === 'upload' && x.l.artwork.blob);
+      // Files too large for storage go to "send later": the customer gets email and WhatsApp buttons, staff see a note on the order.
+      const failed: string[] = [], later: string[] = [];
+      const toSend = cart.map((l, i) => ({ l, i })).filter(x => (x.l.artwork.kind === 'upload' && x.l.artwork.blob) || x.l.artwork.tooBig);
       if (toSend.length) {
         try {
           const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);
           for (const [n, { l, i }] of toSend.entries()) {
+            const item = view.order.items[i], name = l.artwork.file ?? l.artwork.blob?.name ?? '';
+            if (!item) { failed.push(name); continue; }
+            if (l.artwork.tooBig) { later.push(name); await markSendLater(order.number, order.accessToken, item.id, { name, size: l.artwork.tooBig }); continue; }
             setStep(toSend.length > 1 ? t(`Sending your files… ${n + 1} of ${toSend.length}`, `جارٍ إرسال ملفاتك… ${n + 1} من ${toSend.length}`) : t('Sending your file…', 'جارٍ إرسال ملفك…'));
-            const item = view.order.items[i];
-            try { if (!item) throw new Error('no item'); await uploadArtwork(order.number, order.accessToken, item.id, l.artwork.blob!); } catch { failed.push(l.artwork.file ?? l.artwork.blob!.name); }
+            try { await uploadArtwork(order.number, order.accessToken, item.id, l.artwork.blob!); }
+            catch (e) { if (e instanceof TooLargeError) { later.push(name); await markSendLater(order.number, order.accessToken, item.id, l.artwork.blob!); } else failed.push(name); }
           }
         } catch { failed.push(...toSend.map(x => x.l.artwork.file ?? '')); }
         setStep('');
       }
-      setLastOrder({ number: order.number, total: order.total, method: f.pay === 'deema' && !testCode ? 'deema' : 'upayments', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken, test: !!order.test, uploadFailed: failed.filter(Boolean) });
+      setLastOrder({ number: order.number, total: order.total, method: f.pay === 'deema' && !testCode ? 'deema' : 'upayments', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken, test: !!order.test, uploadFailed: failed.filter(Boolean), sendLater: later.filter(Boolean) });
       clear();
       if (order.test) {
         await api.post(`/orders/${encodeURIComponent(order.number)}/test-complete?token=${encodeURIComponent(order.accessToken)}`, {}).catch(() => undefined);
@@ -406,6 +411,7 @@ export function ConfirmationPage() {
       <div className="confirm">
         <motion.div className="tick" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 16 }}><Check size={36} strokeWidth={2.5} /></motion.div>
         <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .15 }}>{t('Thank you! Your order is in.', 'شكراً لك! استلمنا طلبك.')}</motion.h1>
+        {!!o.sendLater?.length && <SendLaterBox number={o.number} files={o.sendLater} />}
         {!!o.uploadFailed?.length && o.accessToken && (
           <div className="test-box warn" role="alert">
             <b>{t('Your design file did not arrive', 'لم يصل ملف التصميم')}</b>

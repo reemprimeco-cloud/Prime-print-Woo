@@ -1,8 +1,17 @@
 import { api } from '../shared/api';
 
-/** Matches the server and the file storage cap (50 MB on the current storage plan). */
-export const UPLOAD_MAX_MB = 50;
+import { publicConfig } from '../shared/config';
+
+/** Largest file the server accepts (500 GB on the Supabase Pro plan). The live value comes from the server; file storage may still refuse a file, which is handled the same way. */
+export let UPLOAD_MAX_MB = 500 * 1024;
+void publicConfig().then(c => { if (c.maxUploadMb) UPLOAD_MAX_MB = c.maxUploadMb; });
 export class TooLargeError extends Error {}
+/** Tells the order that this item's file will come by email or WhatsApp (staff see a note). Never throws. */
+export async function markSendLater(number: string, token: string, itemId: number, f: { name: string; size: number }) {
+  await api.post(`/orders/${encodeURIComponent(number)}/items/${itemId}/send-later?token=${encodeURIComponent(token)}`, { fileName: f.name, sizeMb: Math.round(f.size / 1048576) }).catch(() => undefined);
+}
+export const sizeLabel = (bytes: number) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1048576)} MB`);
+export const limitLabel = () => (UPLOAD_MAX_MB >= 1024 ? `${Math.round(UPLOAD_MAX_MB / 1024)} GB` : `${UPLOAD_MAX_MB} MB`);
 
 /** Sends one design file to an order item: the server hands out an upload address, the file goes straight to storage, then it is recorded. */
 export async function uploadArtwork(number: string, token: string, itemId: number, f: File): Promise<void> {

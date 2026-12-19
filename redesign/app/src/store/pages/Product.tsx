@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { UPLOAD_MAX_MB } from '../uploadArtwork';
+import { UPLOAD_MAX_MB, limitLabel, sizeLabel } from '../uploadArtwork';
 import { track } from '../../shared/track';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
@@ -70,7 +70,7 @@ export default function ProductPage({ slug }: { slug: string }) {
   const { add, showToast } = useStore();
   const p = products.find(x => x.slug === slug) ?? (slug === 'paper-bags' ? products.find(x => x.bag) : undefined) ?? products[0];
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
-  useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setErr(''); }, [p.id]);
+  useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setBigFile(null); setErr(''); }, [p.id]);
   useEffect(() => { track('ViewContent', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: p.tiers[0]?.[1] ?? 0 }); }, [p.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [openOpt, setOpenOpt] = useState<string | null>(null);
   const [moreQty, setMoreQty] = useState(false);
@@ -113,6 +113,7 @@ export default function ProductPage({ slug }: { slug: string }) {
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
   const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File } | null>(null);
+  const [bigFile, setBigFile] = useState<{ name: string; size: number } | null>(null);   // too large to upload: it will come by email or WhatsApp after ordering
   const [err, setErr] = useState('');
   const [specs, setSpecs] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -122,8 +123,8 @@ export default function ProductPage({ slug }: { slug: string }) {
     const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
     const nm = `\u2068${f.name}\u2069`; // isolate the file name so it never scrambles Arabic text
     if (!ACCEPT.includes(ext)) { setErr(t(`${nm} can’t be used: ${ext ? `.${ext} files are` : 'this file type is'} not supported. Upload a PDF, AI, EPS, TIFF, PNG or JPG.`, `تعذّر استخدام ${nm}: ${ext ? `ملفات .${ext} غير مدعومة` : 'نوع الملف غير مدعوم'}. ارفع ملف PDF أو AI أو EPS أو TIFF أو PNG أو JPG.`)); return; }
-    if (f.size > UPLOAD_MAX_MB * 1048576) { const mb = Math.round(f.size / 1048576); setErr(t(`${nm} is ${mb} MB and the limit is ${UPLOAD_MAX_MB} MB. Save it as a PDF or a compressed JPG, or choose “Send it later” and send it on WhatsApp.`, `حجم ${nm} ${mb} ميغابايت والحد الأقصى ${UPLOAD_MAX_MB}. احفظه كملف PDF أو JPG مضغوط، أو اختر «أرسله لاحقاً» وأرسله على واتساب.`)); return; }
-    setErr('');
+    if (f.size > UPLOAD_MAX_MB * 1048576) { setErr(''); setFile(null); setBigFile({ name: f.name, size: f.size }); setArt('later'); return; }   // too large: switch to send-later by email or WhatsApp
+    setErr(''); setBigFile(null);
     setFile({ name: f.name, size: f.size, progress: 100, blob: f });   // the file itself is sent with the order, right after checkout
   };
 
@@ -134,7 +135,7 @@ export default function ProductPage({ slug }: { slug: string }) {
     if (miss) { setErr(t(`Please fill in: ${miss.label.en}`, `يرجى تعبئة: ${miss.label.ar}`)); document.getElementById(`ex-${miss.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     if (single) {
       if (p.allowArtwork && !canAdd) { setErr(t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-      add(p, sel, p.allowArtwork ? { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined } : { kind: 'later' }, { total: price.total, qty: qty1, spec: extraSpec, api: Object.keys(exClean).length ? { extras: exClean } : {} });
+      add(p, sel, p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: extraSpec, api: Object.keys(exClean).length ? { extras: exClean } : {} });
       showToast(t('Added to cart', 'أُضيف إلى السلة')); return;
     }
     if (calc && st && !st.valid) { setErr(st.error); return; }
@@ -144,7 +145,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       return;
     }
-    add(p, sel, p.readyMade ? { kind: 'later' } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
+    add(p, sel, p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -288,7 +289,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                           <ul id="file-specs" className="file-specs">
                             <li>{t('Best: a PDF at the product’s size, with 3 mm of extra image past the cut line on every edge (bleed).', 'الأفضل: ملف PDF بمقاس المنتج مع امتداد للتصميم 3 مم خارج خط القص من كل جهة (هامش القص).')}</li>
                             <li>{t('Colours in CMYK, 300 dpi, text converted to outlines.', 'ألوان CMYK ودقة 300 ونصوص محوّلة إلى منحنيات.')}</li>
-                            <li>{t(`Also accepted: AI, EPS, TIFF, PNG and JPG, up to ${UPLOAD_MAX_MB} MB.`, `نقبل أيضاً AI وEPS وTIFF وPNG وJPG حتى ${UPLOAD_MAX_MB} ميغابايت.`)}</li>
+                            <li>{t(`Also accepted: AI, EPS, TIFF, PNG and JPG, up to ${limitLabel()}.`, `نقبل أيضاً AI وEPS وTIFF وPNG وJPG حتى ${limitLabel()}.`)}</li>
                           </ul>
                         )}
                         <input ref={inputRef} type="file" hidden accept={ACCEPT.map(x => '.' + x).join(',')} onChange={e => { const f = e.target.files?.[0]; if (f) accept(f); }} />
@@ -308,7 +309,12 @@ export default function ProductPage({ slug }: { slug: string }) {
                     <PenTool size={20} /><div><b>{t('You’ll design it in Prime Designer after adding to cart', 'ستصمّمه في Prime Designer بعد الإضافة للسلة')}</b><p className="muted small">{t('Your design is saved with the order as a print-ready file.', 'يُحفظ تصميمك مع الطلب كملف جاهز للطباعة.')}</p></div>
                   </motion.div>
                 )}
-                {art === 'later' && (
+                {art === 'later' && bigFile && (
+                  <motion.div key="big" className="info-card warn" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                    <Clock size={20} /><div><b>{t(`${bigFile.name} is ${sizeLabel(bigFile.size)}, above the ${limitLabel()} upload limit`, `حجم ${bigFile.name} ${sizeLabel(bigFile.size)}، أكبر من حد الرفع ${limitLabel()}`)}</b><p className="muted small">{t('No problem: add to cart and order as usual. After ordering you get buttons to send it by email or WhatsApp with your order number.', 'لا مشكلة: أضفه للسلة واطلب كالمعتاد. بعد الطلب تظهر لك أزرار لإرساله بالإيميل أو واتساب مع رقم الطلب.')}</p></div>
+                  </motion.div>
+                )}
+                {art === 'later' && !bigFile && (
                   <motion.div key="lt" className="info-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     <Clock size={20} /><div><b>{t('We’ll message you for the file', 'سنراسلك لاستلام الملف')}</b><p className="muted small">{p.proof ? t('Printing starts once your file arrives and you approve the proof.', 'تبدأ الطباعة بعد وصول ملفك وموافقتك على البروفة.') : t('Printing starts once your file arrives and we’ve checked it.', 'تبدأ الطباعة بعد وصول ملفك ومراجعتنا له.')}</p></div>
                   </motion.div>
