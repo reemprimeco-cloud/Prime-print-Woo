@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { UPLOAD_MAX_MB, limitLabel, sizeLabel } from '../uploadArtwork';
+import { UPLOAD_MAX_MB, limitLabel, shrinkToHeight, sizeLabel } from '../uploadArtwork';
 import { track } from '../../shared/track';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
@@ -112,20 +112,28 @@ export default function ProductPage({ slug }: { slug: string }) {
   useEffect(() => { if (p.allowArtwork) setArt('later'); }, [p.id, p.allowArtwork]);   // sending a design is optional for these
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
-  const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File } | null>(null);
+  const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File; resized?: { from: number; to: number; px: number } } | null>(null);
   const [bigFile, setBigFile] = useState<{ name: string; size: number } | null>(null);   // too large to upload: it will come by email or WhatsApp after ordering
   const [err, setErr] = useState('');
   const [specs, setSpecs] = useState(false);
   const [drag, setDrag] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const accept = (f: File) => {
+  const accept = async (f0: File) => {
+    let f = f0;
     const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
     const nm = `\u2068${f.name}\u2069`; // isolate the file name so it never scrambles Arabic text
     if (!ACCEPT.includes(ext)) { setErr(t(`${nm} can’t be used: ${ext ? `.${ext} files are` : 'this file type is'} not supported. Upload a PDF, AI, EPS, TIFF, PNG or JPG.`, `تعذّر استخدام ${nm}: ${ext ? `ملفات .${ext} غير مدعومة` : 'نوع الملف غير مدعوم'}. ارفع ملف PDF أو AI أو EPS أو TIFF أو PNG أو JPG.`)); return; }
+    // POP box layouts print 37 cm tall: shrink bigger pictures here, in the phone, before anything is uploaded
+    let resized: { from: number; to: number; px: number } | undefined;
+    if (p.printPrep === 'pop_box') {
+      setErr(''); setBigFile(null); setFile({ name: f.name, size: f.size, progress: 0 });
+      const r = await shrinkToHeight(f);
+      if (r.to) { resized = { from: f.size, to: r.file.size, px: r.to[1] }; f = r.file; }
+    }
     if (f.size > UPLOAD_MAX_MB * 1048576) { setErr(''); setFile(null); setBigFile({ name: f.name, size: f.size }); setArt('later'); return; }   // too large: switch to send-later by email or WhatsApp
     setErr(''); setBigFile(null);
-    setFile({ name: f.name, size: f.size, progress: 100, blob: f });   // the file itself is sent with the order, right after checkout
+    setFile({ name: f.name, size: f.size, progress: 100, blob: f, resized });   // the file itself is sent with the order, right after checkout
   };
 
   const noFile = (single && !p.allowArtwork) || !!p.readyMade;   // ready-made designs are bought as they are
@@ -149,7 +157,7 @@ export default function ProductPage({ slug }: { slug: string }) {
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
-  const quoteMode = !!(isBag && bag?.quote);
+  const quoteMode = !!(isBag && bag?.quote) || !!p.noPrice;
   const specTxt = price.lines.map(l => tx(l.value)).join(' · ');
   const waAsk = t(`Hi Prime Printing, I have a question about ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}, ${price.qty} pcs, ${money(price.total)}.`, `مرحباً برايم للطباعة، عندي سؤال عن ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}، ${price.qty} قطعة، ${money(price.total)}.`);
   const waQuote = t(`Hi Prime Printing, I'd like a quote for ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}, around ${price.qty} pcs.`, `مرحباً برايم للطباعة، أرغب بعرض سعر لـ ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}، بحدود ${price.qty} قطعة.`);
@@ -297,7 +305,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                     ) : (
                       <div className="file-row">
                         <FileCheck2 size={22} />
-                        <div><b className="clamp1">{file.name}</b><small className="muted num">{(file.size / 1048576).toFixed(1)} MB · {t('Ready. It is sent with your order and we check it before printing.', 'جاهز. يُرسل مع طلبك ونراجعه قبل الطباعة.')}</small>
+                        <div><b className="clamp1">{file.name}</b><small className="muted num">{sizeLabel(file.size)} · {file.progress < 100 ? t('Preparing the file for printing…', 'جارٍ تجهيز الملف للطباعة…') : file.resized ? t(`Resized to 37 cm tall for printing (${file.resized.px} px): ${sizeLabel(file.resized.from)} → ${sizeLabel(file.resized.to)}. Sent with your order.`, `صُغّر إلى ارتفاع 37 سم للطباعة (${file.resized.px} بكسل): ${sizeLabel(file.resized.from)} ← ${sizeLabel(file.resized.to)}. يُرسل مع طلبك.`) : t('Ready. It is sent with your order and we check it before printing.', 'جاهز. يُرسل مع طلبك ونراجعه قبل الطباعة.')}</small>
                           <span className="bar"><i style={{ width: `${file.progress}%` }} /></span></div>
                         <button type="button" className="linkbtn" onClick={() => setFile(null)}>{t('Replace', 'استبدال')}</button>
                       </div>
@@ -328,7 +336,7 @@ export default function ProductPage({ slug }: { slug: string }) {
 
         <aside className="pdp-buy">
           <div className="buy-card">
-            <div className="buy-total"><span className="muted">{t('Total', 'الإجمالي')}</span><Price value={price.total} className="big" /></div>
+            <div className="buy-total"><span className="muted">{t('Total', 'الإجمالي')}</span>{p.noPrice ? <b className="big">{t('Price on request', 'السعر عند الطلب')}</b> : <Price value={price.total} className="big" />}</div>
             {kind === 'digital' ? <div className="buy-unit muted">{t('One download link, sent right after payment', 'رابط تحميل واحد، يصلك فور الدفع')}</div> : <div className="buy-unit muted"><span className="num">{money(price.unit)}</span> {t('per piece', 'للقطعة')} · <span className="num">{price.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</div>}
             <ul className="buy-lines">
               {calc && st ? <>
@@ -362,7 +370,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       )}
 
       <div className="buybar only-m">
-        <div><Price value={price.total} className="bb-price" />{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
+        <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <Price value={price.total} className="bb-price" />}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         {quoteMode
           ? <a className="btn primary" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote', 'اطلب عرض سعر')}</a>
           : <button type="button" className="btn primary" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : t('Upload file', 'ارفع الملف')}</button>}

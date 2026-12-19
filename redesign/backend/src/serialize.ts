@@ -8,7 +8,7 @@ export const mediaRef = (m: { storage_key: string; source_url: string | null }) 
 /** What the public API returns. Never includes pricing_config (cost rates and markups) or anything staff-only. */
 type ProductRow = {
   id: number; slug_en: string; category: string | null; status: string; in_stock: boolean; name_en: string; name_ar: string | null; short_en: string | null; short_ar: string | null;
-  description_en: string | null; description_ar: string | null; badge_en: string | null; badge_ar: string | null; kind: string; digital: { downloadLimit?: number; expiryDays?: number } | null; pricing_model: string; turnaround_days: number; ready_made: boolean; extras: unknown[] | null; allow_artwork: boolean; requires_proof: boolean; designer_enabled: boolean;
+  description_en: string | null; description_ar: string | null; badge_en: string | null; badge_ar: string | null; kind: string; digital: { downloadLimit?: number; expiryDays?: number } | null; pricing_model: string; turnaround_days: number; ready_made: boolean; extras: unknown[] | null; allow_artwork: boolean; requires_proof: boolean; designer_enabled: boolean; print_prep: string | null;
 };
 
 export async function publicProducts(db: Db, opts: { slug?: string; category?: string } = {}) {
@@ -17,7 +17,7 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
   if (opts.category) { params.push(opts.category); where.push(`c.slug = $${params.length}`); }
   const products = (await db.query<ProductRow>(
     `SELECT p.id, p.slug_en, c.slug AS category, p.status, p.in_stock, p.name_en, p.name_ar, p.short_en, p.short_ar, p.description_en, p.description_ar, p.badge_en, p.badge_ar,
-            p.kind, p.digital, p.pricing_model, p.turnaround_days, p.requires_proof, p.designer_enabled, p.ready_made, p.extras, p.allow_artwork
+            p.kind, p.digital, p.pricing_model, p.turnaround_days, p.requires_proof, p.designer_enabled, p.ready_made, p.extras, p.allow_artwork, p.print_prep
        FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE ${where.join(' AND ')} ORDER BY p.position, p.id`, params)).rows;
   if (!products.length) return [];
   const ids = products.map(p => p.id);
@@ -32,7 +32,7 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
       id: p.id, slug: p.slug_en, category: p.category,
       name: { en: p.name_en, ar: p.name_ar ?? p.name_en }, short: { en: p.short_en ?? '', ar: p.short_ar ?? p.short_en ?? '' },
       description: { en: p.description_en ?? '', ar: p.description_ar ?? p.description_en ?? '' }, badge: p.badge_en ? { en: p.badge_en, ar: p.badge_ar ?? p.badge_en } : null,
-      kind: p.kind, digital: p.kind === 'digital' ? { downloadLimit: p.digital?.downloadLimit ?? 5, expiryDays: p.digital?.expiryDays ?? 30 } : null, pricingModel: p.pricing_model, turnaroundDays: p.turnaround_days, readyMade: p.ready_made, allowArtwork: p.allow_artwork, extras: p.extras ?? [], requiresProof: p.requires_proof, designerEnabled: p.designer_enabled, inStock: p.in_stock,
+      kind: p.kind, digital: p.kind === 'digital' ? { downloadLimit: p.digital?.downloadLimit ?? 5, expiryDays: p.digital?.expiryDays ?? 30 } : null, pricingModel: p.pricing_model, turnaroundDays: p.turnaround_days, readyMade: p.ready_made, allowArtwork: p.allow_artwork, printPrep: p.print_prep, extras: p.extras ?? [], requiresProof: p.requires_proof, designerEnabled: p.designer_enabled, inStock: p.in_stock,
       fromPrice: p.pricing_model === 'tiered' && t.length ? t[0].base_price : null,
       tiers: t.map(x => ({ qty: x.qty, price: x.base_price })),
       options: groups.filter(g => g.product_id === p.id).map(g => ({

@@ -37,6 +37,10 @@ export type Product = {
   images: string[];
   badge?: L10n;
   tiers: [number, number][]; // [quantity, base price KWD]
+  /** No price set yet: shown as "price on request" with a WhatsApp quote button, never sold at 0.000 */
+  noPrice?: boolean;
+  /** 'pop_box': the server makes print files from the upload; the shop shrinks the layout to 37 cm tall first */
+  printPrep?: string | null;
   options: OptionGroup[];
   turnaround: number; // working days after the file is approved for printing
   /** Optional. When on, orders of this product are sent a proof for the customer to approve. Off by default; staff can still ask for a proof on any single order when needed. */

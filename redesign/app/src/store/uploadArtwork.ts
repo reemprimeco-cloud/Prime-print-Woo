@@ -23,3 +23,45 @@ export async function uploadArtwork(number: string, token: string, itemId: numbe
   if (!put.ok) throw new Error('upload');
   await api.post(`${base}/commit${q}`, { key: plan.key, fileName: f.name });
 }
+
+/** POP box layouts are printed 37 cm tall: at 300 DPI that is 4,370 px. Anything taller is only a heavier upload. */
+export const POP_HEIGHT_PX = Math.round((37 / 2.54) * 300);
+const MAX_CANVAS = 16_000_000;   // iPhone canvases stop at about 16.7 million pixels
+
+/**
+ * Scales a PNG or JPG down to `maxH` pixels tall in the browser (transparency kept), before it is uploaded.
+ * Returns the original file when it is already small enough, is another type, or the browser cannot do it.
+ */
+export async function shrinkToHeight(f: File, maxH = POP_HEIGHT_PX): Promise<{ file: File; from?: [number, number]; to?: [number, number] }> {
+  const jpg = f.type === 'image/jpeg' || /\.jpe?g$/i.test(f.name), png = f.type === 'image/png' || /\.png$/i.test(f.name);
+  if ((!jpg && !png) || typeof createImageBitmap !== 'function') return { file: f };
+  let full: ImageBitmap | null = null;
+  try {
+    full = await createImageBitmap(f);
+    const { width: w, height: h } = full;
+    if (h <= maxH * 1.02) return { file: f };
+    const tw = Math.max(1, Math.round((w * maxH) / h)), th = maxH;
+    // Best: the browser decodes straight to the target size. Otherwise halve step by step, never past the iPhone canvas limit.
+    let src: CanvasImageSource = full, sw = w, sh = h;
+    try {
+      const direct = await createImageBitmap(f, { resizeWidth: tw, resizeHeight: th, resizeQuality: 'high' });
+      if (direct.width === tw && direct.height === th) { src = direct; sw = tw; sh = th; } else direct.close();
+    } catch { /* not supported here */ }
+    while (sh > th * 2 || sw * sh > MAX_CANVAS) {
+      const k = sw * sh * 0.25 > MAX_CANVAS ? Math.sqrt((MAX_CANVAS * 0.95) / (sw * sh)) : 0.5;   // halve, or jump straight under the canvas limit
+      const nw = Math.max(tw, Math.round(sw * k)), nh = Math.max(th, Math.round(sh * k));
+      if (nw >= sw) break;
+      const c = document.createElement('canvas'); c.width = nw; c.height = nh;
+      const x = c.getContext('2d'); if (!x) return { file: f };
+      x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, nw, nh);
+      src = c; sw = nw; sh = nh;
+    }
+    const c = document.createElement('canvas'); c.width = tw; c.height = th;
+    const x = c.getContext('2d'); if (!x) return { file: f };
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, tw, th);
+    const blob = await new Promise<Blob | null>(r => c.toBlob(r, png ? 'image/png' : 'image/jpeg', 0.95));
+    if (!blob || blob.size >= f.size) return { file: f };
+    return { file: new File([blob], f.name, { type: blob.type, lastModified: Date.now() }), from: [w, h], to: [tw, th] };
+  } catch { return { file: f }; }
+  finally { full?.close(); }
+}

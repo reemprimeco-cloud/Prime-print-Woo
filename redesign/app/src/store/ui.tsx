@@ -131,7 +131,7 @@ export function ProductCard({ p }: { p: Product }) {
         <h3>{tx(p.name)}</h3>
         <p className="muted clamp2">{tx(p.short)}</p>
         <div className="pcard-f">
-          <span><small className="muted">{t('From', 'يبدأ من')}</small> <b className="num">{money(fromPrice(p))}</b></span>
+          {p.noPrice ? <span><b>{t('Ask for price', 'اطلب السعر')}</b></span> : <span><small className="muted">{t('From', 'يبدأ من')}</small> <b className="num">{money(fromPrice(p))}</b></span>}
           <span className="go" aria-hidden><Arrow size={16} /></span>
         </div>
       </div>
