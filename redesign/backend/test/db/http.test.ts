@@ -336,3 +336,19 @@ test('client logos: public list in order; only the owner reorders, renames and r
   assert.equal(after.find(l => l.id === ids[1])?.name, 'Shop B (new)');
   assert.equal((await post('/staff/client-logos/set', { logos: [{ id: 99999999, name: 'x' }] }, own.cookie)).status, 409);
 });
+
+test('sitemap lists published products and categories; old product addresses move to the new readable ones', { skip }, async () => {
+  const pub = (await pool!.query<{ slug_en: string; woo_id: number | null }>("SELECT slug_en, woo_id FROM products WHERE status = 'published' ORDER BY id LIMIT 1")).rows[0];
+  const sm = await app.request('/sitemap.xml');
+  assert.equal(sm.status, 200);
+  const xml = await sm.text();
+  assert.ok(xml.includes(`/product/${encodeURIComponent(pub.slug_en)}/</loc>`));
+  assert.ok(!/status|draft|private/.test(xml));
+  const robots = await app.request('/robots.txt');
+  assert.ok((await robots.text()).includes('Sitemap: https://primekw.net/sitemap.xml'));
+  const r = await app.request(`/product/${encodeURIComponent(pub.slug_en)}/`);   // the test server cannot read the live store page, so it hands over to the app
+  assert.ok([200, 302].includes(r.status));
+  if (r.status === 302) assert.equal(r.headers.get('location'), `/#/product/${encodeURIComponent(pub.slug_en)}`);
+  const gone = await app.request('/product/no-such-old-product/');
+  assert.equal(gone.status, 301);
+});

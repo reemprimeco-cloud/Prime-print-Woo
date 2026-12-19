@@ -33,7 +33,7 @@ function Router() {
   // Task pages (product, checkout) drop the tab bar: one bottom bar at a time. The product page keeps only its price + Add to cart bar.
   const chrome = r[0] === 'product' ? 'buybar' : r[0] === 'checkout' ? 'none' : 'tabs';
   useEffect(() => { document.body.dataset.chrome = chrome; return () => { delete document.body.dataset.chrome; }; }, [chrome]);
-  useEffect(() => { document.title = 'Prime Printing Co.'; }, []);
+  // The page title comes from the HTML (home page, or a product/category page's own title for search engines); the app leaves it alone.
   // Count the visit (no cookies, nothing that identifies the visitor). Only the page and, for shop and product pages, the slug are sent: never tokens or order numbers.
   useEffect(() => {
     if (!connected || (navigator as Navigator & { webdriver?: boolean }).webdriver) return;

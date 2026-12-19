@@ -29,6 +29,7 @@ import { GatewayError, testDeema, testUpayments } from '../payments/gateways.ts'
 import { ARTWORK_EXT, INCOMING, MAX_FILES_PER_ITEM, purgeAbandonedUploads, purgeExpiredFiles, purgeOrphanOrderFiles, UPLOAD_STAGES } from '../orderFiles.ts';
 import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../deletion.ts';
 import { legacyTarget } from '../legacyUrls.ts';
+import { categoryLanding, productLanding, renderLanding, ROBOTS, SITE, sitemapXml, type Landing } from '../seo.ts';
 import { importProductTexts } from '../importTexts.ts';
 import { prepareUvFile } from '../uvPrep.ts';
 import { preparePopFiles } from '../popPrep.ts';
@@ -100,7 +101,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   // ───────────── cross-cutting: headers, CSRF, JSON only, rate limit, errors ─────────────
   app.use('*', async (c, next) => {
     await next();
-    c.header('Cache-Control', 'no-store'); c.header('X-Content-Type-Options', 'nosniff'); c.header('Referrer-Policy', 'no-referrer');
+    if (!c.res.headers.get('Cache-Control')) c.header('Cache-Control', 'no-store');   // public pages (robots, sitemap, product pages) set their own
+    c.header('X-Content-Type-Options', 'nosniff'); c.header('Referrer-Policy', 'no-referrer');
   });
   app.use('*', async (c, next) => {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
@@ -164,10 +166,37 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     productSlugByWooId: async (id: number) => (await pool.query<{ slug_en: string }>("SELECT slug_en FROM products WHERE woo_id = $1 AND status = 'published'", [id])).rows[0]?.slug_en ?? null,
     categoryExists: async (slug: string) => (await pool.query('SELECT 1 FROM categories WHERE slug = $1', [slug])).rowCount! > 0,
   };
-  const legacy = async (c: Context) => {
-    const to = await legacyTarget(new URL(c.req.url).pathname, legacyDb);
-    return to ? c.redirect(to, 301) : c.notFound();
+  // The store page, fetched from the site itself and kept for five minutes: product and category pages are this page with their own head tags.
+  const shellCache = { html: '', at: 0 };
+  const storeShell = async () => {
+    if (shellCache.html && Date.now() - shellCache.at < 300_000) return shellCache.html;
+    const r = await fetch(`${SITE}/`, { signal: AbortSignal.timeout(5000), headers: { 'user-agent': 'PrimeStore/landing' } });
+    if (!r.ok) throw new Error(`store page answered ${r.status}`);
+    shellCache.html = await r.text(); shellCache.at = Date.now();
+    return shellCache.html;
   };
+  const landingPage = async (c: Context, l: Landing) => {
+    try {
+      const html = renderLanding(await storeShell(), l);
+      c.header('Cache-Control', 'public, max-age=0, s-maxage=600');
+      return c.html(html);
+    } catch { return c.redirect(`/${l.hash}`, 302); }   // the store page could not be read: send the visitor straight to the app
+  };
+  const legacy = async (c: Context) => {
+    const path = new URL(c.req.url).pathname;
+    const parts = path.split('/').filter(Boolean); if (parts[0] === 'ar') parts.shift();
+    const name = (() => { try { return decodeURIComponent(parts[parts.length - 1] ?? '').toLowerCase(); } catch { return ''; } })();
+    // Real, readable pages for search engines and link previews.
+    if (parts[0] === 'product' && parts.length === 2 && name) { const l = await productLanding(pool, name); if (l) return landingPage(c, l); }
+    if (parts[0] === 'product-category' && name) { const l = await categoryLanding(pool, name); if (l) return landingPage(c, l); }
+    const to = await legacyTarget(path, legacyDb);
+    if (!to) return c.notFound();
+    // An old WordPress address that maps to a product or category goes to its new readable address, not to the app's hash route.
+    const prod = /^\/#\/product\/(.+)$/.exec(to), cat = /^\/#\/shop\/(.+)$/.exec(to);
+    return c.redirect(prod ? `/product/${prod[1]}/` : cat ? `/product-category/${cat[1]}/` : to, 301);
+  };
+  app.get('/robots.txt', c => { c.header('Content-Type', 'text/plain; charset=utf-8'); c.header('Cache-Control', 'public, max-age=3600'); return c.body(ROBOTS); });
+  app.get('/sitemap.xml', async c => { c.header('Content-Type', 'application/xml; charset=utf-8'); c.header('Cache-Control', 'public, max-age=3600'); return c.body(await sitemapXml(pool)); });
   for (const route of ['/product/*', '/product-category/*', '/ar', '/ar/*', '/shop', '/shop/', '/cart', '/cart/', '/checkout', '/checkout/', '/my-account', '/my-account/', '/my-account-2/', '/privacy-policy/', '/terms-conditions/', '/terms-conditions-2/', '/contact-us/', '/about-us-2/', '/our-profile/', '/logo-design/', '/design-editor/', '/image-lab/', '/home/', '/home-2/', '/enquiry-cart/'])
     app.get(route, legacy);
   /** Public, non-secret settings the storefront needs. The pixel id is public by design; the access token never leaves the server. */
