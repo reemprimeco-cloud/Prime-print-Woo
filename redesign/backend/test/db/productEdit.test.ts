@@ -44,3 +44,29 @@ test('a calculator product keeps its formula when the page is saved', { skip }, 
   assert.equal((await r.json()).prices, 'calculator');
   assert.equal((await pool!.query('SELECT count(*)::int AS n FROM price_tiers WHERE product_id = 3 AND base_price = 99')).rows[0].n, 0);
 });
+
+test('a new product is created as a draft; photos are checked, stored, reordered and removed', { skip }, async () => {
+  const stored: string[] = [], removed: string[] = [];
+  const fetchImpl = (async (u: string, i: { method?: string } = {}) => { (i.method === 'DELETE' ? removed : stored).push(u); return { ok: true, status: 200 }; }) as unknown as typeof fetch;
+  const app2 = buildApp({ pool: pool!, mailer: { sendLoginCode: async () => {} }, apple: { verify: async () => { throw new Error('no'); } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'p', sessionDays: 30, rateLimit: false, trustProxy: false, photoStore: { url: 'https://x.supabase.co', serviceKey: 'k', bucket: 'product-images', fetchImpl } } });
+  const cookie = (await app2.request('/staff/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'owner@example.com', password: 'a-long-password' }) })).headers.get('set-cookie')!.split(';')[0];
+  const send = (path: string, body: unknown) => app2.request(path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
+  await pool!.query("SELECT setval(pg_get_serial_sequence('products', 'id'), (SELECT max(id) FROM products))");   // the test seed inserts fixed ids without moving the counter
+  const made = await (await send('/staff/products', { name: 'Tote Bag & T-shirt', kind: 'simple' })).json() as { id: number; slug: string };
+  assert.equal(made.slug, 'tote-bag-t-shirt');
+  assert.equal((await (await send('/staff/products', { name: 'Tote Bag & T-shirt' })).json()).slug, 'tote-bag-t-shirt-2');   // never the same address twice
+  assert.deepEqual((await pool!.query('SELECT status::text, kind::text FROM products WHERE id = $1', [made.id])).rows[0], { status: 'draft', kind: 'simple' });
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]).toString('base64');
+  assert.equal((await send(`/staff/products/${made.id}/photos`, { data: Buffer.alloc(200, 65).toString('base64') })).status, 422);      // not a picture
+  const a = await (await send(`/staff/products/${made.id}/photos`, { data: jpg })).json() as { images: string[] };
+  const b = await (await send(`/staff/products/${made.id}/photos`, { data: jpg })).json() as { images: string[] };
+  assert.equal(b.images.length, 2); assert.equal(b.images[0], a.images[0]);
+  assert.match(b.images[0], /^https:\/\/x\.supabase\.co\/storage\/v1\/object\/public\/product-images\/p\/n\d+-\w+\.jpg$/);
+  const swapped = await (await send(`/staff/products/${made.id}/photos/set`, { images: [b.images[1], b.images[0]] })).json() as { images: string[] };
+  assert.deepEqual(swapped.images, [b.images[1], b.images[0]]);                                                                     // the second is now the main photo
+  assert.equal((await send(`/staff/products/${made.id}/photos/set`, { images: ['https://evil.example/x.jpg'] })).status, 409);
+  const one = await (await send(`/staff/products/${made.id}/photos/set`, { images: [b.images[1]] })).json() as { images: string[] };
+  assert.deepEqual(one.images, [b.images[1]]);
+  assert.equal(removed.length, 1); assert.equal(stored.length, 2);
+  await pool!.query('DELETE FROM products WHERE id = $1 OR slug_en = $2', [made.id, 'tote-bag-t-shirt-2']);
+});

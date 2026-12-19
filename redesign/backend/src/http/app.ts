@@ -28,7 +28,7 @@ import { importProductTexts } from '../importTexts.ts';
 import { prepareUvFile } from '../uvPrep.ts';
 import { checkFileLink, primeFlowStatus, runPrimeFlow } from '../primeFlow.ts';
 import { authUrl, disconnect as qbDisconnect, finishConnect, makeState, qbStatus, readState, runSync as qbRun } from '../quickbooks.ts';
-import { copyPhotos, photoStatus, type PhotoStore } from '../mediaCopy.ts';
+import { copyPhotos, imageType, photoStatus, removePhotoObject, uploadPhoto, type PhotoStore } from '../mediaCopy.ts';
 
 export type Mailer = { sendLoginCode(email: string, code: string, lang: 'ar' | 'en'): Promise<void> };
 export type AppleVerifier = { verify(identityToken: string): Promise<{ sub: string; email?: string }> };
@@ -556,6 +556,63 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const r = await pool.query<{ status: string }>("UPDATE products SET status = $2::product_status WHERE id = $1 AND status <> 'archived' RETURNING status", [id, status]);
     if (!r.rows[0]) throw new FlowError('NOT_FOUND', 'Product not found');
     return c.json({ ok: true, status: r.rows[0].status });
+  });
+  /** A new product, created as a draft with one price. Texts, details and photos are then saved with the calls below. */
+  app.post('/staff/products', async c => {
+    const actor = await needProducts(c);
+    if (limited(c, 'product-new', 30)) return tooMany(c);
+    const b = z.object({ name: z.string().trim().min(1).max(200), kind: z.enum(['simple', 'variable', 'digital']).default('simple') }).strict().parse(await c.req.json());
+    const base = b.name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'product';
+    const out = await withTx(pool, async db => {
+      let slug = base;
+      for (let n = 2; (await db.query('SELECT 1 FROM products WHERE slug_en = $1', [slug])).rowCount; n++) slug = `${base}-${n}`;
+      const row = (await db.query<{ id: number }>("INSERT INTO products (slug_en, name_en, kind, status, pricing_model) VALUES ($1,$2,$3::product_kind,'draft','tiered') RETURNING id", [slug, b.name, b.kind])).rows[0];
+      await db.query('INSERT INTO price_tiers (product_id, qty, base_price) VALUES ($1, 1, 0)', [row.id]);
+      return { id: row.id, slug };
+    });
+    await audit(actor.id, 'product.create', String(out.id), { name: b.name });
+    return c.json({ ok: true, ...out }, 201);
+  });
+  /** Product photos. The browser shrinks the picture first; the server checks what the bytes really are, stores it in the public bucket and lists it last. */
+  const productImages = async (id: number) => (await pool.query<{ storage_key: string; source_url: string | null }>('SELECT m.storage_key, m.source_url FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = $1 ORDER BY pi.position, m.id', [id])).rows.map(mediaRef);
+  app.post('/staff/products/:id/photos', async c => {
+    const actor = await needProducts(c);
+    if (limited(c, 'photos', 60)) return tooMany(c);
+    if (!config.photoStore) throw new FlowError('NOT_FOUND', 'Photo storage is not set up on this server');
+    const id = Number(c.req.param('id'));
+    const b = z.object({ data: z.string().min(100).max(4_200_000).regex(/^[A-Za-z0-9+/]+=*$/) }).strict().parse(await c.req.json());
+    const bytes = Buffer.from(b.data, 'base64'), type = imageType(bytes);
+    if (!type) return c.json({ error: 'BAD_FILE', message: 'Only JPG, PNG or WebP pictures' }, 422);
+    if (!(await pool.query("SELECT 1 FROM products WHERE id = $1 AND status <> 'archived'", [id])).rowCount) throw new FlowError('NOT_FOUND', 'Product not found');
+    if (Number((await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM product_images WHERE product_id = $1', [id])).rows[0].n) >= 12) throw new FlowError('BAD_TRANSITION', 'A product can have up to 12 photos');
+    const key = `p/n${id}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.${type.split('/')[1].replace('jpeg', 'jpg')}`;
+    const address = await uploadPhoto(config.photoStore, key, type, bytes);
+    await withTx(pool, async db => {
+      const m = (await db.query<{ id: number }>('INSERT INTO media (storage_key, mime, bytes) VALUES ($1,$2,$3) RETURNING id', [address, type, bytes.length])).rows[0];
+      await db.query('INSERT INTO product_images (product_id, media_id, position) VALUES ($1,$2,(SELECT coalesce(max(position), -1) + 1 FROM product_images WHERE product_id = $1))', [id, m.id]);
+    });
+    await audit(actor.id, 'product.photo', String(id), { added: key });
+    return c.json({ ok: true, images: await productImages(id) }, 201);
+  });
+  /** The photos in the order given (first = main). A photo left out of the list is removed from the product, and from storage when nothing else uses it. */
+  app.post('/staff/products/:id/photos/set', async c => {
+    const actor = await needProducts(c);
+    const id = Number(c.req.param('id'));
+    const b = z.object({ images: z.array(z.string().min(1).max(600)).max(12) }).strict().parse(await c.req.json());
+    const gone: string[] = [];
+    await withTx(pool, async db => {
+      const cur = (await db.query<{ media_id: number; storage_key: string; source_url: string | null }>('SELECT pi.media_id, m.storage_key, m.source_url FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = $1 FOR UPDATE OF pi', [id])).rows;
+      const byRef = new Map(cur.map(r => [mediaRef(r), r]));
+      if (b.images.some(x => !byRef.has(x)) || new Set(b.images).size !== b.images.length) throw new FlowError('BAD_TRANSITION', 'Unknown photo');
+      for (const r of cur) if (!b.images.includes(mediaRef(r))) {
+        await db.query('DELETE FROM product_images WHERE product_id = $1 AND media_id = $2', [id, r.media_id]);
+        if (!(await db.query('SELECT 1 FROM product_images WHERE media_id = $1 UNION ALL SELECT 1 FROM categories WHERE image_id = $1', [r.media_id])).rowCount) { await db.query('DELETE FROM media WHERE id = $1', [r.media_id]); gone.push(r.source_url ?? r.storage_key); }
+      }
+      for (const [i, ref] of b.images.entries()) await db.query('UPDATE product_images SET position = $3 WHERE product_id = $1 AND media_id = $2', [id, byRef.get(ref)!.media_id, i]);
+    });
+    if (config.photoStore) for (const g of gone) await removePhotoObject(config.photoStore, g);
+    await audit(actor.id, 'product.photo', String(id), { count: b.images.length, removed: gone.length });
+    return c.json({ ok: true, images: await productImages(id) });
   });
   /** The words customers read: name, short text and long description, in both languages. Plain text only (the storefront never renders HTML from here). */
   app.post('/staff/products/:id/texts', async c => {

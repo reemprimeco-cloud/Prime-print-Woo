@@ -507,3 +507,4 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .ofile-row.sub { padding-inline-start: 22px; }
 .ofile-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .warn-t { color: #a15c00; }
+.ph-main.as-btn { border: 0; cursor: pointer; opacity: 0; transition: opacity .15s; } .ph:hover .ph-main.as-btn, .ph-main.as-btn:focus-visible { opacity: 1; } @media (hover: none) { .ph-main.as-btn { opacity: 1; } }

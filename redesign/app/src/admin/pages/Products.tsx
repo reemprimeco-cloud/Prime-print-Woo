@@ -318,6 +318,52 @@ function ArabicPanel({ en, ar, status, onChange }: { en: { name: string; short: 
   );
 }
 
+/** Shrinks a picture in the browser (longest side 1600 px, JPEG on white) so uploads are quick and product pages stay light. */
+async function shrinkPhoto(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const im = await new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('unreadable')); i.src = url; });
+    const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+    const g = c.getContext('2d'); if (!g) throw new Error('no canvas');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.86).split(',')[1];
+  } finally { URL.revokeObjectURL(url); }
+}
+/** Real product photos on the connected site: upload, remove, and choose the main one. Each change is saved at once. */
+function ProductPhotos({ productId, images, onChange }: { productId: number | null; images: string[]; onChange: (images: string[]) => void }) {
+  const { t } = useLang();
+  const { notify } = useAdmin();
+  const [busy, setBusy] = useState(false);
+  if (productId == null) return <p className="muted small">{t('Create the product first (button at the top), then add its photos here.', 'أنشئي المنتج أولًا (الزر في الأعلى)، ثم أضيفي صوره هنا.')}</p>;
+  const fail = (e: unknown) => notify(e instanceof ApiError ? e.message : t('Could not save the photo', 'تعذّر حفظ الصورة'));
+  const add = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setBusy(true); let list = images;
+    for (const f of Array.from(files).slice(0, 12)) {
+      try { const r = await api.post<{ images: string[] }>(`/staff/products/${productId}/photos`, { data: await shrinkPhoto(f) }); list = r.images; onChange(list); }
+      catch (e) { fail(e instanceof Error && e.message === 'unreadable' ? new ApiError(422, 'BAD_FILE', t(`“${f.name}” is not a picture this browser can read. Use JPG or PNG.`, `«${f.name}» ليست صورة يمكن قراءتها. استخدمي JPG أو PNG.`)) : e); }
+    }
+    setBusy(false);
+  };
+  const set = async (list: string[]) => { setBusy(true); try { onChange((await api.post<{ images: string[] }>(`/staff/products/${productId}/photos/set`, { images: list })).images); } catch (e) { fail(e); } setBusy(false); };
+  return (
+    <>
+      <div className="photos" aria-busy={busy}>
+        {images.map((s, i) => (
+          <div key={s} className="ph">
+            <img src={img(s)} alt="" />
+            {i === 0 ? <span className="ph-main">{t('Main', 'الرئيسية')}</span> : <button type="button" className="ph-main as-btn" disabled={busy} onClick={() => { void set([s, ...images.filter(x => x !== s)]); }}>{t('Make main', 'اجعلها الرئيسية')}</button>}
+            <button type="button" className="ph-x" disabled={busy} aria-label={t('Remove photo', 'حذف الصورة')} onClick={() => { void set(images.filter(x => x !== s)); }}><X size={14} /></button>
+          </div>
+        ))}
+        {images.length < 12 && <label className="ph add"><ImagePlus size={22} /><span className="small">{busy ? t('Saving…', 'جارٍ الحفظ…') : t('Add photos', 'إضافة صور')}</span><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden disabled={busy} onChange={e => { const fl = e.target.files; void add(fl).then(() => { e.target.value = ''; }); }} /></label>}
+      </div>
+      <p className="xs muted">{t('Photos are saved as soon as you add them. The first one is the main photo. Up to 12.', 'الصور تُحفظ فور إضافتها. الأولى هي الصورة الرئيسية. الحد 12 صورة.')}</p>
+    </>
+  );
+}
+
 export function ProductEditor({ id }: { id: string }) {
   const { t, tx } = useLang();
   const money = useMoney();
@@ -344,20 +390,26 @@ export function ProductEditor({ id }: { id: string }) {
   const save = (publish?: boolean) => {
     const slug = p.slug === 'new' ? (p.name.en || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : p.slug;
     const out: Product = { ...p, slug, kind, status: publish ? 'published' as const : p.status, ...(single ? { tiers: [[1, price]] as [number, number][], options: [] } : {}) };
-    saveProduct(out); setP(out); setDirty(false);
-    if (live && p.slug !== 'new') {   // connected site: texts, details and table prices are stored on the server (print options and photos are not yet)
+    if (live) {   // connected site: the product is created (as a draft) and its texts, details and table prices are stored on the server
       void (async () => {
         try {
-          await api.post(`/staff/products/${p.id}/texts`, { name: out.name, short: out.short, description: { en: out.desc?.en ?? '', ar: out.desc?.ar ?? '' } });
-          const r = await api.post<{ prices: 'saved' | 'calculator' | 'unchanged' }>(`/staff/products/${p.id}/details`, {
-            category: out.cat || null, turnaround: Math.max(0, Math.round(out.turnaround || 0)), designer: !!out.designer, proof: !!out.proof, inStock: out.stock === 'in', tags: out.tags ?? [],
-            tiers: out.tiers.filter(x => x[0] >= 1).map(x => [Math.round(x[0]), Math.max(0, +x[1] || 0)]),
+          const isNew = p.slug === 'new';
+          const made = isNew ? await api.post<{ id: number; slug: string }>('/staff/products', { name: p.name.en.trim(), kind }) : { id: p.id, slug: p.slug };
+          const saved: Product = { ...out, id: made.id, slug: made.slug, status: isNew ? 'draft' : p.status, images: isNew ? [] : out.images };
+          await api.post(`/staff/products/${made.id}/texts`, { name: saved.name, short: saved.short, description: { en: saved.desc?.en ?? '', ar: saved.desc?.ar ?? '' } });
+          const cat = categories.some(c => c.id === saved.cat) ? saved.cat : null;
+          const r = await api.post<{ prices: 'saved' | 'calculator' | 'unchanged' }>(`/staff/products/${made.id}/details`, {
+            category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [],
+            tiers: saved.tiers.filter(x => x[0] >= 1).map(x => [Math.round(x[0]), Math.max(0, +x[1] || 0)]),
           });
-          notify(r.prices === 'calculator' ? t('Saved. This product is priced by its calculator, so its prices were not changed.', 'تم الحفظ. هذا المنتج يُسعَّر بحاسبته، فلم تتغير أسعاره.') : t('Saved', 'تم الحفظ'));
+          saveProduct(saved); setP(saved); setDirty(false);
+          notify(isNew ? t('Product created as a draft. Add its photos, then publish it from the status button.', 'أُنشئ المنتج كمسودة. أضيفي صوره ثم انشريه من زر الحالة.') : r.prices === 'calculator' ? t('Saved. This product is priced by its calculator, so its prices were not changed.', 'تم الحفظ. هذا المنتج يُسعَّر بحاسبته، فلم تتغير أسعاره.') : t('Saved', 'تم الحفظ'));
+          if (isNew) go(`products/${made.slug}`);
         } catch (e) { setDirty(true); notify(e instanceof ApiError ? e.message : t('Could not save', 'تعذّر الحفظ')); }
       })();
       return;
     }
+    saveProduct(out); setP(out); setDirty(false);
     notify(publish ? t('Published in English and Arabic', 'نُشر بالإنجليزي والعربي') : t('Saved', 'تم الحفظ'));
     if (p.slug === 'new') go(`products/${slug}`);
   };
@@ -369,9 +421,9 @@ export function ProductEditor({ id }: { id: string }) {
         actions={<>
           {dirty && <span className="muted small">{t('Unsaved changes', 'تغييرات غير محفوظة')}</span>}
           {(!live || existing) && <button type="button" className={dirty ? 'btn primary' : 'btn ghost'} disabled={live && !dirty} onClick={() => save()}>{t('Save', 'حفظ')}</button>}
-          {existing ? <><StatusSwitch product={existing} /><DeleteProduct product={existing} label after={() => go('products')} /></> : <button type="button" className="btn primary" disabled={!p.name.en} onClick={() => save(true)}>{t('Publish', 'نشر')}</button>}
+          {existing ? <><StatusSwitch product={existing} /><DeleteProduct product={existing} label after={() => go('products')} /></> : <button type="button" className="btn primary" disabled={!p.name.en.trim()} onClick={() => save(!live)}>{live ? t('Create product', 'إنشاء المنتج') : t('Publish', 'نشر')}</button>}
         </>} />
-      {live && <div className="banner info"><Info size={18} />{t('Save stores the texts, category, ready-in days, the switches, tags and prices. Print options and photos on this page are not saved yet.', 'الحفظ يخزّن النصوص والفئة ومدة التجهيز والمفاتيح والوسوم والأسعار. خيارات الطباعة والصور في هذه الصفحة لا تُحفظ بعد.')}</div>}
+      {live && <div className="banner info"><Info size={18} />{t('Save stores the texts, category, ready-in days, the switches, tags and prices. Photos are saved as you add them. Print options on this page are not saved yet.', 'الحفظ يخزّن النصوص والفئة ومدة التجهيز والمفاتيح والوسوم والأسعار. الصور تُحفظ فور إضافتها. خيارات الطباعة في هذه الصفحة لا تُحفظ بعد.')}</div>}
       <Tabs value={tab} onChange={setTab} items={[{ id: 'details', label: t('Details', 'التفاصيل') }, ...(single ? [] : [{ id: 'options' as const, label: t('Print options', 'خيارات الطباعة'), n: p.options.length }]), { id: 'pricing', label: t('Pricing', 'التسعير') }]} />
 
       <AnimatePresence mode="wait">
@@ -407,10 +459,12 @@ export function ProductEditor({ id }: { id: string }) {
                   <Toggle checked={p.stock === 'in'} onChange={v => up({ stock: v ? 'in' : 'out' })} label={t('Available to order', 'متاح للطلب')} sub={t('Turn off to hide the Add to cart button', 'أوقفه لإخفاء زر الإضافة للسلة')} />
                 </Card>
                 <Card title={t('Photos', 'الصور')}>
+                  {live ? <ProductPhotos productId={existing ? p.id : null} images={p.images} onChange={images => { setP(x => ({ ...x, images })); if (existing) saveProduct({ ...existing, images }); }} /> : (
                   <div className="photos">
                     {p.images.map((s, i) => <div key={s + i} className="ph"><img src={img(s)} alt="" />{i === 0 && <span className="ph-main">{t('Main', 'الرئيسية')}</span>}<button type="button" className="ph-x" aria-label={t('Remove photo', 'حذف الصورة')} onClick={() => up({ images: p.images.filter((_, k) => k !== i) })}><X size={14} /></button></div>)}
                     <label className="ph add"><ImagePlus size={22} /><span className="small">{t('Add photos', 'إضافة صور')}</span><input type="file" accept="image/*" hidden onChange={() => up({ images: [...p.images, 'gifts-printing.jpg'] })} /></label>
                   </div>
+                  )}
                 </Card>
                 {kind === 'digital' && (
                   <Card title={t('Digital file', 'الملف الرقمي')}>

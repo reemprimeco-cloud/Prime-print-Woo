@@ -60,3 +60,18 @@ export async function removePhotoObject(s: PhotoStore, address: string): Promise
   const auth: Record<string, string> = s.serviceKey.startsWith('sb_secret_') ? { apikey: s.serviceKey } : { authorization: `Bearer ${s.serviceKey}`, apikey: s.serviceKey };
   await (s.fetchImpl ?? fetch)(`${base(s)}/storage/v1/object/${s.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`, { method: 'DELETE', headers: auth }).catch(() => undefined);
 }
+
+/** Stores one new product photo (already checked) in the public bucket and returns its public address. */
+export async function uploadPhoto(s: PhotoStore, key: string, type: string, body: Buffer): Promise<string> {
+  const auth: Record<string, string> = s.serviceKey.startsWith('sb_secret_') ? { apikey: s.serviceKey } : { authorization: `Bearer ${s.serviceKey}`, apikey: s.serviceKey };
+  const up = await (s.fetchImpl ?? fetch)(`${base(s)}/storage/v1/object/${s.bucket}/${key.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { ...auth, 'content-type': type, 'x-upsert': 'true', 'cache-control': 'max-age=31536000' }, body: new Uint8Array(body) });
+  if (!up.ok) throw new Error(`storage refused the photo (${up.status})`);
+  return publicUrl(s, key);
+}
+/** What the bytes really are (never trust the name or the declared type). */
+export function imageType(b: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length > 8 && b.toString('latin1', 1, 4) === 'PNG' && b[0] === 0x89) return 'image/png';
+  if (b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
