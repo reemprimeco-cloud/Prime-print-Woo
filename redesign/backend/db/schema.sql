@@ -84,6 +84,7 @@ CREATE TABLE products (
   pricing_config  jsonb NOT NULL DEFAULT '{}'::jsonb,   -- calculator constants for non-tiered models (see DATA-MODEL.md)
   turnaround_days int  NOT NULL DEFAULT 2 CHECK (turnaround_days >= 0),  -- working days after file approval
   requires_proof  boolean NOT NULL DEFAULT false,       -- optional proof, per product
+  print_prep      text CHECK (print_prep IN ('pop_box')),  -- the server prepares production files from the upload: pop_box = print PDF + die-cut EPS + proof
   designer_enabled boolean NOT NULL DEFAULT false,      -- "Design online" available
   extras          jsonb NOT NULL DEFAULT '[]'::jsonb,   -- extra fields at checkout (custom text, event date, add-ons with a price): [{key,type,label,required,options}]
   allow_artwork   boolean NOT NULL DEFAULT false,       -- a simple product that still lets the customer send a design
@@ -438,7 +439,7 @@ CREATE TABLE order_files (
   uploaded_at   timestamptz NOT NULL DEFAULT now(),
   expires_at    timestamptz NOT NULL DEFAULT now() + interval '90 days',   -- customer artwork is kept for a limited time, then deleted to save space
   purged_at     timestamptz,                               -- set when the file itself was deleted; the row stays so the order still shows what was sent
-  kind          text NOT NULL DEFAULT 'artwork' CHECK (kind IN ('artwork', 'uv_tiff')),   -- uv_tiff: the print file the server made from an artwork file (staff only)
+  kind          text NOT NULL DEFAULT 'artwork' CHECK (kind IN ('artwork', 'uv_tiff', 'pop_print', 'pop_diecut', 'pop_proof')),   -- all but artwork are files the server made from an artwork file (staff only)
   source_id     bigint REFERENCES order_files(id) ON DELETE CASCADE,                    -- the artwork a uv_tiff was made from
   meta          jsonb                                      -- uv_tiff: size, source DPI, crop; artwork: why a print file could not be made
 );

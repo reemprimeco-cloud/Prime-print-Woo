@@ -210,6 +210,9 @@ const PRESETS: OptionGroup[] = [
   { id: 'lam', label: 'Lamination', values: [{ id: 'none', label: 'None' }, { id: 'ml', label: 'Matte lamination', mult: 1.15 }] },
 ];
 
+/** Tiers are stored as the total for the quantity; the page edits them as a price per piece. */
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+const perPiece = (q: number, total: number) => (q > 0 ? Math.round((total / q) * 10000) / 10000 : 0);
 function blankProduct(): Product {
   return { id: Date.now(), slug: 'new', cat: 'stationery', status: 'draft', stock: 'in', sold: 0, arStatus: 'auto', name: { en: '', ar: '' }, short: { en: '', ar: '' }, images: ['digital-download.jpg'], tiers: [[100, 5], [250, 9], [500, 15]], options: [PRESETS[1]], turnaround: 2, designer: true };
 }
@@ -540,12 +543,12 @@ export function ProductEditor({ id }: { id: string }) {
           {tab === 'pricing' && !single && (
             <div className="g-2-1 start">
               <div className="stack-g">
-                <Card title={t('Quantity tiers (base price)', 'شرائح الكمية (السعر الأساسي)')} action={<button type="button" className="btn ghost sm" onClick={() => up({ tiers: [...p.tiers, [p.tiers[p.tiers.length - 1][0] * 2, Math.round(p.tiers[p.tiers.length - 1][1] * 1.7 * 1000) / 1000]] })}><Plus size={14} />{t('Add tier', 'إضافة شريحة')}</button>}>
+                <Card title={t('Quantity tiers (price per piece)', 'شرائح الكمية (سعر الحبة)')} action={<button type="button" className="btn ghost sm" onClick={() => up({ tiers: [...p.tiers, [p.tiers[p.tiers.length - 1][0] * 2, Math.round(p.tiers[p.tiers.length - 1][1] * 1.7 * 1000) / 1000]] })}><Plus size={14} />{t('Add tier', 'إضافة شريحة')}</button>}>
                   <div className="tiers">{p.tiers.map(([q, b], i) => (
                     <div key={i} className="tier">
-                      <Field label={t('Quantity', 'الكمية')}><input className="inp num" type="number" value={q} onChange={e => up({ tiers: p.tiers.map((x, k) => (k === i ? [+e.target.value, x[1]] : x)) })} /></Field>
-                      <Field label={t('Base (KWD)', 'الأساسي (د.ك)')}><input className="inp num" type="number" step={0.25} value={b} onChange={e => up({ tiers: p.tiers.map((x, k) => (k === i ? [x[0], +e.target.value] : x)) })} /></Field>
-                      <span className="muted xs num">{money(b / q)} / {t('pc', 'قطعة')}</span>
+                      <Field label={t('Quantity', 'الكمية')}><input className="inp num" type="number" min={1} value={q} onChange={e => { const n = +e.target.value; up({ tiers: p.tiers.map((x, k) => (k === i ? [n, n > 0 && q > 0 ? r3(n * perPiece(q, b)) : x[1]] : x)) }); }} /></Field>
+                      <Field label={t('Price per piece (KWD)', 'سعر الحبة (د.ك)')}><input className="inp num" type="number" min={0} step={0.005} value={perPiece(q, b)} onChange={e => up({ tiers: p.tiers.map((x, k) => (k === i ? [x[0], r3(Math.max(1, x[0]) * (+e.target.value || 0))] : x)) })} /></Field>
+                      <div className="tier-total"><small className="muted">{t('Total', 'الإجمالي')}</small><b className="num">{money(b)}</b></div>
                       <button type="button" className="ibtn" aria-label={t('Remove tier', 'حذف الشريحة')} disabled={p.tiers.length < 2} onClick={() => up({ tiers: p.tiers.filter((_, k) => k !== i) })}><Trash2 size={15} /></button>
                     </div>
                   ))}</div>

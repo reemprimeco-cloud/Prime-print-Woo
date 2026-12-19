@@ -26,6 +26,7 @@ import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../dele
 import { legacyTarget } from '../legacyUrls.ts';
 import { importProductTexts } from '../importTexts.ts';
 import { prepareUvFile } from '../uvPrep.ts';
+import { preparePopFiles } from '../popPrep.ts';
 import { checkFileLink, primeFlowStatus, runPrimeFlow } from '../primeFlow.ts';
 import { authUrl, disconnect as qbDisconnect, finishConnect, makeState, qbStatus, readState, runSync as qbRun } from '../quickbooks.ts';
 import { copyPhotos, imageType, photoStatus, removePhotoObject, uploadPhoto, type PhotoStore } from '../mediaCopy.ts';
@@ -478,7 +479,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await requireStaff(c);
     const o = (await pool.query<OrderRow & { contact_phone: string | null; customer_note: string | null }>(`SELECT ${ORDER_COLUMNS}, contact_phone, customer_note FROM orders WHERE id = $1`, [Number(c.req.param('id'))])).rows[0];
     if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
-    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows;
+    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (p.print_prep = \'pop_box\') AS pop_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows;
     const events = (await pool.query('SELECT e.at, e.kind, e.from_stage, e.to_stage, e.note, e.data, s.name AS staff FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = $1 ORDER BY e.at, e.id', [o.id])).rows;
     const shipment = (await pool.query('SELECT s.status, d.name AS driver, d.phone AS driver_phone FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id WHERE s.order_id = $1 ORDER BY s.id LIMIT 1', [o.id])).rows[0] ?? null;
     return c.json({ order: { ...(await customerOrderView(pool, o)), id: o.id, contact: { name: o.contact_name, phone: o.contact_phone, email: o.guest_email }, customerNote: o.customer_note, files, events, shipment } });
@@ -798,7 +799,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       await db.query("INSERT INTO order_events (order_id, actor_customer, kind, note) VALUES ($1, NULL, 'file_uploaded', $2)", [o.id, safeName(b.fileName)]);
     });
     // UV DTF: make the print-ready TIFF now (a second or two for sticker sizes). If it runs long the customer is not kept waiting; staff can run it from the order.
-    if (fileId) { const id = fileId; await Promise.race([prepareUvFile(pool, st, id).catch(() => undefined), new Promise(r => setTimeout(r, 15_000))]); }
+    // POP box: the print PDF, die-cut EPS and proof are made the same way (a few seconds).
+    if (fileId) { const id = fileId; await Promise.race([prepareUvFile(pool, st, id).then(async r => { if (r.status === 'skipped') await preparePopFiles(pool, st, id); }).catch(() => undefined), new Promise(r => setTimeout(r, 20_000))]); }
     return c.json({ ok: true, keptDays: retention });
   });
   // staff: download any file of an order, and (re)make the UV print file from an artwork
@@ -821,6 +823,12 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { f, store: st } = await staffFile(c);
     if (limited(c, 'uv', 20)) return tooMany(c);
     return c.json(await prepareUvFile(pool, st, f.id));
+  });
+  app.post('/staff/orders/:id/files/:fileId/pop-box', async c => {
+    const { f, store: st } = await staffFile(c);
+    if (limited(c, 'pop', 20)) return tooMany(c);
+    const b = z.object({ window: z.enum(['auto', 'traced', 'plain']).default('auto') }).parse(await c.req.json().catch(() => ({})));
+    return c.json(await preparePopFiles(pool, st, f.id, b.window));
   });
   /** Called daily by the scheduler (Vercel Cron sends the secret as a bearer token). Deletes expired artwork of finished orders. */
   /** Daily safety net: sends any queued email that an earlier attempt missed. */

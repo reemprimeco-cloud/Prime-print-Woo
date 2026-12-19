@@ -1,7 +1,7 @@
 import { InvoiceDoc } from '../InvoiceDoc';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Send, Truck, Upload, XCircle } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, Truck, Upload, XCircle } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { findGov, flowFor, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -124,8 +124,8 @@ export function OrdersPage() {
 }
 
 /* ============================== ORDER DETAIL ============================== */
-type OrderFile = { id: number; original_name: string; expired: boolean; item_id: number; kind: 'artwork' | 'uv_tiff'; source_id: number | null; bytes: number | null; uv_item: boolean;
-  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; uv?: { status: string; reason: string } } | null };
+type OrderFile = { id: number; original_name: string; expired: boolean; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof'; source_id: number | null; bytes: number | null; uv_item: boolean; pop_item: boolean;
+  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; windowMm?: [number, number]; nameScale?: number } | null };
 /** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
 function OrderFiles({ orderId }: { orderId: number }) {
   const { t } = useLang();
@@ -143,10 +143,18 @@ function OrderFiles({ orderId }: { orderId: number }) {
     catch (e) { notify(e instanceof ApiError ? e.message : t('Something went wrong', 'حدث خطأ')); }
     setBusy(null); load();
   };
+  const makePop = async (f: OrderFile, window: 'auto' | 'traced' | 'plain') => {
+    setBusy(f.id);
+    try { const r = await api.post<{ status: string; reason?: string }>(`/staff/orders/${orderId}/files/${f.id}/pop-box`, { window }); notify(r.status === 'made' ? t('Print and die-cut files ready. Check the proof.', 'ملفات الطباعة والقص جاهزة. راجعي المعاينة.') : r.reason ?? t('Could not prepare it', 'تعذّر التحضير')); }
+    catch (e) { notify(e instanceof ApiError ? e.message : t('Something went wrong', 'حدث خطأ')); }
+    setBusy(null); load();
+  };
   return (
     <Card title={t('Files', 'الملفات')}>
       {files.filter(f => f.kind === 'artwork').map(f => {
         const tif = files.find(x => x.kind === 'uv_tiff' && x.source_id === f.id);
+        const pop = (k: OrderFile['kind']) => files.find(x => x.kind === k && x.source_id === f.id && !x.expired);
+        const pdf = pop('pop_print'), eps = pop('pop_diecut'), proof = pop('pop_proof');
         return (
           <div key={f.id} className="ofile">
             <div className="ofile-row">
@@ -163,6 +171,36 @@ function OrderFiles({ orderId }: { orderId: number }) {
             {tif?.meta?.lowResolution && <p className="xs warn-t">{t(`Low resolution for this size: about ${tif.meta.sourceDpi} DPI. Ask the customer for a larger image.`, `الدقة منخفضة لهذا المقاس: نحو ${tif.meta.sourceDpi} DPI. اطلبي من العميل صورة أكبر.`)}</p>}
             {tif && (tif.meta?.croppedMm ?? 0) > 1 && <p className="xs muted">{t(`The image was cropped by ${tif.meta!.croppedMm} mm to fill the ordered size.`, `قُصّت الصورة ${tif.meta!.croppedMm} ملم لتملأ المقاس المطلوب.`)}</p>}
             {!tif && f.meta?.uv && <p className="xs muted">{t('No print file', 'لا يوجد ملف طباعة')}: {f.meta.uv.reason}</p>}
+            {pdf && (
+              <div className="ofile-row sub">
+                <Printer size={17} /><span className="ofile-n" dir="ltr">{pdf.original_name}</span><small className="muted">CMYK · 33 × 70 {t('cm', 'سم')} · {mb(pdf.bytes)}</small>
+                <a className="btn primary sm" href={href(pdf)}><Download size={15} />{t('Print file', 'ملف الطباعة')}</a>
+              </div>
+            )}
+            {eps && (
+              <div className="ofile-row sub">
+                <Scissors size={17} /><span className="ofile-n" dir="ltr">{eps.original_name}</span>
+                <small className="muted">{eps.meta?.window === 'plain' ? t('Plain window', 'نافذة سادة') : t('Window cut around the art', 'نافذة مقصوصة حول التصميم')}{eps.meta?.windowMm ? ` · ${eps.meta.windowMm[0]} × ${eps.meta.windowMm[1]} ${t('mm', 'ملم')}` : ''}</small>
+                <a className="btn primary sm" href={href(eps)}><Download size={15} />{t('Die-cut file', 'ملف القص')}</a>
+              </div>
+            )}
+            {proof && (
+              <div className="ofile-proof">
+                <a href={href(proof)} title={t('Download the proof', 'تحميل المعاينة')}><img src={href(proof)} alt={t('Proof: the art with the cut lines over it', 'المعاينة: التصميم وفوقه خطوط القص')} loading="lazy" /></a>
+                <p className="xs warn-t">{t('Check the proof before production: the art sits inside the red cut lines, the window is in the right place, and nothing important is on a fold.', 'راجعي المعاينة قبل الإنتاج: التصميم داخل خطوط القص الحمراء، النافذة في مكانها، ولا يوجد شيء مهم على خط الطي.')}</p>
+                {(proof.meta?.nameScale ?? 1) < 0.999 && <p className="xs muted">{t(`The name column on the right side was scaled to ${Math.round((proof.meta!.nameScale ?? 1) * 100)}% to fit the panel.`, `صُغّر عمود الاسم في الجانب الأيمن إلى ${Math.round((proof.meta!.nameScale ?? 1) * 100)}% ليناسب اللوحة.`)}</p>}
+              </div>
+            )}
+            {!pdf && f.meta?.pop && <p className="xs muted">{t('No POP files', 'لا توجد ملفات POP')}: {f.meta.pop.reason}</p>}
+            {f.pop_item && !f.expired && (
+              <div className="ofile-row sub ofile-acts">
+                {busy === f.id ? <span className="xs muted">{t('Preparing… about 10 seconds', 'جارٍ التحضير… نحو 10 ثوانٍ')}</span> : <>
+                  <button type="button" className="linkbtn xs" onClick={() => { void makePop(f, 'auto'); }}>{pdf ? t('Make the POP files again', 'أعد تحضير ملفات POP') : t('Make the POP print and die-cut files', 'حضّر ملفات الطباعة والقص للـPOP')}</button>
+                  <button type="button" className="linkbtn xs" onClick={() => { void makePop(f, 'plain'); }}>{t('Plain window', 'نافذة سادة')}</button>
+                  <button type="button" className="linkbtn xs" onClick={() => { void makePop(f, 'traced'); }}>{t('Window cut around the art', 'نافذة حول التصميم')}</button>
+                </>}
+              </div>
+            )}
             {f.uv_item && !f.expired && <button type="button" className="linkbtn xs" disabled={busy === f.id} onClick={() => { void make(f); }}>{busy === f.id ? t('Preparing…', 'جارٍ التحضير…') : tif ? t('Make the print file again', 'أعد تحضير ملف الطباعة') : t('Make the UV print file', 'حضّر ملف طباعة UV')}</button>}
           </div>
         );
