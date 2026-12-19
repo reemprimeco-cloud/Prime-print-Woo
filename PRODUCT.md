@@ -10,7 +10,7 @@ web
 
 Three groups, two surfaces:
 
-- **Print buyers** on the storefront (primekw.net): businesses, cafes, shops, schools and individuals who need custom printed items (stickers, UV DTF transfers, POP figure boxes, paper bags, boxes, notebooks, calendars, stamps, signage). They upload their own artwork in any common format, or ask for a price when a job has none.
+- **Print buyers** on the storefront (primekw.net): businesses, cafes, shops, schools and individuals who need custom printed items (stickers, UV DTF transfers, POP figure boxes, paper bags, boxes, notebooks, calendars, stamps, signage). On each product they choose how the artwork arrives: upload their own file (PDF, AI or image), design it online in Prime Designer, or send it later by WhatsApp or email. Jobs without a fixed price show "Price on request".
 - **Gift and occasion shoppers** in Kuwait (Ramadan, Eid, Gergea'an, graduation, teachers' day, parties) browsing ready or lightly customised products.
 - **Staff** in the back office, both first-class:
   - **Employees** on iPhone, using the back office as a Home Screen web app between jobs on the print floor: see new paid orders, check uploaded files, download print files, move orders through stages, assign drivers. They never see amounts or revenue.
@@ -20,13 +20,13 @@ Customers use the store on phone and desktop, and inside the iOS app "PrimePrint
 
 ## Product Purpose
 
-Prime Printing Co. is a creative printing boutique in Kuwait. The store sells printed products online, takes payment, collects the customer's artwork with the order, and hands staff production-ready files. Success: a customer reaches a correct, paid order (right product and size, artwork attached or flagged to send later, delivery address) without a phone call, and staff can start printing from what arrives.
+Prime Printing Co. is a creative printing boutique in Kuwait. The store sells printed products online, takes payment, collects the customer's artwork with the order (uploaded or designed online), and hands staff production-ready files. Success: a customer reaches a correct, paid order (right product and size, artwork uploaded, designed or flagged to send later, delivery address) without a phone call, and staff can start printing from what arrives.
 
 ## Positioning
 
 Things together that a neighbouring Kuwait print shop could not truthfully claim:
 
-- Upload any design and the shop gets production files automatically: a customer's POP box layout becomes a CMYK print PDF, an EPS die-cut file and a proof; UV DTF artwork becomes a print-ready file. Staff do not rebuild files by hand.
+- Two ways to bring artwork, both ending in print-ready files: design it online in Prime Designer (saved with the order as a print-ready file), or upload any design and the shop gets production files automatically: a customer's POP box layout becomes a CMYK print PDF, an EPS die-cut file and a proof; UV DTF artwork becomes a print-ready file. Staff do not rebuild files by hand.
 - Everything printable in one place ("If it can be printed, we already print it").
 - Local speed and delivery: shipped within 48 hours of approval, anywhere in Kuwait, by Prime's own drivers or pickup.
 - Live calculated prices with quantity tiers, and "Price on request" for jobs without a fixed price.
@@ -34,7 +34,7 @@ Things together that a neighbouring Kuwait print shop could not truthfully claim
 ## Operating Context
 
 - Standalone store and back office (no WordPress or WooCommerce since 2026-12-17): React + Vite front end, Node (Hono) API, Supabase Postgres and Storage, hosted on Vercel. The old WordPress.com site expires 2027-02-01.
-- Order flow: customer picks a product, uploads artwork (it uploads at once with a progress bar; very large files fall back to "send later" by email or WhatsApp), pays, and staff receive an email with a bilingual invoice, a push alert on their phones, and the files in the back office.
+- Order flow: customer picks a product and chooses Upload my file, Design it online (Prime Designer, after adding to cart) or Send it later; uploads start at once with a progress bar, and very large files fall back to "send later" by email or WhatsApp. Then the customer pays, and staff receive an email with a bilingual invoice, a push alert on their phones, and the files in the back office.
 - Order stages: new → artwork → printing → ready → out for delivery → delivered (or cancelled). Staff can add notes, send proofs, mark paid and assign a driver.
 - Customer files are kept until 2 weeks after the order is delivered or cancelled, then deleted.
 - Payments: UPayments (cards, KNET, Apple Pay) and Deema (buy now pay later, minimum 50 KWD). Test orders with an owner-set code skip the gateway.
@@ -59,7 +59,7 @@ Things together that a neighbouring Kuwait print shop could not truthfully claim
 ## Evidence on Hand
 
 - Real product catalogue with photos on the live store; category photos licensed from Shutterstock (originals in `originals/category-images/`).
-- Live flows: product pricing with tiers, artwork upload, checkout and payment, order tracking, the back office with automatic POP and UV print files.
+- Live flows: product pricing with tiers, artwork upload, Prime Designer (online design, enabled per product), checkout and payment, order tracking, the back office with automatic POP and UV print files.
 - Not available and must not be fabricated: customer testimonials, order counts, press coverage, turnaround guarantees beyond "within 48 hours of approval", final bag pricing.
 
 ## Product Principles
