@@ -285,12 +285,11 @@ export type Address = {
 /** Every stage the database knows. artwork, ready and delivery are kept only so older orders still read. */
 const STAGE_KEYS = ['new', 'artwork', 'proof', 'approved', 'production', 'ready', 'delivery', 'delivered'] as const;
 /** The stages in use: production, pickup and delivery run in Prime Flow, so the store shows Received → In production → Completed. */
-export const STAGES: Stage[] = ['new', 'proof', 'approved', 'production', 'delivered'];
-/** The proof stages are optional: an order without a proof goes from Received straight to In production. */
+export const STAGES: Stage[] = ['new', 'production', 'delivered'];
+/** Proofs are sent and approved in Prime Flow now; these stages stay only so older orders still read. */
 export const PROOF_STAGES: Stage[] = ['proof', 'approved'];
-export function flowFor(o: { proof: 'none' | 'sent' | 'approved' | 'changes'; stage: Stage }): Stage[] {
-  const withProof = o.proof !== 'none' || PROOF_STAGES.includes(o.stage);
-  return STAGES.filter(s => withProof || !PROOF_STAGES.includes(s));
+export function flowFor(_o: { proof: 'none' | 'sent' | 'approved' | 'changes'; stage: Stage }): Stage[] {
+  return STAGES;
 }
 export type Stage = typeof STAGE_KEYS[number] | 'cancelled' | 'failed';
 export const stageLabel: Record<Stage, L10n> = {

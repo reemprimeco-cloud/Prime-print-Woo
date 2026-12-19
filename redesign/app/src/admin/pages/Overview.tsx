@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { AlertTriangle, ArrowRight, Clock, FileImage, MessageCircle, Plus, ShoppingCart, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Clock, FileImage, Plus, ShoppingCart, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { img, STAGES, stageLabel } from '../../shared/data';
 import { go } from '../../shared/router';
 import { AreaChart, BarList } from '../charts';
 import { bucketLabel, change, kuwaitToday, presetRange, useSales } from '../sales';
-import { A, Card, PageHead, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
+import { A, Card, PageHead, StagePill, hoursAgo, useAdmin } from '../ui';
 
 export default function Overview() {
   const { t, tx, lang } = useLang();
@@ -14,13 +14,13 @@ export default function Overview() {
   const { orders, can, customerOf, live, staffName } = useAdmin();
   const today = orders.filter(o => hoursAgo(o.created) < 24 && o.stage !== 'failed' && !o.test);
   const revToday = today.reduce((s, o) => s + o.total, 0);
-  const awaiting = orders.filter(o => o.stage === 'proof');
+  const inProd = orders.filter(o => o.stage === 'production' && !o.test);
   const late = orders.filter(o => o.late && !['delivered', 'cancelled'].includes(o.stage));
   const toCheck = orders.filter(o => o.stage === 'new' || o.stage === 'artwork');
   const kpis = [
     { icon: <ShoppingCart size={18} />, l: t("Today's orders", 'طلبات اليوم'), v: String(today.length), d: t('Last 24 hours', 'آخر 24 ساعة') },
     { icon: <Wallet size={18} />, l: t('Revenue today', 'إيراد اليوم'), v: money(revToday), d: t('Last 24 hours', 'آخر 24 ساعة'), owner: true },
-    { icon: <FileImage size={18} />, l: t('Awaiting proof approval', 'بانتظار موافقة البروفة'), v: String(awaiting.length), d: t('Customer has the proof', 'البروفة عند العميل'), to: 'orders' },
+    { icon: <FileImage size={18} />, l: t('In production', 'قيد الإنتاج'), v: String(inProd.length), d: t('At Prime Flow now', 'في Prime Flow الآن'), to: 'orders' },
     { icon: <AlertTriangle size={18} />, l: t('Late orders', 'طلبات متأخرة'), v: String(late.length), d: t('Past promised date', 'تجاوزت الموعد'), tone: late.length ? 'bad' : '', to: 'orders' },
   ];
   const byStage = STAGES.filter(s => s !== 'delivered').map(s => ({ label: tx(stageLabel[s]), value: orders.filter(o => o.stage === s).length }));
@@ -48,15 +48,14 @@ export default function Overview() {
       </div>
 
       <div className="g-2">
-        <Card title={<>{t('Waiting for customer approval', 'بانتظار موافقة العميل')} <span className="count num">{awaiting.length}</span></>} pad={false}>
+        <Card title={<>{t('In production at Prime Flow', 'قيد الإنتاج في Prime Flow')} <span className="count num">{inProd.length}</span></>} pad={false}>
           <ul className="rows">
-            {awaiting.map(o => { const c = customerOf(o); return (
+            {inProd.length === 0 && <li className="muted small">{t('Nothing in production right now.', 'لا يوجد شيء قيد الإنتاج حالياً.')}</li>}
+            {inProd.slice(0, 8).map(o => { const c = customerOf(o); return (
               <li key={o.id}>
                 <img src={img(o.items[0].img)} alt="" className="thumb" />
                 <A to={`orders/${o.id}`} className="row-main"><b className="num">{o.number}</b><span className="muted small">{lang === 'ar' ? c.nameAr : c.name} · {tx(o.items[0].name)}</span></A>
                 <span className="muted small hide-s"><Clock size={13} /> {hoursAgo(o.created)}{t('h', 'س')}</span>
-                {o.proof === 'changes' ? <span className="pill warn"><i />{t('Changes asked', 'طلب تعديل')}</span> :
-                  <a className="btn ghost sm" href={waLink(c.phone, `${o.number}: your proof is ready`)} target="_blank" rel="noreferrer"><MessageCircle size={15} />{t('Nudge', 'تذكير')}</a>}
               </li>); })}
           </ul>
         </Card>

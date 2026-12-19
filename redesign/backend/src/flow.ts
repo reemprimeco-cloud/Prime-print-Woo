@@ -3,13 +3,13 @@ export type Stage = typeof ALL_STAGES[number] | 'quote' | 'cancelled';
 export type FlowOrder = { proofRequired: boolean; deliveryMethod: 'delivery' | 'pickup' | 'digital' };
 
 /**
- * The steps this particular order goes through. Production, pickup and delivery run in Prime Flow, so the store only knows three:
- * received (new) → in production (sent to Prime Flow) → completed (delivered). A proof, when the order needs one, comes before production.
- * artwork, ready and delivery stay in ALL_STAGES only so that older orders and the database type still read.
+ * The steps this particular order goes through. Proofs, production, pickup and delivery all run in Prime Flow, so the store knows three:
+ * received (new) → in production (sent to Prime Flow) → completed (delivered).
+ * artwork, proof, approved, ready and delivery stay in ALL_STAGES only so that older orders and the database type still read.
  */
 export function flowFor(o: FlowOrder): Stage[] {
   if (o.deliveryMethod === 'digital') return ['new', 'delivered'];   // downloads only: paid, then delivered by the download link
-  return o.proofRequired ? ['new', 'proof', 'approved', 'production', 'delivered'] : ['new', 'production', 'delivered'];
+  return ['new', 'production', 'delivered'];
 }
 export const isFinal = (s: Stage) => s === 'delivered' || s === 'cancelled';
 export function nextStage(o: FlowOrder & { stage: Stage }): Stage | null {

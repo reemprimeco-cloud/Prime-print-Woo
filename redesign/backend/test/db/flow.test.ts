@@ -3,7 +3,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPool, withTx } from '../../src/db/pool.ts';
 import { createOrder, type CreateOrderInput } from '../../src/orders.ts';
-import { advance, cancelOrder, decideProof, sendProof, type Actor } from '../../src/orderFlow.ts';
+import { advance, cancelOrder, sendProof, type Actor } from '../../src/orderFlow.ts';
 import { ensureSeed } from './seed.ts';
 
 const url = process.env.DATABASE_URL;
@@ -22,10 +22,6 @@ const mk = (over: Partial<CreateOrderInput> = {}) => tx(db => createOrder(db, {
 const stageOf = async (id: number) => (await q<{ stage: string }>('SELECT stage FROM orders WHERE id = $1', [id]))[0].stage;
 const step = (id: number, from: string, a: Actor = worker, extra: object = {}) => tx(db => advance(db, a, id, { expectedStage: from as never, ...extra }));
 const markPaid = (id: number) => q("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1", [id]);
-const addCheckedFile = async (id: number) => {
-  const item = (await q<{ id: number }>('SELECT id FROM order_items WHERE order_id = $1', [id]))[0];
-  await q("INSERT INTO order_files(order_item_id, storage_key, original_name, check_status) VALUES ($1,$2,'a.pdf','ok')", [item.id, `k-${id}-${Math.random()}`]);
-};
 
 before(async () => { if (pool) await ensureSeed(pool); });
 after(async () => { await pool?.end(); });
@@ -78,21 +74,12 @@ test('two people clicking the same order: the second one is told it already move
   assert.equal(await stageOf(o.orderId), 'production');
 });
 
-test('proof is optional per order: send, approve, or send back for changes', { skip }, async () => {
+test('an order that needs a proof still goes straight to production: proofs are approved in Prime Flow', { skip }, async () => {
   const bag = { productId: 2, qty: 100, bag: { w: 25, h: 32, d: 10, paper: 'p230', handle: 'twisted' } };
   const o = await mk({ lines: [bag] });                                                       // the bag product requires a proof
-  await addCheckedFile(o.orderId);
-  assert.equal(await code(() => step(o.orderId, 'new', owner, { to: 'proof' })), 'PROOF_REQUIRED');   // the proof step itself needs a sent proof
-  await tx(db => sendProof(db, worker, o.orderId, 'proofs/1.pdf'));
-  assert.equal(await stageOf(o.orderId), 'proof');
-  assert.equal(await code(() => tx(db => decideProof(db, { kind: 'customer', accessToken: 'wrong' }, o.orderId, 'approved'))), 'FORBIDDEN');
-  assert.equal(await code(() => tx(db => decideProof(db, { kind: 'customer', accessToken: o.accessToken }, o.orderId, 'changes'))), 'NOTE_REQUIRED');
-  await tx(db => decideProof(db, { kind: 'customer', accessToken: o.accessToken }, o.orderId, 'changes', 'Logo is too small'));
-  assert.equal(await stageOf(o.orderId), 'new');                                              // back to Received until the next proof
-  assert.equal((await tx(db => sendProof(db, worker, o.orderId, 'proofs/2.pdf'))).version, 2);
-  await tx(db => decideProof(db, { kind: 'customer', accessToken: o.accessToken }, o.orderId, 'approved'));
-  assert.equal(await stageOf(o.orderId), 'approved');
-  assert.deepEqual((await q<{ template: string }>("SELECT template FROM notifications WHERE order_id = $1 AND template = 'proof_ready'", [o.orderId])).length, 2);
+  assert.equal(await code(() => step(o.orderId, 'new', owner, { to: 'proof' })), 'BAD_TRANSITION');   // the store has no proof step any more
+  await markPaid(o.orderId);
+  assert.deepEqual(await step(o.orderId, 'new'), { from: 'new', to: 'production' });
 });
 
 test('staff can ask for a proof on an order that had none', { skip }, async () => {

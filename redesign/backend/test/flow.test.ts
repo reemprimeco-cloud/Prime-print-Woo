@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { flowFor, nextStage } from '../src/flow.ts';
 import { can } from '../src/auth/permissions.ts';
 
-test('flow: three stages, with the proof steps only when the order needs a proof', () => {
+test('flow: three stages for every printed order; proofs are handled in Prime Flow', () => {
   assert.deepEqual(flowFor({ proofRequired: false, deliveryMethod: 'delivery' }), ['new', 'production', 'delivered']);
-  assert.deepEqual(flowFor({ proofRequired: true, deliveryMethod: 'delivery' }), ['new', 'proof', 'approved', 'production', 'delivered']);
+  assert.deepEqual(flowFor({ proofRequired: true, deliveryMethod: 'delivery' }), ['new', 'production', 'delivered']);
+  assert.deepEqual(flowFor({ proofRequired: false, deliveryMethod: 'digital' }), ['new', 'delivered']);
 });
 test('flow: pickup and delivery are the same in the store (Prime Flow handles both)', () => {
   assert.deepEqual(flowFor({ proofRequired: false, deliveryMethod: 'pickup' }), ['new', 'production', 'delivered']);

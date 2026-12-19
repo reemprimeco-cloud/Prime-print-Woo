@@ -1,9 +1,9 @@
 import { InvoiceDoc } from '../InvoiceDoc';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, Upload, XCircle } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, XCircle } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
-import { findGov, flowFor, img, products, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
+import { findGov, flowFor, img, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
 import { api, ApiError } from '../../shared/api';
 import { A, Card, ConfirmModal, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
@@ -223,7 +223,7 @@ function OrderView({ o }: { o: Order }) {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { moveOrder, queueMoves, addNote, sendProof, cancelOrder, removeOrder, markPaid, notify, can, customerOf, live } = useAdmin();
+  const { moveOrder, queueMoves, addNote, cancelOrder, removeOrder, markPaid, notify, can, customerOf, live } = useAdmin();
   const [cancelReason, setCancelReason] = useState('');
   const [payNote, setPayNote] = useState('');
   const c = customerOf(o);
@@ -235,12 +235,8 @@ function OrderView({ o }: { o: Order }) {
   const [askDel, setAskDel] = useState(false), [delBusy, setDelBusy] = useState(false);
   const [finAsk, setFinAsk] = useState<null | 'ship'>(null), [finBusy, setFinBusy] = useState(false);
   const [note, setNote] = useState('');
-  const [proofFile, setProofFile] = useState<string | null>(o.proof !== 'none' ? `${o.number}-proof-v1.pdf` : null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const next = nextStage(o);
   const flow = flowFor(o);
-  const productProof = o.items.some(i => products.find(x => x.id === i.productId)?.proof);
-  const [askProof, setAskProof] = useState(false);
   const addr = c.addresses[0] ?? { id: '', label: '', governorate: '', area: '', block: '', street: '', house: '' };
   const gov = findGov(addr.governorate);
   const idx = flow.indexOf(o.stage);
@@ -297,31 +293,6 @@ function OrderView({ o }: { o: Order }) {
 
           {live && <OrderFiles orderId={o.id} />}
 
-          <Card title={t('Proof (optional)', 'البروفة (اختيارية)')} action={o.proof === 'approved' ? <Pill tone="ok">{t('Approved by customer', 'وافق العميل')}</Pill> : o.proof === 'sent' ? <Pill tone="warn">{t('Waiting for customer', 'بانتظار العميل')}</Pill> : o.proof === 'changes' ? <Pill tone="danger">{t('Changes requested', 'مطلوب تعديل')}</Pill> : <Pill tone="muted">{t('Not needed', 'غير مطلوبة')}</Pill>}>
-            {o.proof === 'none' && !askProof ? (
-              <div className="proof-off">
-                <p className="small">{productProof ? t('This product usually gets a proof, but none was requested on this order.', 'هذا المنتج تُرسل له بروفة عادةً، لكن لم تُطلب بروفة لهذا الطلب.') : t('No proof for this order. After the artwork check it goes straight to production.', 'لا توجد بروفة لهذا الطلب. بعد مراجعة الملف ينتقل مباشرة إلى الطباعة.')}</p>
-                <button type="button" className="btn ghost" onClick={() => setAskProof(true)}><Send size={16} />{t('Ask the customer to approve a proof', 'طلب موافقة العميل على بروفة')}</button>
-                <p className="muted xs">{t('Use it only when the job needs it, for example a large run or a tricky file.', 'استخدمها عند الحاجة فقط، مثل الكميات الكبيرة أو الملفات الدقيقة.')}</p>
-              </div>
-            ) : (
-            <div className="proof">
-              <div className="proof-prev">{proofFile ? <><img src={img(o.items[0].img)} alt="" /><span className="stamp">PROOF</span></> : <span className="muted small">{t('No proof yet', 'لا توجد بروفة بعد')}</span>}</div>
-              <div className="proof-b">
-                {proofFile && <p className="small"><FileText size={14} /> {proofFile}</p>}
-                {o.proof === 'changes' && <blockquote className="quote">“{t('Please make the logo a little bigger and use the darker blue.', 'يرجى تكبير الشعار قليلاً واستخدام الأزرق الأغمق.')}”</blockquote>}
-                <input ref={fileRef} type="file" hidden accept=".pdf,.png,.jpg" onChange={e => { const f = e.target.files?.[0]; if (f) { setProofFile(f.name); notify(t('Proof uploaded', 'تم رفع البروفة')); } }} />
-                <div className="btns">
-                  <button type="button" className="btn ghost" onClick={() => fileRef.current?.click()}><Upload size={16} />{proofFile ? t('Upload new version', 'رفع نسخة جديدة') : t('Upload proof', 'رفع البروفة')}</button>
-                  <button type="button" className="btn primary" disabled={!proofFile} onClick={() => { void sendProof(o.id, proofFile!).then(ok => { if (ok) notify(t('Proof sent to the customer', 'أُرسلت البروفة للعميل')); }); }}><Send size={16} />{t('Send to customer', 'إرسال للعميل')}</button>
-                  {o.proof === 'none' && <button type="button" className="btn ghost" onClick={() => setAskProof(false)}>{t('No proof after all', 'بدون بروفة')}</button>}
-                </div>
-                {live && <p className="muted xs">{t('File upload is not connected yet: only the file name is saved with the proof.', 'رفع الملفات غير مربوط بعد: يُحفظ اسم الملف فقط مع البروفة.')}</p>}
-                <p className="muted xs">{t('Printing starts only after the customer approves. The customer approves from the app or the WhatsApp link.', 'تبدأ الطباعة بعد موافقة العميل فقط، وتتم الموافقة من التطبيق أو رابط واتساب.')}</p>
-              </div>
-            </div>
-            )}
-          </Card>
 
           <Card title={t('Notes and timeline', 'الملاحظات والسجل')}>
             <form className="note" onSubmit={e => { e.preventDefault(); const text = note.trim(); if (!text) return; void addNote(o.id, text).then(ok => { if (ok) setNote(''); }); }}>
@@ -378,12 +349,12 @@ function OrderView({ o }: { o: Order }) {
           {o.items.map((it, i) => (
             <div key={i} className="tk-item"><img src={img(it.img)} alt="" /><div><b>{it.name.en}</b><p>{it.spec.map(s => tx(s)).join(' · ')}</p><p><b className="num">{t('Qty', 'الكمية')} {it.qty}</b> · {t('File', 'الملف')}: {it.file ?? '—'}</p></div></div>
           ))}
-          <div className="tk-grid"><span>{t('Proof', 'البروفة')}: <b>{o.proof === 'none' ? t('not required', 'غير مطلوبة') : o.proof}</b></span><span>{t('Delivery', 'التوصيل')}: <b>{o.shipping.method}</b></span><span>{t('Operator', 'المشغّل')}: ________</span><span>{t('QC', 'الجودة')}: ________</span></div>
+          <div className="tk-grid"><span>{t('Delivery', 'التوصيل')}: <b>{o.shipping.method}</b></span><span>{t('Operator', 'المشغّل')}: ________</span><span>{t('QC', 'الجودة')}: ________</span></div>
         </div>
       </Modal>
 
       <Modal open={doneAsk} onClose={() => setDoneAsk(false)} title={t('Complete this order now', 'إنهاء الطلب مباشرة')}>
-        <p className="muted">{t('Skips the file check, proof, production and driver steps and marks the order as completed. Use it for orders that need no artwork or were handled outside the system. The reason is saved in the order history.', 'يتجاوز فحص الملف والبروفة والإنتاج والمندوب ويضع الطلب كمكتمل. استخدمه للطلبات التي لا تحتاج تصميماً أو تمت خارج النظام. يُحفظ السبب في سجل الطلب.')}</p>
+        <p className="muted">{t('Skips In production and marks the order as completed. Use it for orders that need no artwork or were handled outside the system. The reason is saved in the order history.', 'يتجاوز فحص الملف والبروفة والإنتاج والمندوب ويضع الطلب كمكتمل. استخدمه للطلبات التي لا تحتاج تصميماً أو تمت خارج النظام. يُحفظ السبب في سجل الطلب.')}</p>
         <label className="field" style={{ display: 'grid', gap: 6, marginTop: 10 }}><span>{t('Reason', 'السبب')}</span>
           <input className="inp" value={doneNote} maxLength={200} onChange={e => setDoneNote(e.target.value)} placeholder={t('For example: ready stock item, handed over', 'مثال: منتج جاهز من المخزون وتم تسليمه')} /></label>
         <div className="btns" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
