@@ -43,6 +43,10 @@ type Ctx = {
   /** Each action resolves true when it worked. Errors are shown as a toast. */
   /** `override`: the owner skips the checks (file, proof, payment, driver) and says why. */
   moveOrder: (id: number, stage: Stage, override?: { note: string }) => Promise<boolean>;
+  /** Moves shown at once but sent after a few seconds, so a mistap can be undone before the customer hears about it. */
+  queueMoves: (moves: { id: number; to: Stage }[], message: string) => void;
+  undoMoves: () => void;
+  undo: { message: string; until: number } | null;
   patchOrder: (id: number, patch: Partial<Order>) => void;
   addNote: (id: number, text: string) => Promise<boolean>;
   assignDriver: (id: number, driverId?: number) => Promise<boolean>;
@@ -73,6 +77,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [products, setProducts] = useState(seedProducts);
   const [toast, setToast] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{ ids: number[]; message: string; until: number } | null>(null);
+  /** Stage moves waiting out their undo window: order id → where it was and where it is going. */
+  const pending = useRef(new Map<number, { from: Stage; to: Stage; timer: number }>());
+  const undoIds = useRef<number[]>([]);   // the moves the Undo button on screen takes back
   const [role, setRole] = useState<Role>('owner');
   const [session, setSession] = useState<'loading' | 'out' | 'in'>(connected ? 'loading' : 'in');
   const [staffName, setStaffName] = useState('Reem');
@@ -88,7 +96,11 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     const run = (async () => { try {
       const b = await api.get<Board>('/staff/board');
       const m = fromBoard(b);
-      setOrders(m.orders.map(o => (seenHere.current.has(o.id) ? { ...o, seen: true } : o))); setCustomers(m.customers); setDrivers(b.drivers); setLoadError(null);
+      setOrders(m.orders.map(o => {
+        const p = pending.current.get(o.id);
+        const seen = seenHere.current.has(o.id) ? { ...o, seen: true } : o;
+        return p ? { ...seen, stage: p.to } : seen;   // a move still in its undo window keeps showing where it is going
+      })); setCustomers(m.customers); setDrivers(b.drivers); setLoadError(null);
       const [cats, prods] = await Promise.all([
         api.get<{ categories: { id: string; name: { en: string; ar: string }; img: string | null; count: number }[] }>('/categories'),
         api.get<{ products: StaffProduct[] }>('/staff/products').catch(() => null),
@@ -148,6 +160,62 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     }).catch(() => undefined);
   }, []);
 
+  const proofFor = (o: Order, stage: Stage): Order['proof'] => (stage === 'proof' ? 'sent' : stage === 'approved' ? 'approved' : o.proof);
+  const setStage = useCallback((id: number, stage: Stage) => setOrders(list => list.map(o => (o.id === id ? { ...o, stage, proof: proofFor(o, stage) } : o))), []);
+  const UNDO_MS = 6000;
+
+  const commitMove = useCallback(async (id: number) => {
+    const p = pending.current.get(id);
+    if (!p) return;
+    window.clearTimeout(p.timer);
+    pending.current.delete(id);
+    setUndo(u => (u && u.ids.every(x => !pending.current.has(x)) ? null : u));
+    if (!connected) return;
+    try { await api.post(`/staff/orders/${id}/advance`, { expectedStage: p.from, to: p.to }); }
+    catch (e) {
+      setStage(id, p.from);
+      if (e instanceof ApiError && e.status === 401) setSession('out');
+      notify(e instanceof Error ? e.message : 'Could not move the order');
+    }
+    void refresh();
+  }, [refresh, notify, setStage]);
+
+  const queueMoves = useCallback((moves: { id: number; to: Stage }[], message: string) => {
+    const ids: number[] = [];
+    for (const m of moves) {
+      const o = orders.find(x => x.id === m.id);
+      if (!o || o.stage === m.to) continue;
+      const prev = pending.current.get(m.id);
+      if (prev) window.clearTimeout(prev.timer);
+      const from = prev ? prev.from : o.stage;   // moving again inside the window still starts from the stage the server knows
+      pending.current.set(m.id, { from, to: m.to, timer: window.setTimeout(() => { void commitMove(m.id); }, UNDO_MS) });
+      setStage(m.id, m.to);
+      ids.push(m.id);
+    }
+    if (ids.length) { undoIds.current = ids; setToast(null); setUndo({ ids, message, until: Date.now() + UNDO_MS }); }
+  }, [orders, commitMove, setStage]);
+
+  const undoMoves = useCallback(() => {
+    for (const id of undoIds.current) {
+      const p = pending.current.get(id);
+      if (!p) continue;
+      window.clearTimeout(p.timer);
+      pending.current.delete(id);
+      setStage(id, p.from);
+    }
+    undoIds.current = [];
+    setUndo(null);
+  }, [setStage]);
+
+  // Leaving the app or signing out must not lose a move the person meant: send whatever is waiting.
+  useEffect(() => {
+    const flush = () => { if (document.visibilityState === 'hidden') for (const id of [...pending.current.keys()]) void commitMove(id); };
+    const flushAll = () => { for (const id of [...pending.current.keys()]) void commitMove(id); };
+    document.addEventListener('visibilitychange', flush);
+    window.addEventListener('pagehide', flushAll);
+    return () => { document.removeEventListener('visibilitychange', flush); window.removeEventListener('pagehide', flushAll); };
+  }, [commitMove]);
+
   /** Run a server action, then reload the board so the screen shows what the server now says. */
   const act = useCallback(async (path: string, body: unknown): Promise<boolean> => {
     try { await api.post(path, body); await refresh(); return true; }
@@ -169,10 +237,11 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         setStaffName(r.staff.name); setRole(r.staff.role); setSession('in'); await refresh();
       },
       signOut: async () => { await dropPushOnThisDevice(); try { await api.post('/staff/logout', {}); } catch { /* the cookie is cleared on the next 401 anyway */ } setOrders([]); setCustomers([]); setSession('out'); },
-      orders, customers, drivers, loadError, refresh, products, toast, notify, unseen, markSeen,
+      orders, customers, drivers, loadError, refresh, products, toast, notify, unseen, markSeen, queueMoves, undoMoves, undo: undo ? { message: undo.message, until: undo.until } : null,
       customerOf: o => customers.find(c => c.id === o.customerId) ?? customers[0] ?? fallback,
       moveOrder: async (id, stage, override) => {
         if (!connected) { setOrders(list => list.map(o => (o.id === id ? { ...o, stage, proof: stage === 'proof' ? 'sent' : stage === 'approved' ? 'approved' : o.proof } : o))); return true; }
+        if (pending.current.has(id)) await commitMove(id);   // a move still in its undo window goes first, so the server is at the stage we send
         const o = orderById(id); if (!o) return false;
         return act(`/staff/orders/${id}/advance`, { expectedStage: o.stage, to: stage, ...(override ? { override: true, note: override.note } : {}) });
       },
@@ -215,7 +284,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       },
       saveProduct: p => setProducts(list => (list.some(x => x.id === p.id) ? list.map(x => (x.id === p.id ? p : x)) : [p, ...list])),
     };
-  }, [role, orders, customers, drivers, products, toast, notify, session, staffName, loadError, refresh, act, unseen, markSeen]);
+  }, [role, orders, customers, drivers, products, toast, notify, session, staffName, loadError, refresh, act, unseen, markSeen, queueMoves, undoMoves, undo, commitMove]);
   return <AdminCtx.Provider value={value}>{children}</AdminCtx.Provider>;
 }
 export function useAdmin() { const c = useContext(AdminCtx); if (!c) throw new Error('useAdmin outside provider'); return c; }
@@ -286,10 +355,10 @@ export function Toggle({ checked, onChange, label, sub }: { checked: boolean; on
 }
 
 /** A confirmation inside the page (browser confirm() boxes are blocked in some phone browsers). */
-export function ConfirmModal({ open, title, body, confirmLabel, busy = false, onConfirm, onClose }: { open: boolean; title: string; body: ReactNode; confirmLabel: string; busy?: boolean; onConfirm: () => void; onClose: () => void }) {
+export function ConfirmModal({ open, title, body, confirmLabel, busy = false, busyLabel, cancelLabel, tone = 'danger', onConfirm, onClose }: { open: boolean; title: string; body: ReactNode; confirmLabel: string; busy?: boolean; busyLabel?: string; cancelLabel?: string; tone?: 'danger' | 'primary'; onConfirm: () => void; onClose: () => void }) {
   const { t } = useLang();
   return (
-    <Modal open={open} onClose={onClose} title={title} footer={<><button type="button" className="btn ghost" onClick={onClose}>{t('Keep', 'إبقاء')}</button><button type="button" className="btn danger" disabled={busy} onClick={onConfirm}>{busy ? t('Deleting…', 'جارٍ الحذف…') : confirmLabel}</button></>}>
+    <Modal open={open} onClose={onClose} title={title} footer={<><button type="button" className="btn ghost" onClick={onClose}>{cancelLabel ?? t('Keep', 'إبقاء')}</button><button type="button" className={`btn ${tone}`} disabled={busy} aria-busy={busy} onClick={onConfirm}>{busy ? (busyLabel ?? t('Working…', 'جارٍ التنفيذ…')) : confirmLabel}</button></>}>
       <div>{body}</div>
     </Modal>
   );
@@ -324,8 +393,21 @@ export function Field({ label, children, hint, wide }: { label: string; children
 }
 
 export function Toast() {
-  const { toast } = useAdmin();
-  return <div className="toast-w" aria-live="polite"><AnimatePresence>{toast && <motion.div className="toast" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>{toast}</motion.div>}</AnimatePresence></div>;
+  const { toast, undo, undoMoves } = useAdmin();
+  const { t } = useLang();
+  return (
+    <div className="toast-w" aria-live="polite">
+      <AnimatePresence mode="popLayout">
+        {undo ? (
+          <motion.div key={`u${undo.until}`} className="toast undo" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            <span>{undo.message}</span>
+            <button type="button" className="toast-act" onClick={undoMoves}>{t('Undo', 'تراجع')}</button>
+            <span className="toast-time" aria-hidden style={{ animationDuration: `${Math.max(0, undo.until - Date.now())}ms` }} />
+          </motion.div>
+        ) : toast && <motion.div key="t" className="toast" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>{toast}</motion.div>}
+      </AnimatePresence>
+    </div>
+  );
 }
 
 /** Kuwait WhatsApp deep link from a +965 number. */

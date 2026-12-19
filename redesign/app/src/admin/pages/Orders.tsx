@@ -19,7 +19,7 @@ export function OrdersPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { orders, moveOrder, notify, customerOf, loadError, refresh } = useAdmin();
+  const { orders, queueMoves, notify, customerOf, loadError, refresh } = useAdmin();
   const [view, setView] = useState<'board' | 'table'>(() => (window.innerWidth < 700 ? 'table' : 'board'));
   const [q, setQ] = useState('');
   const [pay, setPay] = useState<'all' | Order['payment']['method']>('all');
@@ -39,7 +39,7 @@ export function OrdersPage() {
   const drop = (s: Stage) => {
     if (dragId == null) return;
     const o = orders.find(x => x.id === dragId);
-    if (o && o.stage !== s) void moveOrder(dragId, s).then(ok => { if (ok) notify(t(`${o.number} → ${stageLabel[s].en}`, `${o.number} ← ${stageLabel[s].ar}`)); });
+    if (o && o.stage !== s) queueMoves([{ id: dragId, to: s }], t(`${o.number} → ${stageLabel[s].en}`, `${o.number} ← ${stageLabel[s].ar}`));
     setDragId(null); setOver(null);
   };
   const cols: Stage[] = [...STAGES];
@@ -83,7 +83,7 @@ export function OrdersPage() {
                             <div className="kc-items"><img src={img(o.items[0].img)} alt="" /><span className="small muted clamp2">{o.items.map(i => `${tx(i.name)} ×${i.qty}`).join(', ')}</span></div>
                             <div className="kc-foot"><span className="num">{money(o.total)}</span><span className={`paytag ${o.payment.method}`}>{tx(PAY[o.payment.method])}</span><span className="muted small"><Clock size={12} /> {hoursAgo(o.created)}{t('h', 'س')}</span></div>
                           </A>
-                          {nextStage(o) && <button type="button" className="kc-next" onClick={() => { void moveOrder(o.id, nextStage(o)!).then(ok => { if (ok) notify(t(`${o.number} moved`, `تم نقل ${o.number}`)); }); }}>{t('Move to', 'انقل إلى')} {tx(stageLabel[nextStage(o)!])}<ChevronRight size={14} className="flip" /></button>}
+                          {nextStage(o) && <button type="button" className="kc-next" onClick={() => queueMoves([{ id: o.id, to: nextStage(o)! }], t(`${o.number} → ${stageLabel[nextStage(o)!].en}`, `${o.number} ← ${stageLabel[nextStage(o)!].ar}`))}>{t('Move to', 'انقل إلى')} {tx(stageLabel[nextStage(o)!])}<ChevronRight size={14} className="flip" /></button>}
                         </motion.article>
                       ))}
                     </AnimatePresence>
@@ -97,7 +97,7 @@ export function OrdersPage() {
         </>
       ) : (
         <Card pad={false}>
-          {sel.length > 0 && <div className="bulk"><b className="num">{sel.length}</b> {t('selected', 'محدد')}<button type="button" className="btn ghost sm" onClick={async () => { let n = 0; for (const id of sel) { const o = orders.find(x => x.id === id); const nx = o && nextStage(o); if (nx && await moveOrder(id, nx)) n++; } if (n) notify(t(`${n} moved to the next stage`, `تم نقل ${n} إلى المرحلة التالية`)); setSel([]); }}>{t('Move to next stage', 'نقل للمرحلة التالية')}</button><button type="button" className="btn ghost sm" onClick={() => notify(t('Job tickets sent to printer', 'أُرسلت بطاقات العمل للطابعة'))}><Printer size={15} />{t('Print job tickets', 'طباعة بطاقات العمل')}</button></div>}
+          {sel.length > 0 && <div className="bulk"><b className="num">{sel.length}</b> {t('selected', 'محدد')}<button type="button" className="btn ghost sm" onClick={() => { const moves = sel.flatMap(id => { const o = orders.find(x => x.id === id); const nx = o && nextStage(o); return nx ? [{ id, to: nx }] : []; }); if (moves.length) queueMoves(moves, t(`${moves.length} moved to the next stage`, `تم نقل ${moves.length} إلى المرحلة التالية`)); setSel([]); }}>{t('Move to next stage', 'نقل للمرحلة التالية')}</button><button type="button" className="btn ghost sm" onClick={() => notify(t('Job tickets sent to printer', 'أُرسلت بطاقات العمل للطابعة'))}><Printer size={15} />{t('Print job tickets', 'طباعة بطاقات العمل')}</button></div>}
           <div className="tscroll">
             <table className="tbl stack">
               <thead><tr><th><input type="checkbox" aria-label={t('Select all', 'تحديد الكل')} checked={sel.length === filtered.length && filtered.length > 0} onChange={e => setSel(e.target.checked ? filtered.map(o => o.id) : [])} /></th><th>{t('Order', 'الطلب')}</th><th>{t('Customer', 'العميل')}</th><th>{t('Items', 'المنتجات')}</th><th>{t('Stage', 'المرحلة')}</th><th>{t('Payment', 'الدفع')}</th><th>{t('Due', 'التسليم')}</th><th className="end">{t('Total', 'الإجمالي')}</th></tr></thead>
@@ -223,7 +223,7 @@ function OrderView({ o }: { o: Order }) {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { moveOrder, addNote, assignDriver, sendProof, cancelOrder, removeOrder, markPaid, drivers, notify, can, customerOf, live } = useAdmin();
+  const { moveOrder, queueMoves, addNote, assignDriver, sendProof, cancelOrder, removeOrder, markPaid, drivers, notify, can, customerOf, live } = useAdmin();
   const [driverId, setDriverId] = useState<number | ''>('');
   const [cancelReason, setCancelReason] = useState('');
   const [payNote, setPayNote] = useState('');
@@ -234,6 +234,7 @@ function OrderView({ o }: { o: Order }) {
   const [doneAsk, setDoneAsk] = useState(false), [doneNote, setDoneNote] = useState(''), [doneBusy, setDoneBusy] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [askDel, setAskDel] = useState(false), [delBusy, setDelBusy] = useState(false);
+  const [finAsk, setFinAsk] = useState<null | 'ship' | 'pickup'>(null), [finBusy, setFinBusy] = useState(false);
   const [note, setNote] = useState('');
   const [proofFile, setProofFile] = useState<string | null>(o.proof !== 'none' ? `${o.number}-proof-v1.pdf` : null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -263,9 +264,9 @@ function OrderView({ o }: { o: Order }) {
           {live && can('orders.override') && o.stage !== 'delivered' && o.stage !== 'cancelled' && <button type="button" className="btn ghost" onClick={() => { setDoneNote(''); setDoneAsk(true); }}><Check size={16} />{t('Complete now', 'إنهاء الطلب مباشرة')}</button>}
           {live && <button type="button" className="btn ghost" onClick={() => setMailAsk(true)}><Send size={16} />{t('Resend emails', 'إعادة إرسال الإيميلات')}</button>}
           {live && can('orders.cancel') && <button type="button" className="btn danger-ghost" onClick={() => setAskDel(true)}><XCircle size={16} />{t('Delete', 'حذف')}</button>}
-          {can('orders.update') && sideStages(o).map(s => <button key={s} type="button" className="btn ghost" onClick={() => { void moveOrder(o.id, s).then(ok => { if (ok) notify(t(`Moved to ${stageLabel[s].en}`, `نُقل إلى ${stageLabel[s].ar}`)); }); }}>{t(`${stageLabel[s].en} (optional)`, `${stageLabel[s].ar} (اختياري)`)}</button>)}
-          {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, next).then(ok => { if (ok) notify(next === 'delivered' ? live ? t('Order finalized.', 'تم إنهاء الطلب.') : t('Order finalized. Customer notified.', 'تم إنهاء الطلب وإشعار العميل.') : live ? t('Stage updated.', 'تم تحديث المرحلة.') : t('Stage updated. Customer notified.', 'تم تحديث المرحلة وإشعار العميل.')); }); }}>{next === 'delivered' ? <><Check size={16} />{t('Finalize order', 'إنهاء الطلب')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
-          {o.stage === 'ready' && o.shipping.method === 'pickup' && can('orders.update') && <button type="button" className="btn primary" onClick={() => { void moveOrder(o.id, 'delivered').then(ok => { if (ok) notify(t('Picked up. Order finalized.', 'تم الاستلام وإنهاء الطلب.')); }); }}><Check size={16} />{t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب')}</button>}
+          {can('orders.update') && sideStages(o).map(s => <button key={s} type="button" className="btn ghost" onClick={() => queueMoves([{ id: o.id, to: s }], t(`Moved to ${stageLabel[s].en}`, `نُقل إلى ${stageLabel[s].ar}`))}>{t(`${stageLabel[s].en} (optional)`, `${stageLabel[s].ar} (اختياري)`)}</button>)}
+          {next && can('orders.update') && <button type="button" className="btn primary" onClick={() => { if (next === 'delivered') setFinAsk('ship'); else queueMoves([{ id: o.id, to: next }], t(`${o.number} → ${stageLabel[next].en}`, `${o.number} ← ${stageLabel[next].ar}`)); }}>{next === 'delivered' ? <><Check size={16} />{t('Finalize order', 'إنهاء الطلب')}</> : <>{t('Mark as', 'تحويل إلى')} {tx(stageLabel[next])}</>}</button>}
+          {o.stage === 'ready' && o.shipping.method === 'pickup' && can('orders.update') && <button type="button" className="btn primary" onClick={() => setFinAsk('pickup')}><Check size={16} />{t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب')}</button>}
         </>} />
 
       {o.stage !== 'cancelled' && o.stage !== 'failed' ? (
@@ -419,7 +420,13 @@ function OrderView({ o }: { o: Order }) {
         <InvoiceDoc o={o} c={c} />
       </Modal>
 
-      <ConfirmModal open={askDel} onClose={() => setAskDel(false)} busy={delBusy} title={t(`Delete order ${o.number}?`, `حذف الطلب ${o.number}؟`)} confirmLabel={t('Delete order', 'حذف الطلب')}
+      <ConfirmModal open={finAsk !== null} onClose={() => { if (!finBusy) setFinAsk(null); }} busy={finBusy} tone="primary" cancelLabel={t('Not yet', 'ليس بعد')} busyLabel={t('Finalizing…', 'جارٍ الإنهاء…')}
+        title={t(`Finalize ${o.number}?`, `إنهاء الطلب ${o.number}؟`)} confirmLabel={finAsk === 'pickup' ? t('Picked up, finalize', 'تم الاستلام، إنهاء الطلب') : t('Finalize order', 'إنهاء الطلب')}
+        body={<p>{finAsk === 'pickup'
+          ? t('Only finalize once the customer has the order in hand. It moves to Delivered and the customer gets the “delivered” message.', 'لا تُنهِ الطلب إلا بعد أن يستلمه العميل فعلاً. سينتقل إلى «تم التسليم» وتصل العميل رسالة التسليم.')
+          : t('This closes the order as Delivered and sends the customer the “delivered” message. It cannot be undone from here.', 'سيُغلق الطلب كـ«تم التسليم» وتصل العميل رسالة التسليم. لا يمكن التراجع عن ذلك من هنا.')}</p>}
+        onConfirm={async () => { setFinBusy(true); const ok = await moveOrder(o.id, 'delivered'); setFinBusy(false); if (ok) { setFinAsk(null); notify(t(`${o.number} finalized.`, `تم إنهاء ${o.number}.`)); } }} />
+      <ConfirmModal open={askDel} onClose={() => setAskDel(false)} busy={delBusy} busyLabel={t('Deleting…', 'جارٍ الحذف…')} title={t(`Delete order ${o.number}?`, `حذف الطلب ${o.number}؟`)} confirmLabel={t('Delete order', 'حذف الطلب')}
         body={<p>{t('The order, its files, payments and history are removed. Orders with a payment are kept as accounting records: the server refuses unless this is the test site. To stop a real order, cancel it instead.', 'يُحذف الطلب وملفاته ومدفوعاته وسجله. الطلبات المدفوعة تُحفظ كسجلات محاسبية: يرفض الخادم الحذف إلا في الموقع التجريبي. لإيقاف طلب حقيقي ألغِه بدل حذفه.')}</p>}
         onConfirm={async () => { setDelBusy(true); const ok = await removeOrder(o.id); setDelBusy(false); if (ok) { setAskDel(false); notify(t('Order deleted.', 'تم حذف الطلب.')); go('orders'); } }} />
       <Modal open={cancel} onClose={() => setCancel(false)} title={t(`Cancel ${o.number}?`, `إلغاء ${o.number}؟`)} footer={<><button type="button" className="btn ghost" onClick={() => setCancel(false)}>{t('Keep order', 'إبقاء الطلب')}</button><button type="button" className="btn danger" disabled={live && !cancelReason.trim()} onClick={() => { void cancelOrder(o.id, cancelReason.trim() || 'Cancelled from the back office').then(ok => { if (ok) { setCancel(false); setCancelReason(''); notify(live ? t('Order cancelled.', 'تم إلغاء الطلب.') : t('Cancelled. Refund sent through the gateway.', 'تم الإلغاء وإرسال الاسترداد عبر بوابة الدفع.')); } }); }}>{live ? t('Cancel order', 'إلغاء الطلب') : <>{t('Cancel and refund', 'إلغاء واسترداد')} {money(o.total)}</>}</button></>}>

@@ -38,7 +38,7 @@ export function DeleteProduct({ product, after, label = false }: { product: Prod
   return (
     <>
       <button type="button" className={label ? 'btn danger-ghost' : 'ibtn'} onClick={() => setAsk(true)} aria-label={t('Delete product', 'حذف المنتج')}><Trash2 size={label ? 16 : 15} />{label && t('Delete', 'حذف')}</button>
-      <ConfirmModal open={ask} onClose={() => setAsk(false)} busy={busy} title={t('Delete this product?', 'حذف هذا المنتج؟')} confirmLabel={t('Delete product', 'حذف المنتج')}
+      <ConfirmModal open={ask} onClose={() => setAsk(false)} busy={busy} busyLabel={t('Deleting…', 'جارٍ الحذف…')} title={t('Delete this product?', 'حذف هذا المنتج؟')} confirmLabel={t('Delete product', 'حذف المنتج')}
         body={<p>{tx(product.name)}. {t('Its photos and prices are removed. Orders already placed keep their own copy. This cannot be undone. To only hide it, use Private or Draft instead.', 'تُحذف صوره وأسعاره. الطلبات السابقة تحتفظ بنسختها. لا يمكن التراجع. لإخفائه فقط استخدم «خاص» أو «مسودة».')}</p>}
         onConfirm={async () => { setBusy(true); const ok = await removeProducts([product.id]); setBusy(false); if (ok) { setAsk(false); notify(t('Product deleted.', 'تم حذف المنتج.')); after?.(); } }} />
     </>
@@ -90,7 +90,7 @@ function BulkBar({ ids, shown, onSelectShown, onClear, allTags }: { ids: number[
   };
   return (
     <div className="bulk-bar" role="region" aria-label={t('Bulk edit', 'تعديل جماعي')}>
-      <ConfirmModal open={askDel} onClose={() => setAskDel(false)} busy={delBusy} title={t(`Delete ${ids.length} products?`, `حذف ${ids.length} منتج؟`)} confirmLabel={t(`Delete ${ids.length}`, `حذف ${ids.length}`)}
+      <ConfirmModal open={askDel} onClose={() => setAskDel(false)} busy={delBusy} busyLabel={t('Deleting…', 'جارٍ الحذف…')} title={t(`Delete ${ids.length} products?`, `حذف ${ids.length} منتج؟`)} confirmLabel={t(`Delete ${ids.length}`, `حذف ${ids.length}`)}
         body={<p>{t('Their photos and prices are removed. Orders already placed keep their own copy. This cannot be undone. To only hide them, set Private or Draft instead.', 'تُحذف صورها وأسعارها. الطلبات السابقة تحتفظ بنسختها. لا يمكن التراجع. لإخفائها فقط اجعلها «خاص» أو «مسودة».')}</p>}
         onConfirm={async () => { setDelBusy(true); const ok = await removeProducts(ids); setDelBusy(false); if (ok) { setAskDel(false); notify(t(`${ids.length} products deleted.`, `تم حذف ${ids.length} منتج.`)); onClear(); } }} />
       <div className="bulk-top"><b className="num">{ids.length}</b> {t('selected', 'محدد')}

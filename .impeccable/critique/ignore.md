@@ -1,0 +1,1 @@
+- Employees seeing order amounts in the back office is intended: they print invoices. Only revenue, reports and settings are owner-only.

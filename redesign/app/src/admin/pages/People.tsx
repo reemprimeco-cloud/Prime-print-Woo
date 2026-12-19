@@ -57,7 +57,7 @@ export function CustomerProfile({ id }: { id: number }) {
         <a className="btn wa" href={waLink(c.phone)} target="_blank" rel="noreferrer"><MessageCircle size={16} />WhatsApp</a>
         {live && can('customers') && c.email && <button type="button" className="btn danger-ghost" onClick={() => setAskErase(true)}>{t('Delete customer data', 'حذف بيانات العميل')}</button>}
       </div>
-      <ConfirmModal open={askErase} onClose={() => setAskErase(false)} busy={eraseBusy} title={t('Delete this customer’s data?', 'حذف بيانات هذا العميل؟')} confirmLabel={t('Delete data', 'حذف البيانات')}
+      <ConfirmModal open={askErase} onClose={() => setAskErase(false)} busy={eraseBusy} busyLabel={t('Deleting…', 'جارٍ الحذف…')} title={t('Delete this customer’s data?', 'حذف بيانات هذا العميل؟')} confirmLabel={t('Delete data', 'حذف البيانات')}
         body={<p>{c.name} <span dir="ltr">({c.email})</span>. {t('Their name, phone, email, address and uploaded files are erased and their account is closed. Their orders stay for accounting, without any personal details. This cannot be undone. Not possible while they have an open order.', 'يُمسح اسمه وهاتفه وبريده وعنوانه وملفاته ويُغلق حسابه. تبقى طلباته لأغراض المحاسبة دون أي بيانات شخصية. لا يمكن التراجع. غير ممكن أثناء وجود طلب مفتوح.')}</p>}
         onConfirm={async () => { setEraseBusy(true); const ok = await eraseCustomer(c.email); setEraseBusy(false); if (ok) { setAskErase(false); notify(t('Customer data deleted.', 'تم حذف بيانات العميل.')); go('customers'); } }} />
       <div className="kpis three">

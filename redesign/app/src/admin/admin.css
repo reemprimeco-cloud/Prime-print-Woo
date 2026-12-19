@@ -389,6 +389,14 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 
 .toast-w { position: fixed; inset-inline: 0; bottom: 24px; display: grid; place-items: center; z-index: 80; pointer-events: none; }
 .toast { background: var(--ink); color: var(--surface); padding: 11px 18px; border-radius: 999px; font-weight: 500; box-shadow: var(--sh-sheet); }
+.toast.undo { pointer-events: auto; position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; padding: 6px 6px 6px 18px; padding-inline: 18px 6px; max-width: calc(100vw - 32px); }
+.toast-act { min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--surface) 16%, transparent); color: var(--surface); font: inherit; font-weight: 700; cursor: pointer; }
+.toast-act:hover { background: color-mix(in srgb, var(--surface) 26%, transparent); }
+.toast-act:focus-visible { outline: 2px solid var(--surface); outline-offset: 2px; }
+.toast-time { position: absolute; inset-inline: 0; bottom: 0; height: 3px; background: var(--surface); opacity: .45; transform-origin: left; animation: toast-drain linear forwards; }
+[dir="rtl"] .toast-time { transform-origin: right; }
+@keyframes toast-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .toast-time { animation: none; opacity: 0; } }
 
 .viewas { display: grid; gap: 4px; padding: 0 6px; }
 .viewas .inp { min-height: 36px; font-size: 14px; }

@@ -13,7 +13,7 @@ Three groups, two surfaces:
 - **Print buyers** on the storefront (primekw.net): businesses, cafes, shops, schools and individuals who need custom printed items (stickers, UV DTF transfers, POP figure boxes, paper bags, boxes, notebooks, calendars, stamps, signage). On each product they choose how the artwork arrives: upload their own file (PDF, AI or image), design it online in Prime Designer, or send it later by WhatsApp or email. Jobs without a fixed price show "Price on request".
 - **Gift and occasion shoppers** in Kuwait (Ramadan, Eid, Gergea'an, graduation, teachers' day, parties) browsing ready or lightly customised products.
 - **Staff** in the back office, both first-class:
-  - **Employees** on iPhone, using the back office as a Home Screen web app between jobs on the print floor: see new paid orders, check uploaded files, download print files, move orders through stages, assign drivers. They never see amounts or revenue.
+  - **Employees** on iPhone, using the back office as a Home Screen web app between jobs on the print floor: see new paid orders, check uploaded files, make and download print files, print invoices and job tickets, move orders through stages up to complete, assign drivers. They see each order's amounts (they print the invoice) but not revenue, reports or settings.
   - **The owner** (Reem), on desktop and phone: everything employees do, plus revenue, products and prices, customers, offers, reports, integrations and settings.
 
 Customers use the store on phone and desktop, and inside the iOS app "PrimePrintingApp", which wraps primekw.net in a WebView.
@@ -45,7 +45,7 @@ Things together that a neighbouring Kuwait print shop could not truthfully claim
 - Languages: English and Arabic (Modern Standard Arabic), with true RTL layout. Both are first-class, in the store, the back office, emails and invoices.
 - Currency: KWD to three decimals; phone +965; Kuwait governorates and areas.
 - Domain: primekw.net. Email runs on Google Workspace; mail DNS records must not be touched.
-- Roles: owner (full access) and employee (orders only, no amounts). The back office must stay usable one-handed on an iPhone.
+- Roles: owner (full access) and employee (orders, print files, invoices; no revenue, reports, products or settings; order alerts on their phones leave out the amount). The back office must stay usable one-handed on an iPhone.
 - Security: prices only reach the browser; cost rates and secrets stay on the server; secrets are entered by the owner, never in code.
 - Products without a price are kept private until priced; nothing shows 0.000 KWD.
 - Undecided: paper-bag pricing formula; whether QuickBooks is connected.
