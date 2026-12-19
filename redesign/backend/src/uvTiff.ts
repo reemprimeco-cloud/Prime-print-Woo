@@ -6,7 +6,7 @@
  * The artwork is cropped to its content and then fills the ordered width x height (centre crop if the proportions differ).
  */
 const DPI = 300;
-export const UV_MAX_PIXELS = 16_000_000;        // about 34 x 34 cm: keeps the file light enough to store and to print
+export const UV_MAX_PIXELS = 6_900_000;         // keeps every file under 50 MB (7 bytes per pixel, uncompressed like the shop's reference file): about 22 x 22 cm
 export const UV_SOURCE_EXT = ['png', 'jpg', 'jpeg'];
 
 export class UvTiffError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
