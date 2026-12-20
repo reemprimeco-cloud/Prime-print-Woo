@@ -108,7 +108,7 @@ function Shell() {
           ))}
         </nav>
         <div className="side-foot">
-          <a href="./" className="side-store" onClick={e => e.preventDefault()}>{t('View store', 'عرض المتجر')} ↗</a>
+          <a href={live ? '/' : './'} target="_blank" rel="noopener" className="side-store" onClick={e => { if (!live) e.preventDefault(); }}>{t('View store', 'عرض المتجر')} ↗</a>
           <div className="me"><span className="av">{live ? staffName.slice(0, 1).toUpperCase() : role === 'owner' ? 'R' : 'A'}</span><span><b>{live ? staffName : role === 'owner' ? 'Reem' : 'Ahmad'}</b><small className="muted">{role === 'owner' ? t('Owner', 'المالكة') : t('Employee', 'موظف')}</small></span></div>
           {live && <button type="button" className="btn ghost sm" onClick={() => { void signOut(); }}>{t('Sign out', 'تسجيل الخروج')}</button>}
           {!live && <label className="viewas"><span className="xs muted">{t('Prototype: view as', 'للنموذج: العرض بصلاحية')}</span>
