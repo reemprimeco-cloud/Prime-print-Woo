@@ -13,7 +13,7 @@ const url = process.env.DATABASE_URL;
 const pool = url ? createPool(url) : null;
 const skip = !url && 'DATABASE_URL not set (run npm run test:db)';
 const contact = { email: 'pf@example.com', name: 'Sara Ali Khan', phone: '+96555501234' };
-const address = { governorateId: 1, areaId: 1, block: '9', street: '908', house: '4', recipient: 'Sara', phone: '+96555501234' };
+const address = { governorateId: 1, areaId: 1, block: '9', street: '908', house: '4', recipient: 'Sara', phone: '+96555501234', lat: 29.3356789, lng: 48.0763 };
 const SECRET = 'a-shared-webhook-secret';
 
 const calls: { url: string; body: string; headers: Record<string, string> }[] = [];
@@ -58,6 +58,9 @@ test('a paid order is pushed once: WooCommerce shape, id above the old store, si
   assert.equal(b.id, Number(o.number.replace(/\D/g, ''))); assert.ok(b.id >= 7000);
   assert.deepEqual([b.status, b.currency, typeof b.total, b.billing.first_name, b.billing.last_name, b.billing.phone], ['processing', 'KWD', 'string', 'Sara', `Ali Khan · ${b.number}`, '+96555501234']);
   assert.equal(b.shipping.last_name, `Ali Khan · ${b.number}`);
+  // the map pin from checkout is kept on the order and reaches Prime Flow as a Google Maps link (rounded to 6 decimals)
+  assert.match(b.customer_note, /Location: https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=29\.335679,48\.0763/);
+  assert.deepEqual(b.meta_data, [{ key: '_delivery_map_url', value: 'https://www.google.com/maps/search/?api=1&query=29.335679,48.0763' }]);
   assert.match(b.total, /^\d+\.\d{3}$/);
   assert.equal(b.shipping_lines.length, 1); assert.ok(!/pickup/i.test(b.shipping_lines[0].method_id + b.shipping_lines[0].method_title));
   assert.match(b.shipping.address_1, /Block 9, Street 908/); assert.match(b.shipping.address_2, /House 4/); assert.equal(b.shipping.country, 'KW');
@@ -94,4 +97,17 @@ test('the payload builder: specs go into the item name, the note carries how it 
   assert.equal(p.line_items[0].name, 'Labels · Size: 5 x 5 cm');
   assert.match(p.customer_note, /Match the brand blue\nPaid: upayments/);
   assert.equal(fileLink('https://primekw.net/', 's', 5, 'a b.png', 0).startsWith('https://primekw.net/pf/files/5/'), true);
+});
+
+test('a delivery with a map pin carries a Google Maps link in the note and the order data; pickup never does', () => {
+  const base = { id: 1, number: 'PP-10601', placed_at: new Date('2026-12-19T07:15:00Z'), total: 10, name: 'Sara Ali', phone: '+96555501234', note: null, shipping_label: 'Delivery', payment: 'knet' };
+  const address = { governorate: { en: 'Hawalli' }, area: { en: 'Salmiya' }, block: '10', street: 'Baghdad', recipient: 'Sara Ali', location: { lat: 29.335, lng: 48.0763 } };
+  const d = buildPayload({ ...base, delivery_method: 'delivery', address }, [], () => 'x') as ReturnType<typeof buildPayload> & { meta_data?: { key: string; value: string }[] };
+  const url = 'https://www.google.com/maps/search/?api=1&query=29.335,48.0763';
+  assert.match(d.customer_note, new RegExp(`^Location: ${url.replace(/[.?]/g, '\\$&')}$`, 'm'));
+  assert.deepEqual(d.meta_data, [{ key: '_delivery_map_url', value: url }]);
+  assert.equal(d.billing.last_name, 'Ali · PP-10601');
+  const p = buildPayload({ ...base, delivery_method: 'pickup', address }, [], () => 'x') as { customer_note: string; meta_data?: unknown };
+  assert.doesNotMatch(p.customer_note, /Location:/);
+  assert.equal(p.meta_data, undefined);
 });

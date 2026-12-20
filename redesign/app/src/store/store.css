@@ -821,3 +821,16 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .del-confirm p { margin: 0; }
 .del-confirm .row-btns { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 4px; }
 .del-confirm .row-btns .btn { flex: 1 1 140px; min-height: 44px; }
+
+/* delivery pin on the map */
+.pin { display: grid; gap: 8px; margin-top: 6px; }
+.pin-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.pin-t { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.pin-t small { font-weight: 400; }
+.pin-map { height: 240px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line, rgba(11, 31, 58, .12)); background: #e9eef3; z-index: 0; }
+.pin-map .leaflet-control-attribution { font-size: 10px; }
+.pin-ico { background: none; border: 0; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35)); }
+.pin-ok { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 0; }
+.pin-ok a { text-decoration: underline; }
+.pin .warn-t { color: #9a5b00; margin: 0; }
+@media (max-width: 520px) { .pin-map { height: 220px; } }

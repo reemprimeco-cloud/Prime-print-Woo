@@ -33,6 +33,7 @@ import { metaCatalogRows, toCsv } from '../marketing/metaCsv.ts';
 import { categoryLanding, productLanding, renderLanding, ROBOTS, SITE, sitemapXml, type Landing } from '../seo.ts';
 import { importProductTexts } from '../importTexts.ts';
 import { prepareUvFile } from '../uvPrep.ts';
+import { AddressError, addAddress, listAddresses, removeAddress, setDefaultAddress, updateAddress } from '../addresses.ts';
 import { checkStaffFileLink, staffFileLink } from '../staffFileLink.ts';
 import { preparePopFiles } from '../popPrep.ts';
 import { alertNewOrder, pushToStaff, validPushEndpoint, vapidKeys } from '../webPush.ts';
@@ -82,6 +83,8 @@ const line = z.object({
 const address = z.object({
   governorateId: z.number().int(), areaId: z.number().int(), block: z.string().max(20), street: z.string().max(100), avenue: z.string().max(50).optional(), house: z.string().max(30).optional(),
   building: z.string().max(30).optional(), floor: z.string().max(20).optional(), apartment: z.string().max(20).optional(), notes: z.string().max(300).optional(), recipient: z.string().max(100), phone,
+  // the pin the customer dropped on the map (inside Kuwait)
+  lat: z.number().min(28.4).max(30.2).optional(), lng: z.number().min(46.4).max(48.8).optional(),
 });
 const orderBody = z.object({
   contact: z.object({ email, name: z.string().trim().max(100), phone }),
@@ -137,6 +140,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       const status = e.code === 'NOT_FOUND' ? 404 : e.code === 'FORBIDDEN' ? 403 : ['STALE_STAGE', 'ALREADY_FINAL', 'BAD_TRANSITION'].includes(e.code) ? 409 : 422;
       return c.json({ error: e.code, message: e.message }, status);
     }
+    if (e instanceof AddressError) return c.json({ error: e.code, message: e.message }, e.code === 'NOT_FOUND' ? 404 : 400);
     if (e instanceof DeleteError) return c.json({ error: e.code, message: e.message }, e.code === 'NOT_FOUND' ? 404 : 409);
     if (e instanceof AuthError) return c.json({ error: e.code, message: e.message }, e.code === 'RATE_LIMIT' ? 429 : 401);
     console.error(e);   // never leak internals to the client
@@ -211,7 +215,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   /** Public, harmless facts the storefront needs: the pixel id, whether the test button exists, and which gateways have keys (never the keys). */
   app.get('/config/public', async c => {
     const ready = async (id: string) => !!(config.payments && config.settings && (await config.settings.get(id, 'api_key')));
-    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, testMode: !!config.testMode, maxUploadMb: Math.floor(MAX_BYTES / 1048576), payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
+    const mapsKey = ((await config.settings?.get('googlemaps', 'browser_key')) ?? '').trim();   // a browser key is public by design (restricted to our domain in Google Cloud)
+    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, googleMapsKey: /^AIza[\w-]{30,60}$/.test(mapsKey) ? mapsKey : null, testMode: !!config.testMode, maxUploadMb: Math.floor(MAX_BYTES / 1048576), payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
   });
   /** The browser reports each pixel event here too (only after the visitor accepted tracking), and we pass it to Meta's Conversions API with the same id. */
   app.post('/marketing/event', async c => {
@@ -325,6 +330,22 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await pool.query('UPDATE customers SET name = coalesce($2, name), phone = coalesce($3, phone), language = coalesce($4, language) WHERE id = $1', [id, b.name ?? null, b.phone ?? null, b.language ?? null]);
     return c.json({ customer: await me(id) });
   });
+  // ───────────── the customer's saved delivery addresses ─────────────
+  const savedAddress = address.extend({ label: z.string().trim().max(40).optional(), isDefault: z.boolean().optional() }).strict();
+  const addrId = (c: Context) => { const n = Number(c.req.param('id')); if (!Number.isInteger(n) || n < 1) throw new AddressError('NOT_FOUND', 'Address not found'); return n; };
+  app.get('/me/addresses', async c => c.json({ addresses: await listAddresses(pool, await requireCustomer(c)) }));
+  app.post('/me/addresses', async c => {
+    const id = await requireCustomer(c);
+    if (limited(c, 'address', 30)) return tooMany(c);
+    return c.json({ addresses: await addAddress(pool, id, savedAddress.parse(await c.req.json())) });
+  });
+  app.post('/me/addresses/:id', async c => {
+    const id = await requireCustomer(c);
+    if (limited(c, 'address', 30)) return tooMany(c);
+    return c.json({ addresses: await updateAddress(pool, id, addrId(c), savedAddress.parse(await c.req.json())) });
+  });
+  app.post('/me/addresses/:id/default', async c => c.json({ addresses: await setDefaultAddress(pool, await requireCustomer(c), addrId(c)) }));
+  app.delete('/me/addresses/:id', async c => c.json({ addresses: await removeAddress(pool, await requireCustomer(c), addrId(c)) }));
   /** The customer deletes their own account (required for apps on the App Store). Orders stay for accounting, without their personal data. */
   app.post('/me/delete', async c => {
     const id = await requireCustomer(c);

@@ -318,6 +318,7 @@ function OrderView({ o }: { o: Order }) {
             <ul className="kv">
               <li><Phone size={15} /><span dir="ltr" className="num">{c.phone}</span></li>
               {o.shipping.method === 'delivery' && <li><MapPin size={15} /><span>{gov ? tx(gov.name) : addr.governorate} · {[addr.area, addr.block && `${t('Block', 'قطعة')} ${addr.block}`, addr.street && `${t('St', 'شارع')} ${addr.street}`, addr.house && `${t('House', 'منزل')} ${addr.house}`].filter(Boolean).join(', ')}</span></li>}
+              {o.shipping.mapUrl && <li><MapPin size={15} /><a className="link" href={o.shipping.mapUrl} target="_blank" rel="noreferrer">{t('Open the delivery pin in Google Maps', 'افتح موقع التوصيل في خرائط جوجل')}</a></li>}
               <li><MessageCircle size={15} /><span>{c.whatsapp ? t('WhatsApp updates: yes', 'تحديثات واتساب: نعم') : t('WhatsApp updates: no', 'تحديثات واتساب: لا')}</span></li>
               {o.companyInvoice && <li><Receipt size={15} /><span>{t('Company invoice', 'فاتورة شركة')}: {o.companyInvoice.name}</span></li>}
             </ul>

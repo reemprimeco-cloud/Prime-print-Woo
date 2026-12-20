@@ -279,6 +279,10 @@ export const findGov = (v: string | undefined) => (v ? governorates.find(g => g.
 export type Address = {
   id: string; label: string; governorate: string; area: string; block: string; street: string;
   avenue?: string; house: string; floor?: string; apartment?: string; notes?: string; isDefault?: boolean;
+  /** Live site: who receives it and their phone (local digits, no +965). */
+  recipient?: string; phone?: string;
+  /** The pin dropped on the map, when the customer set one. */
+  lat?: number; lng?: number;
 };
 
 /* ---------------- Orders, customers ---------------- */
@@ -338,7 +342,7 @@ export type Order = {
   id: number; number: string; test?: boolean; seen?: boolean; coupon?: string; customerId: number; created: string; due: string; stage: Stage; items: OrderItem[];
   subtotal: number; delivery: number; discount: number; total: number;
   payment: { method: 'knet' | 'card' | 'deema'; status: 'paid' | 'pending' | 'failed' | 'refunded'; ref: string; instalmentsPaid?: number };
-  shipping: { method: 'delivery' | 'pickup' | 'digital'; tracking?: string; driver?: string; eta?: string };
+  shipping: { method: 'delivery' | 'pickup' | 'digital'; tracking?: string; driver?: string; eta?: string; /** Google Maps link to the customer's pin */ mapUrl?: string };
   proof: 'none' | 'sent' | 'approved' | 'changes';
   companyInvoice?: { name: string; crn?: string };
   late?: boolean; notes: { by: string; at: string; text: string }[];

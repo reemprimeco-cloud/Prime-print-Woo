@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { Sealer } from './secrets.ts';
 
 export type FieldDef = { key: string; label: { en: string; ar: string }; secret?: boolean; options?: string[]; placeholder?: string; optional?: boolean };
-export type ProviderDef = { id: string; name: string; purpose: { en: string; ar: string }; fields: FieldDef[]; usedBy: 'payments' | 'email' | 'marketing' | 'accounting' | 'testing'; minLength?: number };
+export type ProviderDef = { id: string; name: string; purpose: { en: string; ar: string }; fields: FieldDef[]; usedBy: 'payments' | 'email' | 'marketing' | 'accounting' | 'website' | 'testing'; minLength?: number };
 
 /** What the admin "Integrations" page offers. Secret fields are write-only: the server never sends them back. */
 export const PROVIDERS: ProviderDef[] = [
@@ -54,6 +54,9 @@ PROVIDERS.push({ id: 'primeflow', name: 'Prime Flow', usedBy: 'accounting',
 PROVIDERS.push({ id: 'testorders', name: 'Test orders', usedBy: 'testing',
   purpose: { en: 'Type this code in the cart code box to place an order without paying. The order lands on the board marked TEST and is never sent to QuickBooks, Prime Flow or Meta.', ar: 'اكتبي هذا الكود في خانة كود الخصم بالسلة لإرسال طلب بدون دفع. يصل الطلب إلى لوحة الطلبات بعلامة «تجريبي» ولا يُرسل إلى QuickBooks أو Prime Flow أو Meta.' },
   fields: [{ key: 'code', label: { en: 'Test code (at least 6 letters or numbers)', ar: 'كود التجربة (6 أحرف أو أرقام على الأقل)' }, secret: true }] });
+PROVIDERS.push({ id: 'googlemaps', name: 'Google Maps', usedBy: 'website',
+  purpose: { en: 'Shows a Google map at checkout so the customer can pin the delivery location. Use a browser key restricted to primekw.net and the Maps JavaScript API. Without a key the checkout shows a free OpenStreetMap map instead.', ar: 'يعرض خريطة جوجل عند الدفع ليحدد العميل موقع التوصيل. استخدمي مفتاح متصفح مقيّداً بـ primekw.net وبواجهة Maps JavaScript API. بدون مفتاح تظهر خريطة OpenStreetMap المجانية.' },
+  fields: [{ key: 'browser_key', label: { en: 'Browser API key (starts with AIza)', ar: 'مفتاح API للمتصفح (يبدأ بـ AIza)' }, placeholder: 'AIza…' }] });
 export const providerDef = (id: string) => PROVIDERS.find(p => p.id === id);
 
 const TTL_MS = 30_000;

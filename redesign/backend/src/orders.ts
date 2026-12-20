@@ -9,7 +9,7 @@ export class OrderError extends Error {
   constructor(code: OrderErrorCode, message: string, field?: string) { super(message); this.code = code; this.field = field; }
 }
 
-export type KuwaitAddress = { governorateId: number; areaId: number; block: string; street: string; avenue?: string; house?: string; building?: string; floor?: string; apartment?: string; notes?: string; recipient: string; phone: string };
+export type KuwaitAddress = { governorateId: number; areaId: number; block: string; street: string; avenue?: string; house?: string; building?: string; floor?: string; apartment?: string; notes?: string; recipient: string; phone: string; lat?: number; lng?: number };
 export type CreateOrderInput = {
   idempotencyKey?: string;
   customerId?: number | null;                    // from the session; null for a guest
@@ -65,7 +65,8 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
       'SELECT g.name_en AS gov_en, g.name_ar AS gov_ar, a.name_en AS area_en, a.name_ar AS area_ar FROM areas a JOIN governorates g ON g.id = a.governorate_id WHERE a.id = $1 AND g.id = $2', [a.areaId, a.governorateId])).rows[0];
     if (!area) throw new OrderError('BAD_ADDRESS', 'Choose the governorate and area', 'area');
     addressSnapshot = { country: 'KW', governorate: { en: area.gov_en, ar: area.gov_ar }, area: { en: area.area_en, ar: area.area_ar },
-      block: clean(a.block), street: clean(a.street), avenue: clean(a.avenue), house: clean(a.house), building: clean(a.building), floor: clean(a.floor), apartment: clean(a.apartment), notes: clean(a.notes), recipient: clean(a.recipient), phone: clean(a.phone).replace(/[\s-]/g, '') };
+      block: clean(a.block), street: clean(a.street), avenue: clean(a.avenue), house: clean(a.house), building: clean(a.building), floor: clean(a.floor), apartment: clean(a.apartment), notes: clean(a.notes), recipient: clean(a.recipient), phone: clean(a.phone).replace(/[\s-]/g, ''),
+      ...(Number.isFinite(a.lat) && Number.isFinite(a.lng) ? { location: { lat: Math.round(a.lat! * 1e6) / 1e6, lng: Math.round(a.lng! * 1e6) / 1e6 } } : {}) };
   } else if (input.delivery.method !== 'pickup' && input.delivery.method !== 'digital') throw new OrderError('BAD_DELIVERY', 'Choose delivery or pickup', 'delivery');
 
   // 2. catalogue and price, from the database, never from the browser

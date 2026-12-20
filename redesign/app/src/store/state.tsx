@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, connected } from '../shared/api';
+import { restoreUploads, savedUploads, useUploadsVersion, type SavedUpload } from './uploads';
+import { defaultOnServer, errorText, loadAddresses, removeFromServer, saveToServer, serverId } from './addressBook';
 import { track } from '../shared/track';
 import type { L10n } from '../shared/i18n';
 import { products, type Address, type Product, type Selection, priceOf } from '../shared/data';
@@ -32,8 +34,9 @@ type Ctx = {
   /** Put the lines of an old order back in the cart at today's prices. Resolves to what was added and what could not be. */
   reorder: (number: string, token?: string) => Promise<{ added: number; skipped: ReorderResponse['skipped'] }>;
   addresses: Address[];
-  saveAddress: (a: Address) => void;
-  removeAddress: (id: string) => void;
+  /** Live site: saved on the customer's account (rejects with a readable message). Preview: kept in memory. */
+  saveAddress: (a: Address) => Promise<void>;
+  removeAddress: (id: string) => Promise<void>;
   lastOrder: PlacedOrder | null;
   setLastOrder: (o: PlacedOrder) => void;
   toast: string | null;
@@ -60,8 +63,31 @@ function linkCode(): string | null {
   } catch { return null; }
 }
 
+/* The cart is kept on this device so a refresh or a closed tab does not empty it. */
+const CART_KEY = 'prime-cart-v1';
+const CART_DAYS = 14, UPLOAD_HOURS = 24;
+type SavedCart = { at: number; lines: CartLine[]; uploads: SavedUpload[] };
+function loadCart(): CartLine[] {
+  try {
+    const raw = localStorage.getItem(CART_KEY); if (!raw) return [];
+    const s = JSON.parse(raw) as SavedCart;
+    if (!s || !Array.isArray(s.lines) || Date.now() - s.at > CART_DAYS * 864e5) { localStorage.removeItem(CART_KEY); return []; }
+    const fresh = (s.uploads ?? []).filter(u => Date.now() - u.at < UPLOAD_HOURS * 36e5);
+    restoreUploads(fresh);
+    return s.lines
+      .filter(l => l && typeof l.key === 'string' && products.some(p => p.id === l.productId))          // products no longer sold are dropped
+      .map(l => {
+        const a = l.artwork ?? { kind: 'later' as const };
+        // a file that had not finished uploading (or whose upload is too old to attach) becomes "send it later"
+        if (a.kind === 'upload' && !(a.uploadId && fresh.some(u => u.id === a.uploadId)) && !a.tooBig) return { ...l, artwork: { kind: 'later' as const, file: a.file } };
+        return { ...l, artwork: { ...a, blob: undefined } };
+      });
+  } catch { return []; }
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [cart, setCart] = useState<CartLine[]>(() => connected ? [] : [
+  const uploadsVersion = useUploadsVersion();   // save again when an upload finishes, so its key is kept
+  const [cart, setCart] = useState<CartLine[]>(() => connected ? loadCart() : [
     { key: 'seed-1', productId: 101, sel: { qty: '500', size: '9x5', paper: 'st400', sides: 's2', finish: 'round' }, artwork: { kind: 'upload', file: 'bloom-cafe-cards.pdf' } },
   ]);
   // A discount code can arrive in a link (primekw.net/?code=XYZ, e.g. from an email). It is kept on this device until an order uses it.
@@ -83,12 +109,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const ar = document.documentElement.lang === 'ar';
     window.setTimeout(() => setToast(ar ? `تم حفظ كود الخصم ${c}، وسيُطبَّق عند الدفع.` : `Discount code ${c} saved. It applies at checkout.`), 400);
   }, [setCoupon]);
+  useEffect(() => {
+    if (!connected) return;
+    try {
+      if (!cart.length) { localStorage.removeItem(CART_KEY); return; }
+      const prev = (JSON.parse(localStorage.getItem(CART_KEY) ?? 'null') as SavedCart | null)?.uploads ?? [];
+      const lines = cart.map(l => ({ ...l, artwork: { ...l.artwork, blob: undefined } }));
+      localStorage.setItem(CART_KEY, JSON.stringify({ at: Date.now(), lines, uploads: savedUploads(cart.map(l => l.artwork.uploadId), prev) } satisfies SavedCart));
+    } catch { /* private mode or full storage: the cart still works for this visit */ }
+  }, [cart, uploadsVersion]);
   const [testCode, setTestCode] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [addresses, setAddresses] = useState<Address[]>(connected ? [] : [
     { id: 'home', label: 'Home', governorate: 'hawalli', area: 'Salmiya', block: '10', street: 'Baghdad St', avenue: '3', house: '27', floor: '2', apartment: '5', isDefault: true },
   ]);
   const [lastOrder, setLastOrder] = useState<PlacedOrder | null>(null);
+  // Live site: the signed-in customer's saved addresses come from their account; signing out forgets them.
+  useEffect(() => {
+    if (!connected) return;
+    if (!user) { setAddresses([]); return; }
+    let on = true;
+    loadAddresses().then(list => { if (on) setAddresses(list); }).catch(() => undefined);
+    return () => { on = false; };
+  }, [user?.email]);   // eslint-disable-line react-hooks/exhaustive-deps
   // A returning customer is still signed in: ask the server who the session belongs to.
   useEffect(() => {
     if (!connected) return;
@@ -122,11 +165,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         })]);
         return { added: r.lines.length, skipped: r.skipped };
       },
-      saveAddress: a => setAddresses(list => {
-        const others = list.filter(x => x.id !== a.id).map(x => (a.isDefault ? { ...x, isDefault: false } : x));
-        return [...others, a];
-      }),
-      removeAddress: id => setAddresses(list => list.filter(x => x.id !== id)),
+      saveAddress: async a => {
+        const ar = document.documentElement.lang === 'ar';
+        if (connected && user) {
+          const prev = addresses.find(x => x.id === a.id);
+          const onlyDefault = prev && serverId(a) && a.isDefault && !prev.isDefault && JSON.stringify({ ...prev, isDefault: true }) === JSON.stringify(a);
+          try { setAddresses(onlyDefault ? await defaultOnServer(a) : await saveToServer(a, { name: user.name, phone: user.phone ?? '' }, ar)); }
+          catch (e) { throw new Error(errorText(e, ar)); }
+          return;
+        }
+        setAddresses(list => {
+          const others = list.filter(x => x.id !== a.id).map(x => (a.isDefault ? { ...x, isDefault: false } : x));
+          return [...others, a];
+        });
+      },
+      removeAddress: async id => {
+        const a = addresses.find(x => x.id === id);
+        if (connected && user && a && serverId(a)) { setAddresses(await removeFromServer(a)); return; }
+        setAddresses(list => list.filter(x => x.id !== id));
+      },
     };
   }, [cart, coupon, testCode, user, addresses, lastOrder, toast, showToast]);
 

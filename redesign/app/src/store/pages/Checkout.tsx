@@ -6,6 +6,7 @@ import { governorates, img, type Address } from '../../shared/data';
 import { go } from '../../shared/router';
 import { plural } from '../../shared/plural';
 import { A, Arrow, Deema, Empty, WaLink } from '../ui';
+import LocationPin, { type Pin } from '../LocationPin';
 import { COUPONS, lineView, productById, useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
@@ -110,6 +111,7 @@ export function CartPage() {
 type Form = {
   name: string; email: string; phone: string;
   gov: string; area: string; block: string; street: string; avenue: string; house: string; floor: string; apt: string; notes: string;
+  pin?: Pin;
   remember: boolean; company: boolean; companyName: string; crn: string; whatsapp: boolean; pay: '' | 'upayments' | 'deema'; terms: boolean;
 };
 type Errors = Partial<Record<keyof Form, string>>;
@@ -132,6 +134,9 @@ export function CheckoutPage() {
   const attempt = useRef(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now()));
   const saved = addresses.find(a => a.isDefault) ?? addresses[0];
   const [useSaved, setUseSaved] = useState<string>(saved ? saved.id : 'new');
+  // saved addresses arrive from the account after the page opens: pick the default one unless the customer already chose
+  const picked = useRef(false);
+  useEffect(() => { if (!picked.current && saved && useSaved === 'new' && !f.block && !f.street) setUseSaved(saved.id); }, [saved?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [pickupChoice, setPickup] = useState(false);
   /** A cart of downloads only: no address, no delivery, nothing to collect. */
   const digitalOnly = cart.length > 0 && cart.every(l => productById(l.productId).kind === 'digital');
@@ -163,19 +168,19 @@ export function CheckoutPage() {
     setBusy(true);
     try {
       let address: Address | undefined = addresses.find(a => a.id === useSaved);
-      if (!pickup && useSaved === 'new') address = { id: `a${Date.now()}`, label: t('Home', 'المنزل'), governorate: f.gov, area: f.area, block: f.block, street: f.street, avenue: f.avenue, house: f.house, floor: f.floor, apartment: f.apt, notes: f.notes, isDefault: !addresses.length };
+      if (!pickup && useSaved === 'new') address = { id: `a${Date.now()}`, label: t('Home', 'المنزل'), governorate: f.gov, area: f.area, block: f.block, street: f.street, avenue: f.avenue, house: f.house, floor: f.floor, apartment: f.apt, notes: f.notes, isDefault: !addresses.length, lat: f.pin?.lat, lng: f.pin?.lng };
       const phone = `+965${f.phone.replace(/\D/g, '')}`;
       const gi = address ? governorates.findIndex(g => g.id === address!.governorate) : -1;
       const ai = gi >= 0 && address ? governorates[gi].areas.findIndex(x => x.en === address!.area) : -1;
       const { order } = await api.post('/orders', {
         contact: { email: f.email.trim(), name: f.name.trim(), phone },
         lines: cart.map(toOrderLine),
-        delivery: digitalOnly ? { method: 'digital' } : pickup || !address ? { method: 'pickup' } : { method: 'delivery', address: { governorateId: gi + 1, areaId: (gi + 1) * 100 + ai + 1, block: address.block, street: address.street, avenue: address.avenue || undefined, house: address.house || undefined, floor: address.floor || undefined, apartment: address.apartment || undefined, notes: address.notes || undefined, recipient: f.name.trim(), phone } },
+        delivery: digitalOnly ? { method: 'digital' } : pickup || !address ? { method: 'pickup' } : { method: 'delivery', address: { governorateId: gi + 1, areaId: (gi + 1) * 100 + ai + 1, block: address.block, street: address.street, avenue: address.avenue || undefined, house: address.house || undefined, floor: address.floor || undefined, apartment: address.apartment || undefined, notes: address.notes || undefined, recipient: f.name.trim(), phone, ...(Number.isFinite(address.lat) && Number.isFinite(address.lng) ? { lat: address.lat, lng: address.lng } : {}) } },
         couponCode: testCode ? undefined : coupon ?? undefined, paymentMethod: !testCode && f.pay === 'deema' ? 'deema' : 'knet', whatsappOptin: f.whatsapp, testCode: testCode ?? undefined,
         company: f.company ? { name: f.companyName.trim(), taxNumber: f.crn.trim() || undefined } : undefined,
         tracking: testCode ? undefined : trackingForOrder(),
       }, { 'Idempotency-Key': attempt.current });
-      if (!pickup && useSaved === 'new' && f.remember && address) saveAddress(address);
+      if (!pickup && useSaved === 'new' && f.remember && address && user) void saveAddress({ ...address, recipient: f.name.trim(), phone: f.phone.replace(/\D/g, '').slice(-8) }).catch(() => undefined);   // the order is placed either way
       // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
       // The files were uploaded while shopping: attach each one to its order line. Files storage refused as too large go to "send later".
       const failed: string[] = [], later: string[] = [];
@@ -252,8 +257,8 @@ export function CheckoutPage() {
       if (payFail) { setBusy(false); setErrors({ pay: t('KNET declined the payment. No money was taken. Try again or choose Deema.', 'رفضت كي نت عملية الدفع ولم يُخصم أي مبلغ. حاول مجدداً أو اختر ديما.') }); return; }
       let address: Address | undefined = addresses.find(a => a.id === useSaved);
       if (!pickup && useSaved === 'new') {
-        address = { id: `a${Date.now()}`, label: t('Home', 'المنزل'), governorate: f.gov, area: f.area, block: f.block, street: f.street, avenue: f.avenue, house: f.house, floor: f.floor, apartment: f.apt, notes: f.notes, isDefault: !addresses.length };
-        if (f.remember) saveAddress(address);
+        address = { id: `a${Date.now()}`, label: t('Home', 'المنزل'), governorate: f.gov, area: f.area, block: f.block, street: f.street, avenue: f.avenue, house: f.house, floor: f.floor, apartment: f.apt, notes: f.notes, isDefault: !addresses.length, lat: f.pin?.lat, lng: f.pin?.lng };
+        if (f.remember) void saveAddress(address);
       }
       setLastOrder({ number: `PP-${10499 + Math.floor(Math.random() * 20)}`, total, method: f.pay as 'upayments' | 'deema', lines: cart, address: pickup ? undefined : address, pickup, email: f.email });
       clear();
@@ -308,11 +313,11 @@ export function CheckoutPage() {
                 {addresses.length > 0 && (
                   <div className="saved-addr" role="radiogroup" aria-label={t('Saved addresses', 'العناوين المحفوظة')}>
                     {addresses.map(a => (
-                      <button type="button" key={a.id} role="radio" aria-checked={useSaved === a.id} className={useSaved === a.id ? 'on' : ''} onClick={() => setUseSaved(a.id)}>
+                      <button type="button" key={a.id} role="radio" aria-checked={useSaved === a.id} className={useSaved === a.id ? 'on' : ''} onClick={() => { picked.current = true; setUseSaved(a.id); }}>
                         <MapPin size={18} /><span><b>{a.label}</b><small className="muted">{t(`${a.area}, Block ${a.block}, St ${a.street}, House ${a.house}`, `${governorates.flatMap(g => g.areas).find(x => x.en === a.area)?.ar ?? a.area}، قطعة ${a.block}، شارع ${a.street}، منزل ${a.house}`)}</small></span>{useSaved === a.id && <Check size={18} />}
                       </button>
                     ))}
-                    <button type="button" role="radio" aria-checked={useSaved === 'new'} className={useSaved === 'new' ? 'on' : ''} onClick={() => setUseSaved('new')}><MapPin size={18} /><span><b>{t('New address', 'عنوان جديد')}</b></span></button>
+                    <button type="button" role="radio" aria-checked={useSaved === 'new'} className={useSaved === 'new' ? 'on' : ''} onClick={() => { picked.current = true; setUseSaved('new'); }}><MapPin size={18} /><span><b>{t('New address', 'عنوان جديد')}</b></span></button>
                   </div>
                 )}
                 <AnimatePresence initial={false}>
@@ -339,7 +344,8 @@ export function CheckoutPage() {
                         <Field id="f-apt" label={t('Apartment', 'الشقة')} optional>{inp('apt')}</Field>
                         <div className="span2"><Field id="f-notes" label={t('Directions for the driver', 'إرشادات للمندوب')} optional>{inp('notes', { placeholder: t('e.g. white gate next to the mosque', 'مثال: البوابة البيضاء بجانب المسجد') })}</Field></div>
                       </div>
-                      <label className="check"><input type="checkbox" checked={f.remember} onChange={e => set('remember', e.target.checked)} /><span>{t('Remember this address for next time', 'احفظ هذا العنوان للمرة القادمة')}</span></label>
+                      <LocationPin value={f.pin} onChange={p => setF(x => ({ ...x, pin: p }))} />
+                      {(!connected || user) && <label className="check"><input type="checkbox" checked={f.remember} onChange={e => set('remember', e.target.checked)} /><span>{t('Remember this address for next time', 'احفظ هذا العنوان للمرة القادمة')}</span></label>}
                     </motion.div>
                   )}
                 </AnimatePresence>

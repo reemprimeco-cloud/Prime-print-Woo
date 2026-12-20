@@ -352,6 +352,8 @@ CREATE TABLE addresses (
   region        text,
   postal_code   text,
   notes         text,                                      -- for the driver or courier
+  lat           double precision,                          -- the pin the customer dropped on the map
+  lng           double precision,
   is_default    boolean NOT NULL DEFAULT false,
   CHECK (country_code <> 'KW' OR (governorate_id IS NOT NULL AND area_id IS NOT NULL AND block IS NOT NULL AND street IS NOT NULL)),
   CHECK (country_code = 'KW' OR (line1 IS NOT NULL AND city IS NOT NULL))

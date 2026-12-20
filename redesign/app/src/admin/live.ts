@@ -7,7 +7,7 @@ type BoardOrder = {
   totals: { subtotal: number; discount: number; delivery: number; total: number };
   contact: { name: string; phone: string | null; email: string | null; whatsapp: boolean }; customerNote: string | null;
   company: { name: string; taxNumber: string | null } | null;
-  address: { governorate?: L; area?: L; block?: string; street?: string; avenue?: string; house?: string } | null;
+  address: { governorate?: L; area?: L; block?: string; street?: string; avenue?: string; house?: string; location?: { lat: number; lng: number } } | null;
   payment: { method: string; gateway: string | null; status: string; ref: string | null } | null;
   shipment: { driver: string | null; driverPhone: string | null; tracking: string | null; status: string } | null;
   items: { productId: number | null; name: L; qty: number; total: number; spec: { group: L; value: L }[] | null; artwork: string; image: string | null; files: { name: string; status: string }[] }[];
@@ -50,7 +50,8 @@ export function fromBoard(b: Board): { orders: Order[]; customers: Customer[] } 
       id: o.id, number: o.number, test: !!o.test, seen: !!o.seen, coupon: o.coupon ?? undefined, customerId: cid, created: o.placedAt, due: o.dueAt ?? o.placedAt, stage: o.stage as Stage, items,
       subtotal: num(o.totals.subtotal), delivery: num(o.totals.delivery), discount: num(o.totals.discount), total: num(o.totals.total),
       payment: { method: PAYMENT[o.payment?.method ?? ''] ?? 'card', status: PAY_STATUS[o.payment?.status ?? ''] ?? 'pending', ref: o.payment?.ref ?? '' },
-      shipping: { method: o.deliveryMethod, tracking: o.shipment?.tracking ?? undefined, driver: o.shipment?.driver ?? undefined, eta: undefined },
+      shipping: { method: o.deliveryMethod, tracking: o.shipment?.tracking ?? undefined, driver: o.shipment?.driver ?? undefined, eta: undefined,
+        mapUrl: o.deliveryMethod === 'delivery' && o.address?.location ? `https://www.google.com/maps/search/?api=1&query=${o.address.location.lat},${o.address.location.lng}` : undefined },
       proof, companyInvoice: o.company ? { name: o.company.name, crn: o.company.taxNumber ?? '' } : undefined,
       extra: { email: o.contact.email ?? undefined, phone: o.contact.phone ?? undefined, customerNote: o.customerNote ?? undefined, payGateway: o.payment?.gateway ?? undefined, taxNumber: o.company?.taxNumber ?? undefined, address: o.address ? addressOf(o.address) : undefined },
       notes: o.notes, late: !!o.dueAt && new Date(o.dueAt).getTime() < Date.now() && !['delivered', 'cancelled'].includes(o.stage),

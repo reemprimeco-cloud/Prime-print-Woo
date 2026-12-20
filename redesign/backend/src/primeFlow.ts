@@ -38,7 +38,7 @@ export function checkFileLink(secret: string, fileId: number, exp: number, given
 }
 
 // ───────────── payload ─────────────
-type Addr = { governorate?: { en?: string }; area?: { en?: string }; block?: string; street?: string; avenue?: string; house?: string; building?: string; floor?: string; apartment?: string; notes?: string; recipient?: string; phone?: string } | null;
+type Addr = { governorate?: { en?: string }; area?: { en?: string }; block?: string; street?: string; avenue?: string; house?: string; building?: string; floor?: string; apartment?: string; notes?: string; recipient?: string; phone?: string; location?: { lat: number; lng: number } } | null;
 export type PfOrder = { id: number; number: string; placed_at: Date; total: number; name: string; phone: string | null; note: string | null; delivery_method: string; shipping_label: string | null; address: Addr; payment: string };
 export type PfItem = { name: string; qty: number; spec: { group?: { en?: string } | string; value?: { en?: string } | string }[]; files: { id: number; name: string }[] };
 const txt = (v: { en?: string } | string | undefined) => (typeof v === 'string' ? v : v?.en ?? '');
@@ -54,11 +54,14 @@ export function buildPayload(o: PfOrder, items: PfItem[], link: (fileId: number,
   const kuwait = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kuwait', dateStyle: 'short', timeStyle: 'medium' }).format(o.placed_at).replace(' ', 'T');
   // the order number sits right after the name, so staff in Prime Flow can match it to the website order at a glance
   const last = [rest.join(' '), `· ${o.number}`].filter(Boolean).join(' ');
-  const notes = [o.note?.trim(), `Paid: ${o.payment}`, delivery && a.recipient && a.recipient !== o.name ? `Deliver to: ${a.recipient}${a.phone ? ` ${a.phone}` : ''}` : '', 'Order placed on primekw.net'].filter(Boolean).join('\n');
+  // the customer's map pin: a Google Maps link the driver can open straight away
+  const map = delivery && a.location && Number.isFinite(a.location.lat) && Number.isFinite(a.location.lng) ? `https://www.google.com/maps/search/?api=1&query=${a.location.lat},${a.location.lng}` : '';
+  const notes = [o.note?.trim(), map ? `Location: ${map}` : '', `Paid: ${o.payment}`, delivery && a.recipient && a.recipient !== o.name ? `Deliver to: ${a.recipient}${a.phone ? ` ${a.phone}` : ''}` : '', 'Order placed on primekw.net'].filter(Boolean).join('\n');
   return {
     id: Number(o.number.replace(/\D/g, '')), number: o.number, status: 'processing', date_created: kuwait, currency: 'KWD', total: o.total.toFixed(3), customer_note: notes,
     billing: { first_name: first ?? '', last_name: last, phone: o.phone ?? '', ...address },
     shipping: { first_name: first ?? '', last_name: last, ...address },
+    ...(map ? { meta_data: [{ key: '_delivery_map_url', value: map }] } : {}),
     shipping_lines: delivery ? [{ method_id: 'flat_rate', method_title: o.shipping_label || 'Delivery' }] : [],   // none = pick up
     line_items: items.map(i => {
       const spec = (i.spec ?? []).map(s => [txt(s.group), txt(s.value)].filter(Boolean).join(': ')).filter(Boolean);

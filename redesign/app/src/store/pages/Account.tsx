@@ -7,6 +7,7 @@ import { go } from '../../shared/router';
 import { A, WaLink } from '../ui';
 import { useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
+import LocationPin from '../LocationPin';
 
 /* ============================== AUTH ============================== */
 type Step = 'email' | 'password' | 'code' | 'create';
@@ -333,23 +334,32 @@ function Orders({ openId }: { openId?: string }) {
 /* ============================== ADDRESSES ============================== */
 function Addresses() {
   const { t, tx } = useLang();
-  const { addresses, saveAddress, removeAddress } = useStore();
+  const { addresses, saveAddress, removeAddress, user, showToast } = useStore();
   const [edit, setEdit] = useState<Address | null>(null);
-  const blank: Address = { id: '', label: t('Home', 'المنزل'), governorate: '', area: '', block: '', street: '', house: '' };
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const blank: Address = { id: '', label: t('Home', 'المنزل'), governorate: '', area: '', block: '', street: '', house: '', recipient: user?.name ?? '', phone: user?.phone ?? '' };
+  const run = async (job: () => Promise<void>, done?: string) => {
+    setBusy(true); setErr('');
+    try { await job(); if (done) showToast(done); return true; }
+    catch (x) { const m = x instanceof Error ? x.message : t('Something went wrong. Try again.', 'حدث خطأ، حاول مجدداً.'); if (edit) setErr(m); else showToast(m); return false; }
+    finally { setBusy(false); }
+  };
+  const open = (a: Address) => { setErr(''); setEdit(a); };
   const gov = governorates.find(g => g.id === edit?.governorate);
   const areaAr = (en: string) => governorates.flatMap(g => g.areas).find(a => a.en === en);
   return (
     <div>
-      <div className="acc-hrow"><h2 className="acc-h">{t('Saved addresses', 'العناوين المحفوظة')}</h2><button type="button" className="btn ghost sm" onClick={() => setEdit({ ...blank, id: `a${Date.now()}` })}><Plus size={16} />{t('Add address', 'إضافة عنوان')}</button></div>
+      <div className="acc-hrow"><h2 className="acc-h">{t('Saved addresses', 'العناوين المحفوظة')}</h2><button type="button" className="btn ghost sm" onClick={() => open({ ...blank, id: `a${Date.now()}` })}><Plus size={16} />{t('Add address', 'إضافة عنوان')}</button></div>
       <div className="addr-grid">
         {addresses.map(a => (
           <div key={a.id} className={`addr ${a.isDefault ? 'def' : ''}`}>
             <div className="addr-top"><b><MapPin size={16} /> {a.label}</b>{a.isDefault && <span className="pill-s info">{t('Default', 'الافتراضي')}</span>}</div>
             <p className="muted small">{tx(governorates.find(g => g.id === a.governorate)?.name ?? '')} · {areaAr(a.area) ? tx(areaAr(a.area)!) : a.area}<br />{t('Block', 'قطعة')} {a.block} · {t('Street', 'شارع')} {a.street}{a.avenue ? ` · ${t('Avenue', 'جادة')} ${a.avenue}` : ''} · {t('House', 'منزل')} {a.house}{a.floor ? ` · ${t('Floor', 'دور')} ${a.floor}` : ''}{a.apartment ? ` · ${t('Apt', 'شقة')} ${a.apartment}` : ''}</p>
             <div className="addr-act">
-              <button type="button" className="linkbtn" onClick={() => setEdit(a)}><Pencil size={14} />{t('Edit', 'تعديل')}</button>
-              {!a.isDefault && <button type="button" className="linkbtn" onClick={() => saveAddress({ ...a, isDefault: true })}><Star size={14} />{t('Make default', 'اجعله افتراضياً')}</button>}
-              <button type="button" className="linkbtn danger" onClick={() => removeAddress(a.id)}><Trash2 size={14} />{t('Delete', 'حذف')}</button>
+              <button type="button" className="linkbtn" onClick={() => open({ recipient: user?.name ?? '', phone: user?.phone ?? '', ...a })}><Pencil size={14} />{t('Edit', 'تعديل')}</button>
+              {!a.isDefault && <button type="button" className="linkbtn" disabled={busy} onClick={() => { void run(() => saveAddress({ ...a, isDefault: true })); }}><Star size={14} />{t('Make default', 'اجعله افتراضياً')}</button>}
+              <button type="button" className="linkbtn danger" disabled={busy} onClick={() => { if (window.confirm(t('Delete this address?', 'حذف هذا العنوان؟'))) void run(() => removeAddress(a.id), t('Address deleted', 'تم حذف العنوان')); }}><Trash2 size={14} />{t('Delete', 'حذف')}</button>
             </div>
           </div>
         ))}
@@ -360,7 +370,7 @@ function Addresses() {
           <>
             <motion.div className="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setEdit(null)} />
             <motion.form className="dialog wide" role="dialog" aria-modal="true" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }}
-              onSubmit={e => { e.preventDefault(); if (edit.governorate && edit.area && edit.block && edit.street && edit.house) { saveAddress(edit); setEdit(null); } }}>
+              onSubmit={e => { e.preventDefault(); if (busy || !(edit.governorate && edit.area && edit.block && edit.street && edit.house)) return; void run(() => saveAddress(edit), t('Address saved', 'تم حفظ العنوان')).then(ok => { if (ok) setEdit(null); }); }}>
               <div className="bsheet-h"><h3>{t('Address', 'العنوان')}</h3><button type="button" className="icon-btn" onClick={() => setEdit(null)} aria-label={t('Close', 'إغلاق')}><X size={20} /></button></div>
               <div className="fgrid addr">
                 <div className="field span2"><label htmlFor="ad-l">{t('Label', 'اسم العنوان')}</label><input id="ad-l" value={edit.label} onChange={e => setEdit({ ...edit, label: e.target.value })} /></div>
@@ -370,8 +380,14 @@ function Addresses() {
                   <div className="field" key={k}><label htmlFor={`ad-${k}`}>{l}</label><input id={`ad-${k}`} required={['block', 'street', 'house'].includes(k)} value={edit[k] ?? ''} onChange={e => setEdit({ ...edit, [k]: e.target.value })} /></div>
                 ))}
               </div>
+              {connected && <div className="fgrid addr">
+                <div className="field"><label htmlFor="ad-r">{t('Recipient name', 'اسم المستلم')}</label><input id="ad-r" autoComplete="name" value={edit.recipient ?? ''} onChange={e => setEdit({ ...edit, recipient: e.target.value })} /></div>
+                <div className="field"><label htmlFor="ad-p">{t('Mobile', 'الجوال')}</label><div className="field-in"><span className="muted" dir="ltr">+965</span><input id="ad-p" type="tel" inputMode="numeric" autoComplete="tel-national" dir="ltr" required maxLength={8} value={edit.phone ?? ''} onChange={e => setEdit({ ...edit, phone: e.target.value.replace(/\D/g, '').slice(0, 8) })} /></div></div>
+              </div>}
+              <LocationPin value={edit.lat != null && edit.lng != null ? { lat: edit.lat, lng: edit.lng } : undefined} onChange={p => setEdit(x => (x ? { ...x, lat: p?.lat, lng: p?.lng } : x))} />
+              {err && <p className="field-err" role="alert">{err}</p>}
               <label className="check"><input type="checkbox" checked={!!edit.isDefault} onChange={e => setEdit({ ...edit, isDefault: e.target.checked })} /><span>{t('Use as my default address', 'اجعله عنواني الافتراضي')}</span></label>
-              <button type="submit" className="btn primary block">{t('Save address', 'حفظ العنوان')}</button>
+              <button type="submit" className="btn primary block" disabled={busy}>{busy ? t('Saving…', 'جارٍ الحفظ…') : t('Save address', 'حفظ العنوان')}</button>
             </motion.form>
           </>
         )}
@@ -428,7 +444,7 @@ export default function AccountPage({ tab, id }: { tab?: string; id?: string }) 
   if (!user) return <div className="wrap page"><Auth /></div>;
   const tabs = [
     { id: 'orders', icon: <Package size={17} />, l: t('Orders', 'الطلبات') },
-    ...(connected ? [] : [{ id: 'addresses', icon: <MapPin size={17} />, l: t('Addresses', 'العناوين') }]),   // the live site asks for the address at checkout
+    { id: 'addresses', icon: <MapPin size={17} />, l: t('Addresses', 'العناوين') },
     { id: 'profile', icon: <UserIcon size={17} />, l: t('Profile', 'الملف الشخصي') },
   ];
   const cur = tab ?? 'orders';
@@ -441,7 +457,7 @@ export default function AccountPage({ tab, id }: { tab?: string; id?: string }) 
       <AnimatePresence mode="wait">
         <motion.div key={cur + (id ?? '')} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .25 }}>
           {cur === 'orders' && (connected ? <LiveOrders /> : <Orders openId={id} />)}
-          {cur === 'addresses' && !connected && <Addresses />}
+          {cur === 'addresses' && <Addresses />}
           {cur === 'profile' && <Profile />}
         </motion.div>
       </AnimatePresence>

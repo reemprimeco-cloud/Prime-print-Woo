@@ -48,6 +48,22 @@ export function beginUpload(file: File): string {
 }
 export const retryUpload = (id: string) => send(id);
 export const getUpload = (id?: string) => (id ? ups.get(id) : undefined);
+/** Finished uploads, as saved with the cart on this device (the file itself is already on the server). */
+export type SavedUpload = { id: string; name: string; size: number; key: string; token: string; at: number };
+export function savedUploads(ids: (string | undefined)[], prev: SavedUpload[] = []): SavedUpload[] {
+  return ids.flatMap(id => {
+    const u = getUpload(id);
+    if (u?.status === 'done' && u.key && u.token) return [{ id: u.id, name: u.name, size: u.size, key: u.key, token: u.token, at: prev.find(x => x.id === u.id)?.at ?? Date.now() }];
+    return [];
+  });
+}
+/** Puts finished uploads back after a refresh, so the order can still attach them. */
+export function restoreUploads(list: SavedUpload[]) {
+  for (const s of list) if (!ups.has(s.id)) ups.set(s.id, { id: s.id, name: s.name, size: s.size, progress: 100, status: 'done', key: s.key, token: s.token, file: new File([], s.name) });
+  if (list.length) emit();
+}
+/** A number that changes whenever any upload changes. */
+export function useUploadsVersion() { return useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f); }, () => version); }
 /** Re-renders when any upload changes. */
 export function useUploads() { useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f); }, () => version); return getUpload; }
 
