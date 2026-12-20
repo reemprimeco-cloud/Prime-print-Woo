@@ -1,0 +1,40 @@
+<!doctype html>
+<!--
+  Shown by the app itself when primekw.net cannot load at all (no internet when the app opens).
+  Copy to ios-app/www/offline.html and set "errorPath": "offline.html" under "server" in ios-app/capacitor.config.json.
+  Everything is inline: there is no network to load anything else from.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prime Printing</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f8fb; --ink: #0b1f3a; --muted: #5b6b85; --soft: #eef3f9; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0b1220; --ink: #e8eef6; --muted: #9fb0c8; --soft: #141d2e; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 16px/1.6 -apple-system, "SF Arabic", system-ui, sans-serif; display: grid; place-items: center;
+         padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom); text-align: center; }
+  main { display: grid; gap: 14px; justify-items: center; max-width: 320px; }
+  .logo { font: 800 26px/1 -apple-system, system-ui, sans-serif; letter-spacing: .06em; direction: ltr; }
+  .logo small { display: block; font-size: 9px; letter-spacing: .32em; font-weight: 600; margin-top: 4px; color: #7c9cc0; }
+  .ring { width: 76px; height: 76px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; margin-top: 18px; }
+  b { font-size: 19px; }
+  p { margin: 0; color: var(--muted); }
+  button { margin-top: 6px; border: 0; border-radius: 14px; background: #0b1f3a; color: #fff; font: 600 16px -apple-system, system-ui, sans-serif; padding: 14px 28px; min-height: 48px; }
+  @media (prefers-color-scheme: dark) { button { background: #e8eef6; color: #0b1f3a; } }
+  .en { direction: ltr; font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">PRIME<small>PRINTING CO.</small></div>
+  <span class="ring" aria-hidden="true"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 8.8a15 15 0 0 1 4.2-2.6M10.7 5.1A15 15 0 0 1 22 8.8M5 12.6a10 10 0 0 1 5.2-2.4M14.8 10.6A10 10 0 0 1 19 12.6M8.5 16.4a5 5 0 0 1 7 0M12 20h.01M3 3l18 18"/></svg></span>
+  <b>لا يوجد اتصال بالإنترنت</b>
+  <p>سلتك محفوظة. تحقق من الاتصال ثم أعد المحاولة.</p>
+  <p class="en">No internet connection. Your cart is saved.</p>
+  <button type="button" onclick="location.href='https://primekw.net/'">إعادة المحاولة · Try again</button>
+</main>
+</body>
+</html>
