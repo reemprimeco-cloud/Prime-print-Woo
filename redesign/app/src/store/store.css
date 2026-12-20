@@ -815,3 +815,9 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 @media (max-width: 700px) { .logos { --slide: 42%; } }
 .logo-card { margin: 0; aspect-ratio: 3 / 2; display: grid; place-items: center; padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
 .logo-card img { max-inline-size: 100%; max-block-size: 100%; object-fit: contain; }
+
+/* account deletion confirm */
+.del-confirm { border: 1px solid rgba(178, 58, 56, .35); border-radius: 14px; padding: 16px; display: grid; gap: 8px; }
+.del-confirm p { margin: 0; }
+.del-confirm .row-btns { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 4px; }
+.del-confirm .row-btns .btn { flex: 1 1 140px; min-height: 44px; }

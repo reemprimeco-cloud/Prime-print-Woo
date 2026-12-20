@@ -93,12 +93,12 @@ function SalesCard() {
         {tiles.map(x => {
           const d = x.r.data, c = d ? change(d.summary.gross, d.previous.summary.gross) : null;
           return (
-            <button key={x.id} type="button" className="sales-tile" aria-pressed={pick === x.id} onClick={() => setPick(x.id)}>
+            <button key={x.id} type="button" className="sales-tile" aria-pressed={pick === x.id} onClick={() => setPick(x.id)}><span className="sales-tile-in">
               <span className="kpi-l">{x.l}</span>
               <b className="kpi-v num">{d ? money(d.summary.gross) : x.r.error ? '—' : '…'}</b>
-              <small className="muted xs">{d ? t(`${d.summary.orders} paid orders`, `${d.summary.orders} طلب مدفوع`) : x.r.error ? t('Could not load', 'تعذّر التحميل') : t('Loading…', 'جارٍ التحميل…')}</small>
+              <small className="muted xs">{d ? t(`${d.summary.orders} paid ${d.summary.orders === 1 ? 'order' : 'orders'}`, `${d.summary.orders} ${d.summary.orders === 1 ? 'طلب مدفوع' : d.summary.orders === 2 ? 'طلبان مدفوعان' : d.summary.orders <= 10 ? 'طلبات مدفوعة' : 'طلب مدفوع'}`) : x.r.error ? t('Could not load', 'تعذّر التحميل') : t('Loading…', 'جارٍ التحميل…')}</small>
               {c !== null && <small className={`delta ${c >= 0 ? 'up' : 'down'}`}>{c >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}<span className="num">{c >= 0 ? '+' : ''}{c}%</span> {t('vs previous', 'عن السابقة')}</small>}
-            </button>
+            </span></button>
           );
         })}
       </div>

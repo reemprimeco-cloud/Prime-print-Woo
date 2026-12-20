@@ -75,7 +75,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [orders, setOrders] = useState<Order[]>(connected ? [] : seedOrders);
   const [customers, setCustomers] = useState<Customer[]>(connected ? [] : seedCustomers);
   const [drivers, setDrivers] = useState<Driver[]>([]);
-  const [products, setProducts] = useState(seedProducts);
+  const [products, setProducts] = useState<Product[]>(connected ? [] : seedProducts);
   const [toast, setToast] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ ids: number[]; message: string; until: number } | null>(null);
   /** Stage moves waiting out their undo window: order id → where it was and where it is going. */

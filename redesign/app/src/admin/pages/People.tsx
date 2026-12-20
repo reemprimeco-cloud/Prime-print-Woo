@@ -46,7 +46,7 @@ export function CustomerProfile({ id }: { id: number }) {
   const date = useDate();
   const { orders, customers, live, can, eraseCustomer, notify } = useAdmin();
   const [askErase, setAskErase] = useState(false), [eraseBusy, setEraseBusy] = useState(false);
-  const c = customers.find(x => x.id === id) ?? customers[0];
+  const c = customers.find(x => x.id === id) ?? (live ? undefined : customers[0]);
   if (!c) return <><button type="button" className="back" onClick={() => go('customers')}><ArrowLeft size={16} className="flip" />{t('Customers', 'العملاء')}</button><p className="muted">{t('Customer not found.', 'لم يُعثر على العميل.')}</p></>;
   const mine = orders.filter(o => o.customerId === c.id);
   return (

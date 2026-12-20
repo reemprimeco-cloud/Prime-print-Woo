@@ -100,11 +100,13 @@ function Auth() {
 
             {step === 'email' && (
               <>
+                {!connected && <>
                 <button type="button" className="btn apple block lg" onClick={() => { setEmail('noura@privaterelay.appleid.com'); done('apple'); }}><Apple size={18} />{t('Continue with Apple', 'المتابعة باستخدام Apple')}</button>
                 <div className="or"><span>{t('or with email', 'أو بالإيميل')}</span></div>
+                </>}
                 <div className="field"><label htmlFor="au-email">{t('Email', 'الإيميل')}</label>
                   <div className="field-in"><Mail size={17} /><input id="au-email" type="email" autoComplete="email" dir="ltr" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com" aria-invalid={!!err} /></div></div>
-                <p className="hint">{t('Demo: any email signs in; new@example.com shows sign-up.', 'للنموذج: أي إيميل يدخل مباشرة، و new@example.com يعرض إنشاء الحساب.')}</p>
+                {!connected && <p className="hint">{t('Demo: any email signs in; new@example.com shows sign-up.', 'للنموذج: أي إيميل يدخل مباشرة، و new@example.com يعرض إنشاء الحساب.')}</p>}
               </>
             )}
             {(step === 'password' || step === 'create') && (
@@ -381,20 +383,41 @@ function Addresses() {
 /* ============================== PROFILE ============================== */
 function Profile() {
   const { t, lang, setLang } = useLang();
-  const { user, signOut } = useStore();
+  const { user, signOut, showToast } = useStore();
   const [push, setPush] = useState(true);
   const [wa, setWa] = useState(true);
+  const [askDel, setAskDel] = useState(false);
+  const [delBusy, setDelBusy] = useState(false);
+  const [delErr, setDelErr] = useState('');
   if (!user) return null;
+  const deleteAccount = async () => {
+    setDelBusy(true); setDelErr('');
+    try {
+      await api.post('/me/delete', { confirm: 'DELETE' });
+      signOut(); showToast(t('Your account was deleted', 'تم حذف حسابك'));
+    } catch (x) { setDelErr(x instanceof ApiError ? x.message : t('Something went wrong. Try again.', 'حدث خطأ، حاول مجدداً.')); }
+    finally { setDelBusy(false); }
+  };
   return (
     <div className="profile">
       <div className="prof-card"><span className="avatar lg">{user.name[0]}</span><div><b>{user.name}</b><p className="muted small" dir="ltr">{user.email}</p><p className="muted xsmall">{user.via === 'apple' ? t('Signed in with Apple', 'مسجّل بحساب Apple') : t('Signed in with email', 'مسجّل بالإيميل')}</p></div></div>
       <div className="set-list">
+        {!connected && <>
         <label className="switch row"><span><Bell size={17} /> {t('Push notifications', 'الإشعارات')}<small className="muted">{t('Order updates, out for delivery', 'تحديثات الطلب وخروجه للتوصيل')}</small></span><input type="checkbox" checked={push} onChange={e => setPush(e.target.checked)} /><span className="sw" /></label>
         <label className="switch row"><span>{t('WhatsApp updates', 'تحديثات واتساب')}<small className="muted">{t('Order and delivery messages', 'رسائل الطلب والتوصيل')}</small></span><input type="checkbox" checked={wa} onChange={e => setWa(e.target.checked)} /><span className="sw" /></label>
+        </>}
         <button type="button" className="row-btn" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}><span>{t('Language', 'اللغة')}</span><span className="muted">{lang === 'en' ? 'English' : 'العربية'}</span></button>
       </div>
       <button type="button" className="btn danger-ghost block" onClick={signOut}><LogOut size={16} />{t('Sign out', 'تسجيل الخروج')}</button>
-      <button type="button" className="linkbtn danger center-block">{t('Delete my account', 'حذف حسابي')}</button>
+      {connected ? (askDel ? (
+        <div className="del-confirm" role="alertdialog" aria-label={t('Delete my account', 'حذف حسابي')}>
+          <p><b>{t('Delete your account?', 'حذف حسابك؟')}</b></p>
+          <p className="muted small">{t('Your sign-in and personal details are removed for good. Past orders stay in our records for accounting, without your name, phone, email or address. Orders still in progress must be finished first.', 'يُحذف حسابك وبياناتك الشخصية نهائياً. تبقى الطلبات السابقة في سجلاتنا للمحاسبة بدون اسمك وجوالك وإيميلك وعنوانك. يجب أن تكتمل الطلبات الجارية أولاً.')}</p>
+          {delErr && <p className="field-err" role="alert">{delErr}</p>}
+          <div className="row-btns"><button type="button" className="btn ghost" disabled={delBusy} onClick={() => { setAskDel(false); setDelErr(''); }}>{t('Keep my account', 'إبقاء حسابي')}</button><button type="button" className="btn danger" disabled={delBusy} onClick={() => { void deleteAccount(); }}>{delBusy ? t('Deleting…', 'جارٍ الحذف…') : t('Delete for good', 'حذف نهائي')}</button></div>
+        </div>
+      ) : <button type="button" className="linkbtn danger center-block" onClick={() => setAskDel(true)}>{t('Delete my account', 'حذف حسابي')}</button>)
+        : <button type="button" className="linkbtn danger center-block">{t('Delete my account', 'حذف حسابي')}</button>}
     </div>
   );
 }
@@ -405,7 +428,7 @@ export default function AccountPage({ tab, id }: { tab?: string; id?: string }) 
   if (!user) return <div className="wrap page"><Auth /></div>;
   const tabs = [
     { id: 'orders', icon: <Package size={17} />, l: t('Orders', 'الطلبات') },
-    { id: 'addresses', icon: <MapPin size={17} />, l: t('Addresses', 'العناوين') },
+    ...(connected ? [] : [{ id: 'addresses', icon: <MapPin size={17} />, l: t('Addresses', 'العناوين') }]),   // the live site asks for the address at checkout
     { id: 'profile', icon: <UserIcon size={17} />, l: t('Profile', 'الملف الشخصي') },
   ];
   const cur = tab ?? 'orders';
@@ -418,7 +441,7 @@ export default function AccountPage({ tab, id }: { tab?: string; id?: string }) 
       <AnimatePresence mode="wait">
         <motion.div key={cur + (id ?? '')} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .25 }}>
           {cur === 'orders' && (connected ? <LiveOrders /> : <Orders openId={id} />)}
-          {cur === 'addresses' && <Addresses />}
+          {cur === 'addresses' && !connected && <Addresses />}
           {cur === 'profile' && <Profile />}
         </motion.div>
       </AnimatePresence>

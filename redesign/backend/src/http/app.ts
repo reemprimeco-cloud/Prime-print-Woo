@@ -325,6 +325,18 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await pool.query('UPDATE customers SET name = coalesce($2, name), phone = coalesce($3, phone), language = coalesce($4, language) WHERE id = $1', [id, b.name ?? null, b.phone ?? null, b.language ?? null]);
     return c.json({ customer: await me(id) });
   });
+  /** The customer deletes their own account (required for apps on the App Store). Orders stay for accounting, without their personal data. */
+  app.post('/me/delete', async c => {
+    const id = await requireCustomer(c);
+    if (limited(c, 'delete', 5)) return tooMany(c);
+    z.object({ confirm: z.literal('DELETE') }).strict().parse(await c.req.json());
+    const row = (await pool.query<{ email: string }>('SELECT email FROM customers WHERE id = $1', [id])).rows[0];
+    if (!row) throw new FlowError('NOT_FOUND', 'Account not found');
+    await eraseCustomer(pool, row.email, { orderFiles: ofStore });
+    await pool.query("INSERT INTO audit_log (action, entity, entity_id, after) VALUES ('customer.delete', 'customer', 'self-erased', $1)", [JSON.stringify({ customer: id })]);
+    deleteCookie(c, CUSTOMER_COOKIE, { path: '/' });
+    return c.json({ ok: true });
+  });
   app.post('/me/password', async c => {
     const id = await requireCustomer(c);
     const { password } = z.object({ password: z.string().min(8).max(200) }).parse(await c.req.json());
@@ -562,6 +574,30 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const r = validRange(c.req.query('from'), c.req.query('to'));
     if (!r) return c.json({ error: 'BAD_REQUEST', message: 'Give from and to as YYYY-MM-DD (to on or after from, at most three years)' }, 400);
     return c.json(await trafficReport(pool, r));
+  });
+  /** The About page contact form: the message goes by email to the shop, with the customer as the reply address. Nothing is stored. */
+  const CONTACT_TOPICS = { quote: 'Custom quote', order: 'An order', artwork: 'Artwork question' } as const;
+  app.post('/contact', async c => {
+    if (limited(c, 'contact', 3)) return tooMany(c);
+    const b = z.object({
+      name: z.string().trim().min(1).max(100), email: z.string().trim().email().max(200), topic: z.enum(['quote', 'order', 'artwork']),
+      message: z.string().trim().min(5).max(3000), website: z.string().max(200).optional(), elapsedMs: z.number().int().min(0).optional(),
+    }).parse(await c.req.json());
+    if (b.website || (b.elapsedMs !== undefined && b.elapsedMs < 2500)) return c.json({ ok: true });   // a bot: filled the hidden field or submitted instantly
+    if (!config.mail?.send) return c.json({ error: 'UNAVAILABLE', message: 'Messages cannot be sent right now. Please WhatsApp us on +965 6506 8000.' }, 503);
+    const esc = (v: string) => v.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
+    const oneLine = (v: string) => v.replace(/[\r\n]+/g, ' ');
+    const topic = CONTACT_TOPICS[b.topic];
+    try { await config.mail.send('sales@primekw.net', {
+      subject: `Website message: ${topic} from ${oneLine(b.name)}`.slice(0, 180),
+      text: `${topic}\nFrom: ${b.name} <${b.email}>\n\n${b.message}\n\nSent from the contact form on primekw.net. Reply to this email to answer the customer.`,
+      html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#0B1F3A"><p style="margin:0 0 6px"><b>${esc(topic)}</b></p><p style="margin:0 0 14px">From: ${esc(b.name)} &lt;<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>&gt;</p><div dir="auto" style="white-space:pre-wrap;padding:12px 14px;border:1px solid #e3e8ef;border-radius:10px">${esc(b.message)}</div><p style="margin:14px 0 0;color:#6b7280;font-size:13px">Sent from the contact form on primekw.net. Reply to this email to answer the customer.</p></div>`,
+      replyTo: oneLine(b.email),
+    }); } catch (e) {
+      console.error('contact form mail failed', e instanceof Error ? e.message : e);
+      return c.json({ error: 'UNAVAILABLE', message: 'Messages cannot be sent right now. Please WhatsApp us on +965 6506 8000.' }, 503);
+    }
+    return c.json({ ok: true });
   });
   /** One storefront page view. No cookies and nothing that identifies the visitor is stored (see traffic.ts). */
   app.post('/visit', async c => {

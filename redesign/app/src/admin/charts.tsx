@@ -9,10 +9,11 @@ export const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)'];
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  const [w, setW] = useState(600);
+  const [w, setW] = useState(0);                 // 0 until measured: a guessed width would stretch a narrow phone layout and then be measured back
   useEffect(() => {
     if (!ref.current) return;
-    const ro = new ResizeObserver(e => setW(Math.max(240, e[0].contentRect.width)));
+    setW(Math.max(240, ref.current.clientWidth));
+    const ro = new ResizeObserver(e => setW(Math.max(240, Math.floor(e[0].contentRect.width))));
     ro.observe(ref.current);
     return () => ro.disconnect();
   }, []);

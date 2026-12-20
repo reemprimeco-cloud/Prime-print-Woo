@@ -1,6 +1,6 @@
 /** Email text in both languages. White page, one ink colour: light to print and light to load. */
 export type Lang = 'ar' | 'en';
-export type Mail = { subject: string; html: string; text: string; attachments?: { filename: string; content: string; content_id?: string }[]; headers?: Record<string, string> };
+export type Mail = { subject: string; html: string; text: string; attachments?: { filename: string; content: string; content_id?: string }[]; headers?: Record<string, string>; replyTo?: string };
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const SHOP = { phone: '+965 6506 8000', email: 'sales@primekw.net' };

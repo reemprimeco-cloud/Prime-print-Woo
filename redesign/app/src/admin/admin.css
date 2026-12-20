@@ -124,7 +124,7 @@ textarea.inp { padding: 10px 12px; resize: vertical; }
 .card { background: var(--surface); border-radius: 14px; border: 1px solid var(--line); min-width: 0; }
 .card-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .card-h h2 { font-size: 15.5px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 8px; }
-.card-b { padding: 16px 18px; display: grid; gap: 12px; }
+.card-b { padding: 16px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .count { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--soft); color: var(--ink-2); }
 .count.bad { background: var(--danger-wash); color: var(--danger); }
 .g-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
@@ -156,7 +156,7 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .kpi-v { font-size: clamp(22px, 2.4vw, 28px); font-weight: 600; letter-spacing: -.01em; }
 .kpi.bad .kpi-v { color: var(--danger); }
 .kpi-f { display: flex; justify-content: space-between; align-items: end; gap: 8px; }
-.chart { position: relative; width: 100%; }
+.chart { position: relative; width: 100%; min-width: 0; overflow: hidden; }
 .chart svg { display: block; touch-action: none; }
 .axis { font-size: 11px; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
 .tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--surface); padding: 6px 10px; border-radius: 8px; display: grid; min-width: 140px; font-size: 12px; box-shadow: var(--sh-2); }
@@ -574,12 +574,15 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 
 /* ---------- dashboard sales tiles ---------- */
 .sales-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-block-end: 14px; }
-.sales-tile { display: grid; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-align: start; font: inherit; cursor: pointer; min-height: 44px; transition: border-color .15s, background .15s; }
+.sales-tile { display: block; inline-size: 100%; min-inline-size: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-align: start; font: inherit; cursor: pointer; min-height: 44px; transition: border-color .15s, background .15s; }
+/* the layout lives on an inner span: Safari does not lay out grid on a <button> itself reliably */
+.sales-tile-in { display: grid; gap: 4px; min-inline-size: 0; }
+.sales-tile-in > * { min-inline-size: 0; }
 .sales-tile:hover { background: var(--hover); }
 .sales-tile[aria-pressed="true"] { border-color: var(--series-1); background: var(--sel); }
 .sales-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sales-tile .kpi-v { font-size: clamp(18px, 2vw, 24px); }
-@media (max-width: 640px) { .sales-tiles { grid-template-columns: minmax(0, 1fr); } .sales-tile { grid-template-columns: 1fr auto; align-items: baseline; } .sales-tile .delta, .sales-tile .xs { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .sales-tiles { grid-template-columns: minmax(0, 1fr); } .sales-tile-in { grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; } .sales-tile .delta, .sales-tile .xs { grid-column: 1 / -1; } }
 .rep-visits { display: grid; gap: 16px; }
 .rep-sec-h { display: grid; gap: 2px; margin-block-start: 8px; }
 .rep-sec-h h2 { margin: 0; font-size: 18px; font-weight: 600; }

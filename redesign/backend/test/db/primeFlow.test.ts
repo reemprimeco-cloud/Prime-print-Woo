@@ -56,7 +56,8 @@ test('a paid order is pushed once: WooCommerce shape, id above the old store, si
   assert.equal(call.headers['x-wc-webhook-topic'], 'order.created');
   const b = JSON.parse(call.body);
   assert.equal(b.id, Number(o.number.replace(/\D/g, ''))); assert.ok(b.id >= 7000);
-  assert.deepEqual([b.status, b.currency, typeof b.total, b.billing.first_name, b.billing.last_name, b.billing.phone], ['processing', 'KWD', 'string', 'Sara', 'Ali Khan', '+96555501234']);
+  assert.deepEqual([b.status, b.currency, typeof b.total, b.billing.first_name, b.billing.last_name, b.billing.phone], ['processing', 'KWD', 'string', 'Sara', `Ali Khan · ${b.number}`, '+96555501234']);
+  assert.equal(b.shipping.last_name, `Ali Khan · ${b.number}`);
   assert.match(b.total, /^\d+\.\d{3}$/);
   assert.equal(b.shipping_lines.length, 1); assert.ok(!/pickup/i.test(b.shipping_lines[0].method_id + b.shipping_lines[0].method_title));
   assert.match(b.shipping.address_1, /Block 9, Street 908/); assert.match(b.shipping.address_2, /House 4/); assert.equal(b.shipping.country, 'KW');

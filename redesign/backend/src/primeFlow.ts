@@ -52,11 +52,13 @@ export function buildPayload(o: PfOrder, items: PfItem[], link: (fileId: number,
   const delivery = o.delivery_method === 'delivery';
   const address = delivery ? { address_1: line1, address_2: line2, city: txt(a.area), state: txt(a.governorate), postcode: '', country: 'KW' } : { address_1: '', address_2: '', city: '', state: '', postcode: '', country: 'KW' };
   const kuwait = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kuwait', dateStyle: 'short', timeStyle: 'medium' }).format(o.placed_at).replace(' ', 'T');
+  // the order number sits right after the name, so staff in Prime Flow can match it to the website order at a glance
+  const last = [rest.join(' '), `· ${o.number}`].filter(Boolean).join(' ');
   const notes = [o.note?.trim(), `Paid: ${o.payment}`, delivery && a.recipient && a.recipient !== o.name ? `Deliver to: ${a.recipient}${a.phone ? ` ${a.phone}` : ''}` : '', 'Order placed on primekw.net'].filter(Boolean).join('\n');
   return {
     id: Number(o.number.replace(/\D/g, '')), number: o.number, status: 'processing', date_created: kuwait, currency: 'KWD', total: o.total.toFixed(3), customer_note: notes,
-    billing: { first_name: first ?? '', last_name: rest.join(' '), phone: o.phone ?? '', ...address },
-    shipping: { first_name: first ?? '', last_name: rest.join(' '), ...address },
+    billing: { first_name: first ?? '', last_name: last, phone: o.phone ?? '', ...address },
+    shipping: { first_name: first ?? '', last_name: last, ...address },
     shipping_lines: delivery ? [{ method_id: 'flat_rate', method_title: o.shipping_label || 'Delivery' }] : [],   // none = pick up
     line_items: items.map(i => {
       const spec = (i.spec ?? []).map(s => [txt(s.group), txt(s.value)].filter(Boolean).join(': ')).filter(Boolean);
