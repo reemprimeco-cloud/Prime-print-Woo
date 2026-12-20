@@ -745,3 +745,15 @@ CREATE TABLE client_logos (
   position    int NOT NULL DEFAULT 0,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- ───────────── saved carts ─────────────
+-- A copy of the shopping cart, so it survives when the device's own storage is lost (the iPhone app's web view). Only product
+-- choices (no personal details). Found by a long-lived cookie, or by the signed-in customer. Older than 30 days are deleted.
+CREATE TABLE carts (
+  id          text PRIMARY KEY,
+  customer_id bigint REFERENCES customers(id) ON DELETE CASCADE,
+  data        jsonb NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX carts_customer_idx ON carts(customer_id, updated_at DESC) WHERE customer_id IS NOT NULL;
+CREATE INDEX carts_updated_idx ON carts(updated_at);

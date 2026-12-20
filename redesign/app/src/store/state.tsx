@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, connected } from '../shared/api';
 import { restoreUploads, savedUploads, useUploadsVersion, type SavedUpload } from './uploads';
 import { defaultOnServer, errorText, loadAddresses, removeFromServer, saveToServer, serverId } from './addressBook';
@@ -67,21 +67,26 @@ function linkCode(): string | null {
 const CART_KEY = 'prime-cart-v1';
 const CART_DAYS = 14, UPLOAD_HOURS = 24;
 type SavedCart = { at: number; lines: CartLine[]; uploads: SavedUpload[] };
+/** The saved lines that can still be bought, with finished uploads put back. */
+function restoreCart(s: SavedCart | null | undefined): CartLine[] {
+  if (!s || !Array.isArray(s.lines) || Date.now() - (s.at ?? 0) > CART_DAYS * 864e5) return [];
+  const fresh = (s.uploads ?? []).filter(u => Date.now() - u.at < UPLOAD_HOURS * 36e5);
+  restoreUploads(fresh);
+  return s.lines
+    .filter(l => l && typeof l.key === 'string' && products.some(p => p.id === l.productId))          // products no longer sold are dropped
+    .map(l => {
+      const a = l.artwork ?? { kind: 'later' as const };
+      // a file that had not finished uploading (or whose upload is too old to attach) becomes "send it later"
+      if (a.kind === 'upload' && !(a.uploadId && fresh.some(u => u.id === a.uploadId)) && !a.tooBig) return { ...l, artwork: { kind: 'later' as const, file: a.file } };
+      return { ...l, artwork: { ...a, blob: undefined } };
+    });
+}
 function loadCart(): CartLine[] {
   try {
     const raw = localStorage.getItem(CART_KEY); if (!raw) return [];
-    const s = JSON.parse(raw) as SavedCart;
-    if (!s || !Array.isArray(s.lines) || Date.now() - s.at > CART_DAYS * 864e5) { localStorage.removeItem(CART_KEY); return []; }
-    const fresh = (s.uploads ?? []).filter(u => Date.now() - u.at < UPLOAD_HOURS * 36e5);
-    restoreUploads(fresh);
-    return s.lines
-      .filter(l => l && typeof l.key === 'string' && products.some(p => p.id === l.productId))          // products no longer sold are dropped
-      .map(l => {
-        const a = l.artwork ?? { kind: 'later' as const };
-        // a file that had not finished uploading (or whose upload is too old to attach) becomes "send it later"
-        if (a.kind === 'upload' && !(a.uploadId && fresh.some(u => u.id === a.uploadId)) && !a.tooBig) return { ...l, artwork: { kind: 'later' as const, file: a.file } };
-        return { ...l, artwork: { ...a, blob: undefined } };
-      });
+    const lines = restoreCart(JSON.parse(raw) as SavedCart);
+    if (!lines.length) localStorage.removeItem(CART_KEY);
+    return lines;
   } catch { return []; }
 }
 
@@ -109,14 +114,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const ar = document.documentElement.lang === 'ar';
     window.setTimeout(() => setToast(ar ? `تم حفظ كود الخصم ${c}، وسيُطبَّق عند الدفع.` : `Discount code ${c} saved. It applies at checkout.`), 400);
   }, [setCoupon]);
+  // The device keeps a copy, and so does the server (the iPhone app's web view can lose its storage). When the device copy is
+  // empty on opening, the server copy is used. Nothing is sent to the server until that first check is done.
+  const serverChecked = useRef(!connected);
   useEffect(() => {
     if (!connected) return;
+    if (cart.length) { serverChecked.current = true; return; }
+    let on = true;
+    api.get<{ data: SavedCart | null }>('/saved-cart')
+      .then(r => { if (on && r.data) { const lines = restoreCart(r.data); if (lines.length) setCart(c => (c.length ? c : lines)); } })
+      .catch(() => undefined)
+      .finally(() => { serverChecked.current = true; });
+    return () => { on = false; };
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const pushTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!connected) return;
+    let saved: SavedCart | null = null;
     try {
-      if (!cart.length) { localStorage.removeItem(CART_KEY); return; }
       const prev = (JSON.parse(localStorage.getItem(CART_KEY) ?? 'null') as SavedCart | null)?.uploads ?? [];
-      const lines = cart.map(l => ({ ...l, artwork: { ...l.artwork, blob: undefined } }));
-      localStorage.setItem(CART_KEY, JSON.stringify({ at: Date.now(), lines, uploads: savedUploads(cart.map(l => l.artwork.uploadId), prev) } satisfies SavedCart));
-    } catch { /* private mode or full storage: the cart still works for this visit */ }
+      saved = { at: Date.now(), lines: cart.map(l => ({ ...l, artwork: { ...l.artwork, blob: undefined } })), uploads: savedUploads(cart.map(l => l.artwork.uploadId), prev) };
+      if (!cart.length) localStorage.removeItem(CART_KEY); else localStorage.setItem(CART_KEY, JSON.stringify(saved));
+    } catch { /* private mode or full storage: the server copy still works */ }
+    if (!serverChecked.current) return;
+    const body = saved ?? { at: Date.now(), lines: cart.map(l => ({ ...l, artwork: { ...l.artwork, blob: undefined } })), uploads: [] };
+    window.clearTimeout(pushTimer.current);
+    pushTimer.current = window.setTimeout(() => { void api.post('/saved-cart', { data: body }).catch(() => undefined); }, 700);
   }, [cart, uploadsVersion]);
   const [testCode, setTestCode] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);

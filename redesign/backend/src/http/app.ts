@@ -64,7 +64,7 @@ export type AppConfig = {
 };
 export type AppDeps = { pool: Pool; mailer: Mailer; apple: AppleVerifier; config: AppConfig };
 
-const CUSTOMER_COOKIE = 'ps', STAFF_COOKIE = 'ps_staff';
+const CUSTOMER_COOKIE = 'ps', STAFF_COOKIE = 'ps_staff', CART_COOKIE = 'ps_cart';
 
 // ───────────── request shapes ─────────────
 const email = z.string().trim().toLowerCase().email().max(200);
@@ -346,6 +346,29 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   app.post('/me/addresses/:id/default', async c => c.json({ addresses: await setDefaultAddress(pool, await requireCustomer(c), addrId(c)) }));
   app.delete('/me/addresses/:id', async c => c.json({ addresses: await removeAddress(pool, await requireCustomer(c), addrId(c)) }));
+  // ───────────── a server copy of the shopping cart (survives when the device storage is lost, e.g. the iPhone app) ─────────────
+  const CART_MAX_BYTES = 60_000;
+  const cartBody = z.object({ data: z.object({ at: z.number().int().positive(), lines: z.array(z.record(z.string(), z.unknown())).max(50), uploads: z.array(z.record(z.string(), z.unknown())).max(50).default([]) }).strict() }).strict();
+  app.get('/saved-cart', async c => {
+    const id = getCookie(c, CART_COOKIE), who = await customerId(c);
+    let row = id && /^[a-f0-9]{48}$/.test(id) ? (await pool.query<{ data: unknown }>('SELECT data FROM carts WHERE id = $1', [id])).rows[0] : undefined;
+    if (!row && who) row = (await pool.query<{ data: unknown }>('SELECT data FROM carts WHERE customer_id = $1 ORDER BY updated_at DESC LIMIT 1', [who])).rows[0];
+    return c.json({ data: row?.data ?? null });
+  });
+  app.post('/saved-cart', async c => {
+    if (limited(c, 'cart', 60)) return tooMany(c);
+    const b = cartBody.parse(await c.req.json());
+    const json = JSON.stringify(b.data);
+    if (json.length > CART_MAX_BYTES) return c.json({ error: 'TOO_LARGE', message: 'The cart is too large to save' }, 413);
+    let id = getCookie(c, CART_COOKIE);
+    if (!id || !/^[a-f0-9]{48}$/.test(id)) id = randomBytes(24).toString('hex');
+    setCookie(c, CART_COOKIE, id, { ...cookieOpts, maxAge: 30 * 86400 });
+    const who = await customerId(c);
+    if (!b.data.lines.length) await pool.query('DELETE FROM carts WHERE id = $1 OR ($2::bigint IS NOT NULL AND customer_id = $2)', [id, who]);
+    else await pool.query(`INSERT INTO carts (id, customer_id, data, updated_at) VALUES ($1, $2, $3, now())
+      ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, customer_id = coalesce(EXCLUDED.customer_id, carts.customer_id), updated_at = now()`, [id, who, json]);
+    return c.json({ ok: true });
+  });
   /** The customer deletes their own account (required for apps on the App Store). Orders stay for accounting, without their personal data. */
   app.post('/me/delete', async c => {
     const id = await requireCustomer(c);
@@ -1264,12 +1287,13 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   app.get('/internal/purge-files', async c => {
     if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
-    if (!ofStore) return c.json({ removed: 0 });
+    const oldCarts = (await pool.query("DELETE FROM carts WHERE updated_at < now() - interval '30 days'").catch(() => ({ rowCount: 0 }))).rowCount ?? 0;
+    if (!ofStore) return c.json({ removed: 0, oldCarts });
     const expired = await purgeExpiredFiles(pool, ofStore);
     const abandoned = await purgeAbandonedUploads(pool, ofStore).catch(() => ({ removed: 0 }));
     const orphans = await purgeOrphanOrderFiles(pool, ofStore).catch(() => ({ removed: 0 }));
     const oldViews = await purgeOldViews(pool).catch(() => 0);
-    return c.json({ removed: expired.removed, abandonedUploads: abandoned.removed, deletedOrders: orphans.removed, oldViews });
+    return c.json({ removed: expired.removed, abandonedUploads: abandoned.removed, deletedOrders: orphans.removed, oldViews, oldCarts });
   });
 
   // ───────────── deleting (owner only): products, orders, customer data ─────────────

@@ -399,3 +399,16 @@ test('coupons: the owner creates a code and checkout accepts it at once; pause, 
   const del = await app.request(`/staff/coupons/${pd.id}`, { method: 'DELETE', headers: { cookie: own.cookie!, 'content-type': 'application/json' }, body: '{}' });
   assert.equal(del.status, 200);
 });
+
+test('saved cart: kept on the server by a cookie, returned to the same browser only, emptied when the cart is empty', { skip }, async () => {
+  const data = { at: Date.now(), lines: [{ key: 'k1', productId: 1, sel: { qty: '100' }, artwork: { kind: 'later' } }], uploads: [] };
+  const first = await call('POST', '/saved-cart', { body: { data } });
+  assert.equal(first.status, 200);
+  assert.match(first.cookie ?? '', /^ps_cart=[a-f0-9]{48}$/);
+  assert.deepEqual((await get('/saved-cart', first.cookie)).body.data.lines, data.lines);
+  assert.equal((await get('/saved-cart')).body.data, null, 'another browser gets nothing');
+  assert.equal((await get('/saved-cart', 'ps_cart=not-a-real-id')).body.data, null);
+  assert.equal((await call('POST', '/saved-cart', { body: { data: { ...data, lines: [] } }, cookie: first.cookie })).status, 200);
+  assert.equal((await get('/saved-cart', first.cookie)).body.data, null);
+  assert.equal((await call('POST', '/saved-cart', { body: { data: { ...data, extra: 1 } } })).status, 400, 'unknown fields are refused');
+});
