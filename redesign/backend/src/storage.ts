@@ -17,6 +17,8 @@ export type FileStore = {
   info(key: string): Promise<{ size: number } | null>;
   /** A response that delivers the file as an attachment (a stream, or a short-lived redirect). */
   serve(key: string, filename: string): Promise<Response | null>;
+  /** A link that reads the file for `seconds` (the designer's images, fetched by the editor and the print service). */
+  link?(key: string, seconds: number): Promise<string | null>;
   remove(key: string): Promise<void>;
   /** The whole file in memory (server-side processing of small files), or null when it is missing or larger than `maxBytes`. */
   read(key: string, maxBytes: number): Promise<Buffer | null>;
@@ -86,6 +88,12 @@ export function supabaseStore(o: { url: string; serviceKey: string; bucket?: str
       if (!j.signedURL) return null;
       const url = base + j.signedURL.replace(/^\/storage\/v1/, '') + `&download=${encodeURIComponent(safeName(filename))}`;
       return new Response(null, { status: 302, headers: { location: url, 'cache-control': 'no-store' } });
+    },
+    link: async (key, seconds) => {
+      const r = await call(`/object/sign/${bucket}/${enc(key)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: seconds }) });
+      if (!r.ok) return null;
+      const j = await r.json() as { signedURL?: string };
+      return j.signedURL ? base + j.signedURL.replace(/^\/storage\/v1/, '') : null;
     },
     remove: async key => { await call(`/object/${bucket}/${enc(key)}`, { method: 'DELETE' }).catch(() => undefined); },
     list: async prefix => {

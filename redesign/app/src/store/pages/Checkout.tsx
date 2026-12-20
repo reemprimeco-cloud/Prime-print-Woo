@@ -15,6 +15,7 @@ import { DEEMA_MIN, forgetPublicConfig, payOnline, publicConfig, type PublicConf
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
 import { markSendLater } from '../uploadArtwork';
 import { getUpload, UploadBar, useUploads } from '../uploads';
+import { designerSession } from '../designerHost';
 import { SendLaterBox } from '../SendLater';
 
 const DELIVERY_FEE = 2;
@@ -186,13 +187,19 @@ export function CheckoutPage() {
       // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
       // The files were uploaded while shopping: attach each one to its order line. Files storage refused as too large go to "send later".
       const failed: string[] = [], later: string[] = [];
-      const toSend = cart.map((l, i) => ({ l, i, u: getUpload(l.artwork.uploadId) })).filter(x => x.u || x.l.artwork.tooBig);
+      const toSend = cart.map((l, i) => ({ l, i, u: getUpload(l.artwork.uploadId) })).filter(x => x.u || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
       if (toSend.length) {
         try {
           const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);
           for (const { l, i, u } of toSend) {
             const item = view.order.items[i], name = l.artwork.file ?? u?.name ?? '';
             if (!item) { failed.push(name); continue; }
+            if (l.artwork.kind === 'designer' && l.artwork.designId) {   // Prime Designer: the approved print file goes to the order line
+              setStep(t('Attaching your design to the order…', 'جارٍ إرفاق تصميمك بالطلب…'));
+              try { await api.post(`/orders/${encodeURIComponent(order.number)}/items/${item.id}/design?token=${encodeURIComponent(order.accessToken)}`, { designId: l.artwork.designId, session: designerSession() }); }
+              catch { failed.push(t(`Design #${l.artwork.designId}`, `التصميم رقم ${l.artwork.designId}`)); }
+              continue;
+            }
             if (l.artwork.tooBig || u?.status === 'toobig') { later.push(name); await markSendLater(order.number, order.accessToken, item.id, { name, size: l.artwork.tooBig ?? u?.size ?? 0 }); continue; }
             if (u?.status !== 'done' || !u.key || !u.token) { failed.push(name); continue; }
             setStep(t('Attaching your files to the order…', 'جارٍ إرفاق ملفاتك بالطلب…'));

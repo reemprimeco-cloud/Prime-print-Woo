@@ -5,6 +5,7 @@ import { track } from '../../shared/track';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
 import { haptic, inApp } from '../nativeApp';
+import { DesignerModal, sizeKey, type DesignDone, type DesignSize } from '../designerHost';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { categories, defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
@@ -72,7 +73,9 @@ export default function ProductPage({ slug }: { slug: string }) {
   const { add, showToast } = useStore();
   const p = products.find(x => x.slug === slug) ?? (slug === 'paper-bags' ? products.find(x => x.bag) : undefined) ?? products[0];
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
-  useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setBigFile(null); setErr(''); }, [p.id]);
+  useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setBigFile(null); setErr(''); setDesign(null); setDesigning(false); }, [p.id]);
+  const [design, setDesign] = useState<DesignDone | null>(null);   // Prime Designer: the approved design
+  const [designing, setDesigning] = useState(false);
   useEffect(() => { track('ViewContent', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: p.tiers[0]?.[1] ?? 0 }); }, [p.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [openOpt, setOpenOpt] = useState<string | null>(null);
   const [moreQty, setMoreQty] = useState(false);
@@ -139,23 +142,27 @@ export default function ProductPage({ slug }: { slug: string }) {
   };
 
   const noFile = (single && !p.allowArtwork) || !!p.readyMade;   // ready-made designs are bought as they are
-  const canAdd = noFile || art !== 'upload' || (file && file.progress >= 100);
+  // the size the designer works at: the sticker / die-cut calculator's width, height (cm) and shape
+  const dz = (st?.api?.sticker ?? st?.api?.diecut) as { w?: number; h?: number; shape?: string } | undefined;
+  const designSize: DesignSize | null = dz && Number(dz.w) > 0 && Number(dz.h) > 0 ? { template: 'sticker', wMm: Math.round(Number(dz.w) * 100) / 10, hMm: Math.round(Number(dz.h) * 100) / 10, shape: String(dz.shape ?? 'rectangle') } : null;
+  const designOk = !!design && !!designSize && design.size === sizeKey(designSize);   // a new size needs a new design
+  const canAdd = noFile || (art === 'designer' ? designOk : art !== 'upload' || (file && file.progress >= 100));
   const onAdd = () => {
     const miss = fields.find(f => f.required && !filled(f));
     if (miss) { setErr(t(`Please fill in: ${miss.label.en}`, `يرجى تعبئة: ${miss.label.ar}`)); document.getElementById(`ex-${miss.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     if (single) {
       if (p.allowArtwork && !canAdd) { setErr(t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-      add(p, sel, p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: extraSpec, api: Object.keys(exClean).length ? { extras: exClean } : {} });
+      add(p, sel, p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: extraSpec, api: Object.keys(exClean).length ? { extras: exClean } : {} });
       showToast(t('Added to cart', 'أُضيف إلى السلة')); return;
     }
     if (calc && st && !st.valid) { setErr(st.error); return; }
     if (isBag && bag && !bag.valid) { setErr(t('Check the bag size: it is outside the limits.', 'راجع مقاس الكيس، فهو خارج الحدود المسموحة.')); return; }
     if (!canAdd) {
-      setErr(t('Upload your file first, or choose “Design it online” or “Send it later”.', 'ارفع ملفك أولاً، أو اختر «صمّمه أونلاين» أو «أرسله لاحقاً».'));
+      setErr(art === 'designer' ? t('Design it and approve it first, then add it to the cart.', 'صمّمه واعتمده أولاً، ثم أضفه إلى السلة.') : t('Upload your file first, or choose “Design it online” or “Send it later”.', 'ارفع ملفك أولاً، أو اختر «صمّمه أونلاين» أو «أرسله لاحقاً».'));
       document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       return;
     }
-    add(p, sel, p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
+    add(p, sel, p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -315,10 +322,22 @@ export default function ProductPage({ slug }: { slug: string }) {
                   </motion.div>
                 )}
                 {art === 'designer' && (
-                  <motion.div key="ds" className="info-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                    <PenTool size={20} /><div><b>{t('You’ll design it in Prime Designer after adding to cart', 'ستصمّمه في Prime Designer بعد الإضافة للسلة')}</b><p className="muted small">{t('Your design is saved with the order as a print-ready file.', 'يُحفظ تصميمك مع الطلب كملف جاهز للطباعة.')}</p></div>
+                  <motion.div key="ds" className={`info-card ${designOk ? 'ok' : ''}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                    {designOk ? <Check size={20} /> : <PenTool size={20} />}
+                    <div>
+                      <b>{designOk ? t('Design approved', 'تم اعتماد التصميم') : design ? t('The size changed: design it again', 'تغيّر المقاس: صمّمه من جديد') : t('Design it, approve it, then add it to the cart', 'صمّمه، اعتمده، ثم أضفه إلى السلة')}</b>
+                      <p className="muted small">{designOk ? t('The print file is ready. Add it to the cart, or open the design to change it.', 'ملف الطباعة جاهز. أضفه إلى السلة، أو افتح التصميم لتعديله.') : designSize ? t('Prime Designer opens at your size; when you approve, we prepare the print-ready file.', 'يفتح مصمم برايم بالمقاس الذي اخترته؛ وعند الاعتماد نجهّز ملف الطباعة.') : t('Choose the size first.', 'اختر المقاس أولاً.')}</p>
+                      <div className="ds-acts">
+                        <button type="button" className={designOk ? 'btn ghost sm' : 'btn primary sm'} disabled={!designSize} onClick={() => { setErr(''); setDesigning(true); }}><PenTool size={15} />{designOk ? t('Open the design', 'افتح التصميم') : t('Start designing', 'ابدأ التصميم')}</button>
+                        {designOk && design?.proofUrl && <a className="link small" href={design.proofUrl} target="_blank" rel="noreferrer">{t('See the proof', 'شاهد البروفة')}</a>}
+                      </div>
+                    </div>
                   </motion.div>
                 )}
+                {designing && designSize && <DesignerModal productId={p.id} size={designSize} designId={designOk ? design?.id : undefined}
+                  order={{ title: tx(p.name), chips: (st?.spec ?? []).slice(0, 6), total: money(price.total), note: '' }}
+                  onReady={d => { setDesign(d); setDesigning(false); haptic('success'); showToast(t('Design approved. You can add it to the cart.', 'تم اعتماد التصميم. يمكنك إضافته إلى السلة.')); }}
+                  onClose={() => setDesigning(false)} />}
                 {art === 'later' && bigFile && (
                   <motion.div key="big" className="info-card warn" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     <Clock size={20} /><div><b>{t(`${bigFile.name} is ${sizeLabel(bigFile.size)}, above the ${limitLabel()} upload limit`, `حجم ${bigFile.name} ${sizeLabel(bigFile.size)}، أكبر من حد الرفع ${limitLabel()}`)}</b><p className="muted small">{t('No problem: add to cart and order as usual. After ordering you get buttons to send it by email or WhatsApp with your order number.', 'لا مشكلة: أضفه للسلة واطلب كالمعتاد. بعد الطلب تظهر لك أزرار لإرساله بالإيميل أو واتساب مع رقم الطلب.')}</p></div>
@@ -353,7 +372,7 @@ export default function ProductPage({ slug }: { slug: string }) {
             {quoteMode
               ? <a className="btn primary block lg" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote on WhatsApp', 'اطلب عرض سعر عبر واتساب')}</a>
               : <>
-                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
+                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design and approve first', 'صمّم واعتمد أولاً') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
               </>}
             <div className="help-row">
               <WaLink text={waAsk} className="btn quiet block" />
@@ -375,7 +394,7 @@ export default function ProductPage({ slug }: { slug: string }) {
         <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <Price value={price.total} className="bb-price" />}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         {quoteMode
           ? <a className="btn primary" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote', 'اطلب عرض سعر')}</a>
-          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : t('Upload file', 'ارفع الملف')}</button>}
+          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : t('Upload file', 'ارفع الملف')}</button>}
       </div>
 
       <section className="sec">

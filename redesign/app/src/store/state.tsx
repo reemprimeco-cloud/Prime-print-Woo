@@ -8,7 +8,7 @@ import type { L10n } from '../shared/i18n';
 import { products, type Address, type Product, type Selection, priceOf } from '../shared/data';
 
 /** `custom` carries a price calculated outside the option matrix (paper bags). */
-export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string; blob?: File; tooBig?: number; uploadId?: string }; custom?: { total: number; qty: number; spec: (string | L10n)[]; api?: Record<string, unknown> } };
+export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string; blob?: File; tooBig?: number; uploadId?: string; /** Prime Designer: the approved design */ designId?: number }; custom?: { total: number; qty: number; spec: (string | L10n)[]; api?: Record<string, unknown> } };
 export type ReorderResponse = { lines: { line: { productId: number; qty: number; [k: string]: unknown }; total: number; qty: number; spec: { value: L10n }[] | null }[]; skipped: { name: L10n; reason: string }[] };
 export type PlacedOrder = { number: string; total: number; method: 'upayments' | 'deema'; lines: CartLine[]; address?: Address; pickup: boolean; email: string; accessToken?: string; test?: boolean; uploadFailed?: string[]; sendLater?: string[] };
 

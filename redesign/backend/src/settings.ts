@@ -65,6 +65,12 @@ PROVIDERS.push({ id: 'apns', name: 'Apple push (iPhone app)', usedBy: 'website',
     { key: 'private_key', label: { en: 'The .p8 key (whole text)', ar: 'مفتاح ‎.p8 (النص كاملاً)' }, secret: true },
     { key: 'environment', label: { en: 'Builds', ar: 'النسخ' }, options: ['production', 'sandbox'] },
   ] });
+PROVIDERS.push({ id: 'designer', name: 'Prime Designer print service', usedBy: 'website',
+  purpose: { en: 'Turns an approved online design into the print-ready file (CMYK PDF, or TIFF for UV DTF). It runs on the shop NAS; enter its Tailscale Funnel address and the same shared secret as BINDER_SECRET in its compose file.', ar: 'يحوّل التصميم المعتمد إلى ملف طباعة جاهز (PDF بألوان CMYK، أو TIFF لطباعة UV DTF). يعمل على جهاز NAS في المحل؛ أدخلي عنوان Tailscale Funnel ونفس السر المشترك BINDER_SECRET الموجود في ملف compose.' },
+  fields: [
+    { key: 'url', label: { en: 'Service address', ar: 'عنوان الخدمة' }, placeholder: 'https://nas-name.tail1234.ts.net' },
+    { key: 'secret', label: { en: 'Shared secret (BINDER_SECRET)', ar: 'السر المشترك (BINDER_SECRET)' }, secret: true },
+  ] });
 export const providerDef = (id: string) => PROVIDERS.find(p => p.id === id);
 
 const TTL_MS = 30_000;

@@ -92,29 +92,24 @@ export function createApi(cfg: EditorConfig) {
       );
     },
 
-    /** XHR rather than fetch: an artwork file can be tens of MB and the customer needs a progress bar. */
-    upload(file: File, onProgress: (fraction: number) => void): Promise<UploadResult> {
-      return new Promise((resolve, reject) => {
+    /**
+     * New store: the image goes straight to storage (the store's server takes requests of a few MB only), then the server
+     * checks it and answers with the same result as before. XHR for the upload so the customer sees a progress bar.
+     */
+    async upload(file: File, onProgress: (fraction: number) => void): Promise<UploadResult> {
+      const plan = await json<{ key: string; sig: string; upload: { method: string; url: string; headers: Record<string, string> } }>('/upload/prepare', 'POST', { fileName: file.name, size: file.size, contentType: file.type || undefined });
+      await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', `${cfg.rest}/upload`);
-        xhr.setRequestHeader('X-Binder-Session', cfg.sessionToken);
-        xhr.setRequestHeader('Accept', 'application/json');
-        xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-        xhr.onload = () => {
-          let body: Record<string, any> = {};
-          try {
-            body = JSON.parse(xhr.responseText);
-          } catch {
-            /* non-JSON error page */
-          }
-          if (xhr.status >= 200 && xhr.status < 300) return resolve(body as UploadResult);
-          reject(new ApiError(xhr.status, String(body.code ?? 'binder_upload_failed'), String(body.message ?? 'Upload failed')));
-        };
+        xhr.open(plan.upload.method || 'PUT', plan.upload.url);
+        for (const [k, v] of Object.entries(plan.upload.headers ?? {})) xhr.setRequestHeader(k, v);
+        xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.min(0.97, e.loaded / e.total));
+        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new ApiError(xhr.status, 'binder_upload_failed', 'Upload failed')));
         xhr.onerror = () => reject(new ApiError(0, 'network', 'Network error'));
-        const form = new FormData();
-        form.append('file', file);
-        xhr.send(form);
+        xhr.send(file);
       });
+      const done = await json<UploadResult>('/upload/commit', 'POST', { key: plan.key, sig: plan.sig });
+      onProgress(1);
+      return done;
     },
 
     saveDesign(design: DesignJSON, warnings: Issue[], id?: number) {
@@ -130,8 +125,8 @@ export function createApi(cfg: EditorConfig) {
     },
 
     getDesign: (id: number) => json<DesignRecord>(`/design/${id}`, 'GET'),
-    preview: (id: number) => json<{ preview_url: string }>(`/design/${id}/preview`, 'POST'),
-    finalize: (id: number) => json<DesignRecord>(`/design/${id}/finalize`, 'POST'),
+    preview: (id: number) => json<{ preview_url: string }>(`/design/${id}/preview`, 'POST', {}),   // the store's server takes JSON only
+    finalize: (id: number) => json<DesignRecord>(`/design/${id}/finalize`, 'POST', {}),
     status: (id: number) => json<DesignRecord>(`/design/${id}/status`, 'GET'),
   };
 }

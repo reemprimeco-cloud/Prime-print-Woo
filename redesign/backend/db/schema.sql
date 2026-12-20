@@ -766,3 +766,24 @@ CREATE TABLE order_push_devices (
   device_id bigint NOT NULL REFERENCES push_devices(id) ON DELETE CASCADE,
   PRIMARY KEY (order_id, device_id)
 );
+
+-- ───────────── Prime Designer (online design, approved before it goes in the cart) ─────────────
+-- A design belongs to the browser's session token; the print service on the NAS renders the approved one.
+CREATE TABLE designs (
+  id                  bigserial PRIMARY KEY,
+  product_id          bigint REFERENCES products(id) ON DELETE SET NULL,
+  session_token       text NOT NULL,
+  template            text NOT NULL,
+  mode                text NOT NULL,
+  design_json         jsonb NOT NULL,
+  status              text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'rendering', 'ready', 'failed')),
+  validation_warnings jsonb,
+  render_error        jsonb,
+  render_job_id       text,
+  preview_key         text,
+  proof_key           text,                 -- what the customer sees (RGB PDF, or PNG for UV DTF)
+  print_key           text,                 -- what the press gets (CMYK PDF, or TIFF for UV DTF)
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  updated_at          timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX designs_session_idx ON designs(session_token);

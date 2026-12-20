@@ -9,7 +9,8 @@
     "build:admin": "APP=admin vite build",
     "build": "npm run build:store && npm run build:admin",
     "typecheck": "tsc --noEmit",
-    "build:connected": "VITE_CONNECTED=1 APP=store vite build && VITE_CONNECTED=1 APP=admin vite build && cp -r public/img dist-connected/store/ 2>/dev/null; true"
+    "build:connected": "VITE_CONNECTED=1 APP=store vite build && VITE_CONNECTED=1 APP=admin vite build && npm run build:designer && cp -r public/img dist-connected/store/ 2>/dev/null; true",
+    "build:designer": "cd ../designer/binder-editor && npm ci --no-audit --no-fund --silent && npx vite build --mode editor && rm -rf ../../app/dist-connected/store/designer && cp -r dist-editor ../../app/dist-connected/store/designer"
   },
   "dependencies": {
     "embla-carousel-react": "^8.5.1",

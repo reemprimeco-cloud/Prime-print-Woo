@@ -33,6 +33,7 @@ import { metaCatalogRows, toCsv } from '../marketing/metaCsv.ts';
 import { categoryLanding, productLanding, renderLanding, ROBOTS, SITE, sitemapXml, type Landing } from '../seo.ts';
 import { importProductTexts } from '../importTexts.ts';
 import { prepareUvFile } from '../uvPrep.ts';
+import { designerHealth, registerDesigner } from '../designer.ts';
 import { apnsConfig, deadToken, flushPush, sendPush, TOKEN_RE } from '../apns.ts';
 import { AddressError, addAddress, listAddresses, removeAddress, setDefaultAddress, updateAddress } from '../addresses.ts';
 import { checkStaffFileLink, staffFileLink } from '../staffFileLink.ts';
@@ -1134,6 +1135,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
 
   // ───────────── customer artwork: upload to the order, kept for a limited time ─────────────
   const ofStore: FileStore | null = config.orderFileStore ?? (config.digitalDir ? localStore(config.digitalDir) : null);
+  // ───────────── Prime Designer: the online editor's routes (ported from the WordPress plugin) ─────────────
+  registerDesigner(app, {
+    pool, store: ofStore ?? null, settings: config.settings, siteUrl: config.payments?.publicUrl ?? config.marketing?.siteUrl ?? 'https://primekw.net', limited,
+    isStaff: async c => { try { await requireStaff(c); return true; } catch { return false; } },
+  });
   const retention = config.fileRetentionDays ?? 90;
   const itemForUpload = async (c: Context, number: string, itemId: number) => {
     const { o } = await orderFor(c, number, true);
@@ -1145,6 +1151,21 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (item.kind === 'digital') throw new FlowError('BAD_TRANSITION', 'Downloads need no artwork');
     return { o, item, store: ofStore };
   };
+  /** An approved Prime Designer design goes on its order line: its print file becomes the line's artwork, like an upload. */
+  app.post('/orders/:number/items/:itemId/design', async c => {
+    if (limited(c, 'upload', 30)) return tooMany(c);
+    const itemId = Number(c.req.param('itemId'));
+    const { o, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
+    const b = z.object({ designId: z.number().int().positive(), session: z.string().regex(/^[A-Za-z0-9-]{16,64}$/) }).strict().parse(await c.req.json());
+    const d = (await pool.query<{ session_token: string; status: string; print_key: string | null; template: string; product_id: number | null; item_product: number | null }>(
+      'SELECT d.session_token, d.status, d.print_key, d.template, d.product_id, i.product_id AS item_product FROM designs d, order_items i WHERE d.id = $1 AND i.id = $2', [b.designId, itemId])).rows[0];
+    if (!d || d.session_token.length !== b.session.length || !timingSafeEqual(Buffer.from(d.session_token), Buffer.from(b.session))) throw new FlowError('NOT_FOUND', 'Design not found');
+    if (d.status !== 'ready' || !d.print_key) throw new FlowError('BAD_TRANSITION', 'The design is not approved yet');
+    if (d.product_id && d.item_product && Number(d.product_id) !== Number(d.item_product)) throw new FlowError('BAD_TRANSITION', 'This design belongs to another product');
+    const r = await recordUpload(o, itemId, d.print_key, `design-${b.designId}-print.${d.template === 'uvdtf' ? 'tif' : 'pdf'}`, st);
+    await pool.query("UPDATE order_items SET artwork_kind = 'designer' WHERE id = $1", [itemId]);
+    return c.json(r);
+  });
   app.post('/orders/:number/items/:itemId/files/prepare', async c => {
     if (limited(c, 'upload', 30)) return tooMany(c);
     const itemId = Number(c.req.param('itemId'));
@@ -1463,6 +1484,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { settings } = await needSettings(c);
     if (limited(c, 'integrations', 30)) return tooMany(c);
     const id = c.req.param('provider');
+    if (id === 'designer') return c.json({ mode: null, results: await designerHealth(settings) });
     if (id === 'apns') {
       // a made-up device: Apple answers BadDeviceToken when the key is right, InvalidProviderToken when it is not
       const cfg = await apnsConfig(settings);

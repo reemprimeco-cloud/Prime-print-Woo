@@ -47,6 +47,7 @@ const app = buildApp({
 // One server for the API and both sites, so the browser talks to its own origin.
 const storeDir = process.env.STORE_DIR, adminDir = process.env.ADMIN_DIR;
 if (storeDir) app.use('/img/*', serveStatic({ root: storeDir }));
+if (storeDir) app.use('/designer/*', serveStatic({ root: storeDir }));   // Prime Designer (the editor in the product page's iframe)
 if (adminDir) {
   app.get('/admin', c => c.redirect('/admin/'));
   app.use('/admin/*', serveStatic({ root: adminDir, rewriteRequestPath: p => p.replace(/^\/admin/, '') || '/' }));
