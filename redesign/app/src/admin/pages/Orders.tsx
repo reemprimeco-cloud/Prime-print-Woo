@@ -129,7 +129,7 @@ export function OrdersPage() {
 
 /* ============================== ORDER DETAIL ============================== */
 type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof'; source_id: number | null; bytes: number | null; uv_item: boolean; pop_item: boolean;
-  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
+  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
 /** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
 function OrderFiles({ orderId }: { orderId: number }) {
   const { t } = useLang();
@@ -175,6 +175,7 @@ function OrderFiles({ orderId }: { orderId: number }) {
                 <a className="btn primary sm" href={href(x)}><Download size={15} />{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent', 'شفاف')}</a>
               </div>
             ))}
+            {tif && tif.meta?.hadTransparency === false && tif.meta?.backgroundRemoved === false && <p className="xs muted">{t('No flat background to remove (it looks like a photo), so the transparent file prints the whole image.', 'لا توجد خلفية بلون واحد لإزالتها (تبدو صورة فوتوغرافية)، لذلك الملف الشفاف يطبع الصورة كاملة.')}</p>}
             {tif?.meta?.lowResolution && <p className="xs warn-t">{t(`Low resolution for this size: about ${tif.meta.sourceDpi} DPI. Ask the customer for a larger image.`, `الدقة منخفضة لهذا المقاس: نحو ${tif.meta.sourceDpi} DPI. اطلبي من العميل صورة أكبر.`)}</p>}
             {tif && (tif.meta?.croppedMm ?? 0) > 1 && <p className="xs muted">{t(`The image was cropped by ${tif.meta!.croppedMm} mm to fill the ordered size.`, `قُصّت الصورة ${tif.meta!.croppedMm} ملم لتملأ المقاس المطلوب.`)}</p>}
             {!tif && f.meta?.uv && <p className="xs muted">{t('No print file', 'لا يوجد ملف طباعة')}: {f.meta.uv.reason}</p>}

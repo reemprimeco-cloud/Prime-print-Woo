@@ -1,6 +1,6 @@
 /**
  * UV DTF print file. Turns a customer's PNG/JPG into the TIFF the UV printer's RIP wants, at the size they ordered:
- * CMYK (U.S. Web Coated SWOP v2), 8-bit, 300 DPI, uncompressed, transparent background, plus two spot channels:
+ * CMYK (U.S. Web Coated SWOP v2), 8-bit, 300 DPI, uncompressed, transparent background (a flat background is removed), plus two spot channels:
  *   "1" = white underbase, choked 1 px;  "2" = full ink coverage.
  * Same result as the shop's Photoshop action (channel names, colours and transparency are written the way Photoshop saves them).
  * The artwork is cropped to its content and then fills the ordered width x height (centre crop if the proportions differ).
@@ -10,7 +10,7 @@ export const UV_MAX_PIXELS = 11_800_000;        // keeps every file under 80 MB 
 export const UV_SOURCE_EXT = ['png', 'jpg', 'jpeg'];
 
 export class UvTiffError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
-export type UvTiffResult = { tiff: Buffer; widthPx: number; heightPx: number; widthCm: number; heightCm: number; sourceDpi: number; hadTransparency: boolean; croppedMm: number };
+export type UvTiffResult = { tiff: Buffer; widthPx: number; heightPx: number; widthCm: number; heightCm: number; sourceDpi: number; hadTransparency: boolean; backgroundRemoved: boolean; croppedMm: number };
 
 // Photoshop image resources for: transparency + spot "1" (white) + spot "2" (red), taken from the shop's reference file.
 const RES: [number, string][] = [
@@ -105,7 +105,100 @@ function bounds(alpha: Uint8Array, w: number, h: number) {
 }
 
 /**
- * `background: false` (default): only the artwork prints; transparent areas (or near-white paper in a JPG) get no ink.
+ * Finds a flat background in an image without transparency and returns an alpha mask that removes it, the way the shop does it in
+ * Photoshop: the background colour is read from the image's edges (any colour, not only white), everything connected to the edges in
+ * that colour goes, closed holes go when they are clearly the same colour (the inside of a "6", the space inside a heart), and design
+ * elements that are only close to it (white letters, a white T-shirt, highlights) stay. Tiny leftover specks are dropped and the cut
+ * edge gets a soft one-pixel ramp. Returns null when the edges are not one flat colour (a photo), so nothing is removed.
+ * Distances are in press CMYK units (0-255 per ink), tuned on the shop's own Photoshop cut-outs.
+ */
+export function flatBackgroundMask(px: Uint8Array, w: number, h: number, toCmyk: (r: number, g: number, b: number) => Uint8Array): Uint8Array | null {
+  const N = w * h, SEED = 12, GROW = 18, HOLE_SURE = 7, HOLE_MEAN = 9, RAMP_TO = 90;
+  const cm = new Uint8Array(N * 4);
+  for (let i = 0, j = 0; i < N; i++, j += 4) { const c = toCmyk(px[j], px[j + 1], px[j + 2]); cm[j] = c[0]; cm[j + 1] = c[1]; cm[j + 2] = c[2]; cm[j + 3] = c[3]; }
+  // background colour: per-ink median of an edge band about 1% wide
+  const bw = Math.max(2, Math.round(Math.min(w, h) / 100));
+  const onBand = (x: number, y: number) => x < bw || y < bw || x >= w - bw || y >= h - bw;
+  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  let bandN = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (onBand(x, y)) { const j = (y * w + x) * 4; for (let k = 0; k < 4; k++) hist[k][cm[j + k]]++; bandN++; }
+  const bgc = hist.map(hh => { let acc = 0; for (let v = 0; v < 256; v++) { acc += hh[v]; if (acc * 2 >= bandN) return v; } return 255; });
+  const d = new Float32Array(N);
+  for (let i = 0, j = 0; i < N; i++, j += 4) { const a = cm[j] - bgc[0], b = cm[j + 1] - bgc[1], c = cm[j + 2] - bgc[2], e = cm[j + 3] - bgc[3]; d[i] = Math.sqrt(a * a + b * b + c * c + e * e); }
+  let flat = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (onBand(x, y) && d[y * w + x] < SEED) flat++;
+  if (flat < bandN * 0.8) return null;                                 // the edges are not one colour: a photo, keep everything
+  const removed = new Uint8Array(N), seen = new Uint8Array(N), queue = new Int32Array(N);
+  // 4-connected fill from queue[0..start): a pixel joins when it is not marked yet, `limit` > its distance and (`skip` unset or not skip)
+  const flood = (start: number, mark: Uint8Array, limit: number, skip: Uint8Array | null) => {
+    let head = 0, tail = start;
+    const take = (n: number) => { if (!mark[n] && d[n] < limit && !(skip && skip[n])) { mark[n] = 1; queue[tail++] = n; } };
+    while (head < tail) {
+      const i = queue[head++], x = i % w;
+      if (x > 0) take(i - 1);
+      if (x < w - 1) take(i + 1);
+      if (i >= w) take(i - w);
+      if (i < N - w) take(i + w);
+    }
+    return tail;
+  };
+  // 1) everything in the background colour that touches the edges
+  let q = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if ((x === 0 || y === 0 || x === w - 1 || y === h - 1) && d[i] < SEED && !removed[i]) { removed[i] = 1; queue[q++] = i; } }
+  flood(q, removed, GROW, null);
+  // 2) closed holes. An exact match of the background colour goes. One that is only close goes when it is closed by a thin line with
+  //    background just beyond it (inside a "6", a heart); a near-match letter inside a solid shape (a banner) has none around it, so it stays.
+  const ringR = Math.max(3, Math.round(Math.min(w, h) / 120));
+  const ringDist = new Uint8Array(N), ringQ = new Int32Array(N);
+  const seesBackground = (n: number) => {                               // the hole is queue[0..n)
+    let head = 0, tail = 0, light = 0, ring = 0;
+    for (let k = 0; k < n; k++) { const i = queue[k]; ringDist[i] = 1; ringQ[tail++] = i; }
+    while (head < tail) {
+      const i = ringQ[head++], dd = ringDist[i];
+      if (dd > 3) { ring++; if (removed[i]) light++; }                // confirmed background only; skip the first two pixels (anti-aliased edge)
+      if (dd > ringR) continue;
+      const x = i % w;
+      const step = (m: number) => { if (!ringDist[m]) { ringDist[m] = dd + 1; ringQ[tail++] = m; } };
+      if (x > 0) step(i - 1); if (x < w - 1) step(i + 1); if (i >= w) step(i - w); if (i < N - w) step(i + w);
+    }
+    for (let k = 0; k < tail; k++) ringDist[ringQ[k]] = 0;
+    return ring > 0 && light / ring >= 0.02;
+  };
+  const minHole = Math.max(30, Math.round((Math.min(w, h) / 100) ** 2));
+  for (let pass = 0, changed = true; changed && pass < 3; pass++) {   // again, so a hole next to a just-removed hole is seen too
+    changed = false; seen.fill(0);
+    for (let i0 = 0; i0 < N; i0++) {
+      if (removed[i0] || seen[i0] || d[i0] >= GROW) continue;
+      seen[i0] = 1; queue[0] = i0;
+      const n = flood(1, seen, GROW, removed);
+      let sum = 0; for (let k = 0; k < n; k++) sum += d[queue[k]];
+      const mean = sum / n;
+      if (n >= minHole && (mean < HOLE_SURE || (mean < HOLE_MEAN && seesBackground(n)))) { for (let k = 0; k < n; k++) removed[queue[k]] = 1; changed = true; }
+    }
+  }
+  // 3) tiny specks left floating in the removed area (JPEG noise)
+  const speck = Math.max(4, Math.round((Math.min(w, h) / 400) ** 2));
+  seen.fill(0);
+  for (let i0 = 0; i0 < N; i0++) {
+    if (removed[i0] || seen[i0]) continue;
+    seen[i0] = 1; queue[0] = i0;
+    const n = flood(1, seen, Infinity, removed);
+    if (n <= speck) for (let k = 0; k < n; k++) removed[queue[k]] = 1;
+  }
+  // 4) alpha: removed = 0; a kept pixel touching the removed area fades by how close it still is to the background colour
+  const alpha = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    if (removed[i]) continue;
+    const x = i % w;
+    const edge = (x > 0 && removed[i - 1]) || (x < w - 1 && removed[i + 1]) || (i >= w && removed[i - w]) || (i < N - w && removed[i + w]);
+    alpha[i] = edge ? Math.round(Math.min(1, Math.max(0, (d[i] - GROW) / (RAMP_TO - GROW))) * 255) : 255;
+  }
+  return alpha;
+}
+
+/**
+ * `background: false` (default): only the artwork prints; transparent areas get no ink. An image without transparency has its flat
+ *   background removed (see flatBackgroundMask); when there is none to find, the whole image prints as with `background: true`.
  * `background: true`: the whole image prints as a rectangle, background included, on a full white underbase (transparent areas become white).
  */
 export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm: number; icc: Buffer; background?: boolean }): Promise<UvTiffResult> {
@@ -118,12 +211,23 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   const meta = await opened.metadata();
   if (!meta.width || !meta.height) throw new UvTiffError('UNREADABLE', 'The image could not be read');
   const hadTransparency = !!meta.hasAlpha;
-  // 1) sRGB pixels with an alpha channel. A file without transparency: near-white counts as paper (no ink).
-  const src = await opened.toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const toCmyk = cmykConverter(o.icc);
+  // 1) sRGB pixels with an alpha channel (very large sources are scaled down first: the print file is never above UV_MAX_PIXELS)
+  let pipe = opened.toColourspace('srgb').ensureAlpha();
+  if (meta.width * meta.height > 16_000_000) pipe = pipe.resize({ width: Math.floor(meta.width * Math.sqrt(16_000_000 / (meta.width * meta.height))), kernel: 'lanczos3' });
+  const src = await pipe.raw().toBuffer({ resolveWithObject: true });
   const sw = src.info.width, sh = src.info.height, px = src.data;
+  // no transparency in the file: take out its flat background, like the shop does in Photoshop
+  let backgroundRemoved = false;
+  if (!bg && !hadTransparency) {
+    const mask = flatBackgroundMask(px, sw, sh, toCmyk);
+    if (mask) { for (let i = 0, j = 3; i < mask.length; i++, j += 4) px[j] = mask[i]; backgroundRemoved = true; }
+  }
+  const useAlpha = !bg && (hadTransparency || backgroundRemoved);       // otherwise the whole rectangle prints
   const a0 = new Uint8Array(sw * sh);
-  for (let i = 0, j = 0; i < a0.length; i++, j += 4) a0[i] = bg ? 255 : hadTransparency ? px[j + 3] : (Math.min(px[j], px[j + 1], px[j + 2]) > 245 ? 0 : 255);
-  const box = bounds(a0, sw, sh);
+  for (let i = 0, j = 0; i < a0.length; i++, j += 4) a0[i] = useAlpha ? px[j + 3] : 255;
+  // a removed background keeps the full frame (like the shop's Photoshop files), so it lines up with the with-background file
+  const box = backgroundRemoved ? { left: 0, top: 0, width: sw, height: sh } : bounds(a0, sw, sh);
   if (!box) throw new UvTiffError('EMPTY', 'The image has no visible artwork');
   // 2) crop to the artwork, then fill the ordered size (centre crop of any difference in proportions)
   const scale = Math.max(W / box.width, H / box.height);
@@ -132,11 +236,11 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   const fitted = await sharp(px, { raw: { width: sw, height: sh, channels: 4 } }).extract(box)
     .resize(W, H, { fit: 'cover', position: 'centre', kernel: 'lanczos3' }).raw().toBuffer();
   // 3) flatten on white and convert to the press profile
-  const alpha = new Uint8Array(W * H), cmyk = Buffer.alloc(W * H * 4), toCmyk = cmykConverter(o.icc);
+  const alpha = new Uint8Array(W * H), cmyk = Buffer.alloc(W * H * 4);
   for (let i = 0, s = 0, d = 0; i < alpha.length; i++, s += 4, d += 4) {
-    const a = bg ? 255 : hadTransparency ? fitted[s + 3] : (Math.min(fitted[s], fitted[s + 1], fitted[s + 2]) > 245 ? 0 : 255);   // no transparency in the file: near-white is paper
+    const a = useAlpha ? fitted[s + 3] : 255;
     alpha[i] = a;
-    const k = hadTransparency ? fitted[s + 3] / 255 : 1, inv = 255 * (1 - k);
+    const k = hadTransparency || useAlpha ? fitted[s + 3] / 255 : 1, inv = 255 * (1 - k);
     const c = toCmyk(Math.round(fitted[s] * k + inv), Math.round(fitted[s + 1] * k + inv), Math.round(fitted[s + 2] * k + inv));
     cmyk[d] = c[0]; cmyk[d + 1] = c[1]; cmyk[d + 2] = c[2]; cmyk[d + 3] = c[3];
   }
@@ -144,9 +248,8 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   const ink2 = new Uint8Array(W * H);
   for (let i = 0, c = 0; i < ink2.length; i++, c += 4) {
     const a = alpha[i];
-    if (bg) ink2[i] = 255;
-    else if (hadTransparency) { if (a > 5) ink2[i] = Math.max(Math.min(255, cmyk[c] + cmyk[c + 1] + cmyk[c + 2] + cmyk[c + 3]) * a / 255, a); }
-    else { const sum = Math.min(255, cmyk[c] + cmyk[c + 1] + cmyk[c + 2] + cmyk[c + 3]); ink2[i] = sum < 16 ? 0 : sum; }
+    if (!useAlpha) ink2[i] = 255;
+    else if (a > 5) ink2[i] = Math.max(Math.min(255, cmyk[c] + cmyk[c + 1] + cmyk[c + 2] + cmyk[c + 3]) * a / 255, a);
   }
   const ink1 = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -158,9 +261,9 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   // 5) interleave: CMYK premultiplied by alpha (how Photoshop stores transparency), alpha, spot 1, spot 2
   const pixels = Buffer.alloc(W * H * 7);
   for (let i = 0, c = 0, d = 0; i < alpha.length; i++, c += 4, d += 7) {
-    const a = alpha[i], on = bg || !hadTransparency || a > 5;
+    const a = alpha[i], on = !useAlpha || a > 5;
     pixels[d] = on ? (cmyk[c] * a / 255) | 0 : 0; pixels[d + 1] = on ? (cmyk[c + 1] * a / 255) | 0 : 0; pixels[d + 2] = on ? (cmyk[c + 2] * a / 255) | 0 : 0; pixels[d + 3] = on ? (cmyk[c + 3] * a / 255) | 0 : 0;
     pixels[d + 4] = a; pixels[d + 5] = 255 - ink1[i]; pixels[d + 6] = 255 - ink2[i];
   }
-  return { tiff: writeTiff(pixels, W, H, o.icc), widthPx: W, heightPx: H, widthCm: W / DPI * 2.54, heightCm: H / DPI * 2.54, sourceDpi, hadTransparency, croppedMm: Math.max(0, croppedMm) };
+  return { tiff: writeTiff(pixels, W, H, o.icc), widthPx: W, heightPx: H, widthCm: W / DPI * 2.54, heightCm: H / DPI * 2.54, sourceDpi, hadTransparency, backgroundRemoved, croppedMm: Math.max(0, croppedMm) };
 }

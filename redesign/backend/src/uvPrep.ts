@@ -39,7 +39,7 @@ export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number
       const name = `${base}_${r.widthCm.toFixed(1)}x${r.heightCm.toFixed(1)}cm_UV_${background ? 'Background' : 'Transparent'}.tif`;
       const key = `orders/${f.order_id}/${f.item_id}/uv/${f.id}-${name}`;
       await store.write(key, r.tiff, 'image/tiff');
-      made.push({ key, name, bytes: r.tiff.length, meta: { widthCm: Number(r.widthCm.toFixed(2)), heightCm: Number(r.heightCm.toFixed(2)), widthPx: r.widthPx, heightPx: r.heightPx, sourceDpi: r.sourceDpi, lowResolution: r.sourceDpi < 200, croppedMm: r.croppedMm, hadTransparency: r.hadTransparency, background } });
+      made.push({ key, name, bytes: r.tiff.length, meta: { widthCm: Number(r.widthCm.toFixed(2)), heightCm: Number(r.heightCm.toFixed(2)), widthPx: r.widthPx, heightPx: r.heightPx, sourceDpi: r.sourceDpi, lowResolution: r.sourceDpi < 200, croppedMm: r.croppedMm, hadTransparency: r.hadTransparency, backgroundRemoved: r.backgroundRemoved, background } });
     }
     const r = first!;
     const keep = made.map(m => m.key);
