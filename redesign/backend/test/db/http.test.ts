@@ -378,3 +378,23 @@ test('Meta catalogue CSV: BOM, exact columns, KWD prices, absolute links, publis
     assert.ok(['', 'starting_price'].includes(c[13]));
   }
 });
+
+test('coupons: the owner creates a code and checkout accepts it at once; pause, duplicates, owner-only', { skip }, async () => {
+  const own = await staffLogin('owner@example.com'), emp = await staffLogin('staff@example.com');
+  assert.equal((await post('/staff/coupons', { code: 'X1', kind: 'percent', amount: 10 }, emp.cookie)).status, 403);
+  const made = await post('/staff/coupons', { code: 'pd20', kind: 'percent', amount: 20, minSubtotal: 1, perCustomer: 1, endsAt: '2099-12-31' }, own.cookie);
+  assert.equal(made.status, 201);
+  const pd = made.body.coupons.find((c: { code: string }) => c.code === 'PD20');
+  assert.ok(pd && pd.active && pd.amount === 20 && pd.endsAt === '2099-12-31');
+  assert.equal((await post('/staff/coupons', { code: 'PD20', kind: 'percent', amount: 5 }, own.cookie)).status, 409);
+  assert.equal((await post('/staff/coupons', { code: 'BAD', kind: 'percent', amount: 150 }, own.cookie)).status, 400);
+  const body = orderBody('coupon@example.com');
+  const ok = await post('/price', { lines: body.lines, couponCode: 'PD20' });
+  assert.equal(ok.status, 200);
+  assert.ok(Number(ok.body.totals.discount) > 0);
+  await post(`/staff/coupons/${pd.id}`, { code: 'PD20', kind: 'percent', amount: 20, minSubtotal: 1, perCustomer: 1, endsAt: '2099-12-31', active: false }, own.cookie);
+  const off = await post('/price', { lines: body.lines, couponCode: 'PD20' });
+  assert.notEqual(off.status, 200);
+  const del = await app.request(`/staff/coupons/${pd.id}`, { method: 'DELETE', headers: { cookie: own.cookie!, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(del.status, 200);
+});

@@ -744,6 +744,52 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await audit(actor.id, 'product.create', String(out.id), { name: b.name });
     return c.json({ ok: true, ...out }, 201);
   });
+  // ───────────── coupons (Offers & coupons page) ─────────────
+  const couponList = async () => (await pool.query<{ id: number; code: string; kind: 'percent' | 'fixed'; amount: string; min_subtotal: string | null; max_uses: number | null; per_customer: number | null; ends_at: Date | null; active: boolean; used: number }>(
+    `SELECT c.id, c.code::text AS code, c.kind, c.amount, c.min_subtotal, c.max_uses, c.per_customer, c.ends_at, c.active,
+            (SELECT count(*)::int FROM orders o WHERE o.coupon_id = c.id AND o.stage <> 'cancelled' AND NOT o.is_test) AS used
+       FROM coupons c ORDER BY c.active DESC, c.id DESC`)).rows.map(c => ({
+      id: c.id, code: c.code, kind: c.kind, amount: Number(c.amount), minSubtotal: c.min_subtotal == null ? null : Number(c.min_subtotal),
+      maxUses: c.max_uses, perCustomer: c.per_customer, endsAt: c.ends_at ? new Date(c.ends_at.getTime() + 3 * 3600_000).toISOString().slice(0, 10) : null, active: c.active, used: c.used }));
+  const couponBody = z.object({
+    code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,40}$/, 'Use 3 to 40 letters, numbers or dashes'),
+    kind: z.enum(['percent', 'fixed']), amount: z.number().positive().max(100_000),
+    minSubtotal: z.number().min(0).max(100_000).nullable().optional(), maxUses: z.number().int().positive().max(1_000_000).nullable().optional(),
+    perCustomer: z.number().int().positive().max(1000).nullable().optional(), endsAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), active: z.boolean().optional(),
+  }).strict().refine(b => b.kind !== 'percent' || b.amount <= 100, { message: 'A percentage cannot be more than 100' });
+  const endOfKuwaitDay = (d: string | null | undefined) => (d ? `${d}T23:59:59+03:00` : null);
+  app.get('/staff/coupons', async c => { await needOwner(c, 'offers'); return c.json({ coupons: await couponList() }); });
+  app.post('/staff/coupons', async c => {
+    const actor = await needOwner(c, 'offers');
+    const b = couponBody.parse(await c.req.json());
+    if (await isTestCode(b.code)) return c.json({ error: 'CONFLICT', message: 'This code is used for test orders' }, 409);
+    const r = await pool.query(`INSERT INTO coupons (code, kind, amount, min_subtotal, max_uses, per_customer, ends_at, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (code) DO NOTHING RETURNING id`,
+      [b.code, b.kind, b.amount, b.minSubtotal || null, b.maxUses ?? null, b.perCustomer ?? null, endOfKuwaitDay(b.endsAt), b.active ?? true]);
+    if (!r.rowCount) return c.json({ error: 'CONFLICT', message: 'This code already exists' }, 409);
+    await audit(actor.id, 'coupon.create', b.code, { kind: b.kind, amount: b.amount });
+    return c.json({ coupons: await couponList() }, 201);
+  });
+  app.post('/staff/coupons/:id', async c => {
+    const actor = await needOwner(c, 'offers');
+    const id = Number(c.req.param('id'));
+    const b = couponBody.parse(await c.req.json());
+    const r = await pool.query(`UPDATE coupons SET code = $2, kind = $3, amount = $4, min_subtotal = $5, max_uses = $6, per_customer = $7, ends_at = $8, active = $9 WHERE id = $1`,
+      [id, b.code, b.kind, b.amount, b.minSubtotal || null, b.maxUses ?? null, b.perCustomer ?? null, endOfKuwaitDay(b.endsAt), b.active ?? true]).catch(e => { if ((e as { code?: string }).code === '23505') return null; throw e; });
+    if (r === null) return c.json({ error: 'CONFLICT', message: 'This code already exists' }, 409);
+    if (!r.rowCount) throw new FlowError('NOT_FOUND', 'Coupon not found');
+    await audit(actor.id, 'coupon.update', b.code, { active: b.active });
+    return c.json({ coupons: await couponList() });
+  });
+  /** A code that orders already used is switched off rather than deleted, so old orders keep their record. */
+  app.delete('/staff/coupons/:id', async c => {
+    const actor = await needOwner(c, 'offers');
+    const id = Number(c.req.param('id'));
+    const used = (await pool.query('SELECT 1 FROM orders WHERE coupon_id = $1 LIMIT 1', [id])).rowCount;
+    if (used) await pool.query('UPDATE coupons SET active = false WHERE id = $1', [id]);
+    else await pool.query('DELETE FROM coupons WHERE id = $1', [id]);
+    await audit(actor.id, used ? 'coupon.deactivate' : 'coupon.delete', String(id), {});
+    return c.json({ coupons: await couponList(), kept: !!used });
+  });
   // ───────────── client logos ("Trusted by" on the home page) ─────────────
   const clientLogos = async () => (await pool.query<{ id: number; name: string; image: string }>('SELECT id, name, image FROM client_logos ORDER BY position, id')).rows;
   app.get('/client-logos', async c => c.json({ logos: await clientLogos() }));

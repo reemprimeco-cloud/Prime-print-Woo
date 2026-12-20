@@ -18,6 +18,19 @@ import { SendLaterBox } from '../SendLater';
 const DELIVERY_FEE = 2;
 
 /* ============================== CART ============================== */
+/** The server explains a refused code in English; the customer reads it in their language. */
+function couponMsg(m: string, t: (en: string, ar: string) => string) {
+  const min = /Spend at least ([\d.]+) KWD/.exec(m);
+  if (min) return t(`Spend at least ${min[1]} KWD to use this code.`, `أضف منتجات بقيمة ${min[1]} د.ك على الأقل لاستخدام هذا الكود.`);
+  if (/expired/i.test(m)) return t('This code has expired.', 'انتهت صلاحية هذا الكود.');
+  if (/not active/i.test(m)) return t('This code is not active.', 'هذا الكود غير مفعّل.');
+  if (/not valid yet/i.test(m)) return t('This code is not valid yet.', 'هذا الكود لم يبدأ بعد.');
+  if (/fully used/i.test(m)) return t('This code has been fully used.', 'انتهى عدد مرات استخدام هذا الكود.');
+  if (/already used/i.test(m)) return t('You have already used this code.', 'سبق أن استخدمت هذا الكود.');
+  if (/not valid/i.test(m)) return t('This code is not valid.', 'هذا الكود غير صحيح.');
+  return t(m, 'تعذّر التحقق من الكود، حاول مرة أخرى.');
+}
+
 export function CartPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
@@ -29,14 +42,14 @@ export function CartPage() {
   useEffect(() => {
     if (!connected || !coupon || !cart.length) return;
     let live = true;
-    void checkCoupon(coupon, cart).then(r => { if (live && r.err) { setCoupon(null); setCode(''); setCErr(r.err); } });
+    void checkCoupon(coupon, cart).then(r => { if (live && r.err) { setCoupon(null); setCode(''); setCErr(couponMsg(r.err, t)); } });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coupon, cart.length]);
   const apply = async () => {
     const c = code.trim().toUpperCase();
     if (!c) return;
-    if (connected) { const r = await checkCoupon(c, cart); if (r.err) setCErr(r.err); else if (r.test) { setTestCode(c); setCoupon(null); setCode(''); setCErr(''); } else { setCoupon(c); setCErr(''); } return; }
+    if (connected) { const r = await checkCoupon(c, cart); if (r.err) setCErr(couponMsg(r.err, t)); else if (r.test) { setTestCode(c); setCoupon(null); setCode(''); setCErr(''); } else { setCoupon(c); setCErr(''); } return; }
     if (COUPONS[c]) { setCoupon(c); setCErr(''); } else setCErr(t('That code is not valid or has expired.', 'الكود غير صالح أو منتهي الصلاحية.'));
   };
   if (!cart.length) return <div className="wrap page"><Empty title={t('Your cart is empty', 'سلتك فارغة')} body={t('Start with business cards or stickers. Prices update live as you choose.', 'ابدأ ببطاقات الأعمال أو الملصقات، والأسعار تتحدّث مباشرة مع اختياراتك.')} action={<A to="shop" className="btn primary">{t('Browse products', 'تصفّح المنتجات')}</A>} /></div>;

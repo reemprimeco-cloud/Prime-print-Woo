@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Copy, MessageCircle, Plus, Tag } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { findGov } from '../../shared/data';
 import { go } from '../../shared/router';
+import { api } from '../../shared/api';
 import { A, Card, ConfirmModal, Field, Modal, PageHead, Pill, StagePill, Toggle, useAdmin, waLink } from '../ui';
 
 export function CustomersPage() {
@@ -84,47 +85,88 @@ export function CustomerProfile({ id }: { id: number }) {
   );
 }
 
-type Coupon = { code: string; type: 'percent' | 'fixed' | 'delivery'; value: number; min: number; uses: number; limit: number; ends: string; active: boolean };
+type Coupon = { id: number; code: string; kind: 'percent' | 'fixed'; amount: number; minSubtotal: number | null; maxUses: number | null; perCustomer: number | null; endsAt: string | null; active: boolean; used: number };
+type Draft = { id?: number; code: string; kind: 'percent' | 'fixed'; amount: number; minSubtotal: number; maxUses: number; perCustomer: number; endsAt: string; active: boolean };
+const blank: Draft = { code: '', kind: 'percent', amount: 10, minSubtotal: 0, maxUses: 0, perCustomer: 1, endsAt: '', active: true };
+
+/** Real discount codes: what is saved here is exactly what checkout accepts. */
 export function OffersPage() {
   const { t } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { notify } = useAdmin();
-  const [list, setList] = useState<Coupon[]>([
-    { code: 'PRIME10', type: 'percent', value: 10, min: 0, uses: 84, limit: 500, ends: '2026-12-31', active: true },
-    { code: 'WELCOME5', type: 'percent', value: 5, min: 10, uses: 212, limit: 0, ends: '2027-06-30', active: true },
-    { code: 'FREEDEL', type: 'delivery', value: 0, min: 25, uses: 41, limit: 200, ends: '2026-12-20', active: true },
-    { code: 'RAMADAN3', type: 'fixed', value: 3, min: 20, uses: 300, limit: 300, ends: '2026-03-30', active: false },
-  ]);
-  const [open, setOpen] = useState(false);
-  const [f, setF] = useState<Coupon>({ code: '', type: 'percent', value: 10, min: 0, uses: 0, limit: 100, ends: '2027-01-31', active: true });
-  const label = (c: Coupon) => c.type === 'percent' ? `${c.value}%` : c.type === 'fixed' ? money(c.value) : t('Free delivery', 'توصيل مجاني');
+  const { notify, live } = useAdmin();
+  const [list, setList] = useState<Coupon[] | null>(null);
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const [f, setF] = useState<Draft>(blank);
+  const [askDel, setAskDel] = useState<Coupon | null>(null);
+  const load = useCallback(() => { if (!live) { setList([]); return; } api.get<{ coupons: Coupon[] }>('/staff/coupons').then(r => setList(r.coupons)).catch(e => { setList([]); notify(e instanceof Error ? e.message : 'Could not load'); }); }, [live, notify]);
+  useEffect(load, [load]);
+
+  const body = (d: Draft) => ({ code: d.code, kind: d.kind, amount: d.amount, minSubtotal: d.minSubtotal || null, maxUses: d.maxUses || null, perCustomer: d.perCustomer || null, endsAt: d.endsAt || null, active: d.active });
+  const draftOf = (c: Coupon): Draft => ({ id: c.id, code: c.code, kind: c.kind, amount: c.amount, minSubtotal: c.minSubtotal ?? 0, maxUses: c.maxUses ?? 0, perCustomer: c.perCustomer ?? 0, endsAt: c.endsAt ?? '', active: c.active });
+  const save = async () => {
+    setBusy(true); setErr('');
+    try {
+      const r = f.id ? await api.post<{ coupons: Coupon[] }>(`/staff/coupons/${f.id}`, body(f)) : await api.post<{ coupons: Coupon[] }>('/staff/coupons', body(f));
+      setList(r.coupons); setOpen(false); notify(f.id ? t('Code saved', 'تم حفظ الكود') : t(`${f.code} is live at checkout`, `الكود ${f.code} يعمل الآن عند الدفع`));
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Could not save'); }
+    setBusy(false);
+  };
+  const toggle = async (c: Coupon, active: boolean) => {
+    setList(l => l!.map(x => (x.id === c.id ? { ...x, active } : x)));
+    try { setList((await api.post<{ coupons: Coupon[] }>(`/staff/coupons/${c.id}`, body({ ...draftOf(c), active }))).coupons); notify(active ? t(`${c.code} is on`, `تم تفعيل ${c.code}`) : t(`${c.code} is paused`, `تم إيقاف ${c.code}`)); }
+    catch (e) { notify(e instanceof Error ? e.message : 'Could not save'); load(); }
+  };
+  const copy = async (code: string) => {
+    try { await navigator.clipboard.writeText(code); }
+    catch { const ta = Object.assign(document.createElement('textarea'), { value: code }); document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+    notify(t(`${code} copied`, `تم نسخ ${code}`));
+  };
+  const remove = async (c: Coupon) => {
+    setBusy(true);
+    try { const r = await api.del<{ coupons: Coupon[]; kept: boolean }>(`/staff/coupons/${c.id}`); setList(r.coupons); notify(r.kept ? t('Used on orders, so it was paused instead of deleted', 'استُخدم في طلبات، لذلك أُوقف بدل حذفه') : t('Code deleted', 'تم حذف الكود')); }
+    catch (e) { notify(e instanceof Error ? e.message : 'Could not delete'); }
+    setBusy(false); setAskDel(null);
+  };
+  const label = (c: Coupon) => (c.kind === 'percent' ? `${c.amount}%` : money(c.amount));
+  const expired = (c: Coupon) => !!c.endsAt && c.endsAt < new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
+
   return (
     <>
-      <PageHead title={t('Offers & coupons', 'العروض والكوبونات')} sub={t('Codes customers type at checkout.', 'أكواد يكتبها العميل عند الدفع.')} actions={<button type="button" className="btn primary" onClick={() => setOpen(true)}><Plus size={16} />{t('New coupon', 'كوبون جديد')}</button>} />
+      <PageHead title={t('Offers & coupons', 'العروض والكوبونات')} sub={t('Codes customers type at checkout. What you save here works straight away.', 'أكواد يكتبها العميل عند الدفع. ما تحفظه هنا يعمل فوراً.')}
+        actions={<button type="button" className="btn primary" onClick={() => { setF(blank); setErr(''); setOpen(true); }}><Plus size={16} />{t('New coupon', 'كوبون جديد')}</button>} />
+      {list && !list.length && <Card><p className="muted">{t('No codes yet.', 'لا توجد أكواد بعد.')}</p></Card>}
       <div className="coupons">
-        {list.map((c, i) => (
-          <div key={c.code} className={`coupon ${c.active ? '' : 'off'}`}>
-            <div className="cp-top"><span className="cp-code"><Tag size={15} />{c.code}</span><button type="button" className="ibtn" aria-label={t('Copy code', 'نسخ الكود')} onClick={() => notify(t('Copied', 'تم النسخ'))}><Copy size={15} /></button></div>
+        {(list ?? []).map(c => (
+          <div key={c.id} className={`coupon ${c.active && !expired(c) ? '' : 'off'}`}>
+            <div className="cp-top"><span className="cp-code"><Tag size={15} />{c.code}</span>
+              <button type="button" className="ibtn" aria-label={t('Copy code', 'نسخ الكود')} onClick={() => void copy(c.code)}><Copy size={15} /></button></div>
             <b className="cp-val num">{label(c)}</b>
-            <small className="muted">{c.min ? t(`On orders over ${money(c.min)}`, `للطلبات فوق ${money(c.min)}`) : t('Any order', 'أي طلب')} · {t('ends', 'ينتهي')} {date(c.ends)}</small>
-            <div className="cp-bar"><i style={{ width: c.limit ? `${Math.min(100, (c.uses / c.limit) * 100)}%` : '30%' }} /></div>
-            <small className="muted num">{c.uses}{c.limit ? ` / ${c.limit}` : ''} {t('used', 'استخدام')}</small>
-            <Toggle checked={c.active} onChange={v => setList(l => l.map((x, k) => (k === i ? { ...x, active: v } : x)))} label={c.active ? t('Active', 'فعّال') : t('Paused', 'متوقف')} />
+            <small className="muted">{c.minSubtotal ? t(`On orders from ${money(c.minSubtotal)}`, `للطلبات من ${money(c.minSubtotal)}`) : t('Any order', 'أي طلب')}{c.perCustomer ? ` · ${t(`${c.perCustomer}× per customer`, `${c.perCustomer} مرة لكل عميل`)}` : ''} · {c.endsAt ? <>{expired(c) ? t('ended', 'انتهى') : t('ends', 'ينتهي')} {date(c.endsAt)}</> : t('no end date', 'بدون تاريخ انتهاء')}</small>
+            {c.maxUses ? <div className="cp-bar"><i style={{ width: `${Math.min(100, (c.used / c.maxUses) * 100)}%` }} /></div> : null}
+            <small className="muted num">{c.used}{c.maxUses ? ` / ${c.maxUses}` : ''} {t('used', 'استخدام')}</small>
+            <Toggle checked={c.active} onChange={v => void toggle(c, v)} label={c.active ? (expired(c) ? t('Active, but ended', 'مفعّل لكنه منتهي') : t('Active', 'فعّال')) : t('Paused', 'متوقف')} />
+            <div className="btns"><button type="button" className="btn ghost sm" onClick={() => { setF(draftOf(c)); setErr(''); setOpen(true); }}>{t('Edit', 'تعديل')}</button>
+              <button type="button" className="btn ghost sm danger-t" onClick={() => setAskDel(c)}>{t('Delete', 'حذف')}</button></div>
           </div>
         ))}
       </div>
-      <Modal open={open} onClose={() => setOpen(false)} title={t('New coupon', 'كوبون جديد')}
-        footer={<><button type="button" className="btn ghost" onClick={() => setOpen(false)}>{t('Cancel', 'إلغاء')}</button><button type="button" className="btn primary" disabled={f.code.length < 3} onClick={() => { setList(l => [{ ...f, code: f.code.toUpperCase() }, ...l]); setOpen(false); notify(t('Coupon created', 'تم إنشاء الكوبون')); }}>{t('Create', 'إنشاء')}</button></>}>
+      <Modal open={open} onClose={() => setOpen(false)} title={f.id ? t(`Edit ${f.code}`, `تعديل ${f.code}`) : t('New coupon', 'كوبون جديد')}
+        footer={<><button type="button" className="btn ghost" onClick={() => setOpen(false)}>{t('Cancel', 'إلغاء')}</button><button type="button" className="btn primary" disabled={busy || f.code.length < 3 || !(f.amount > 0)} onClick={() => void save()}>{busy ? t('Saving…', 'جارٍ الحفظ…') : t('Save code', 'حفظ الكود')}</button></>}>
         <div className="form">
-          <Field label={t('Code', 'الكود')}><input className="inp" dir="ltr" value={f.code} onChange={e => setF({ ...f, code: e.target.value.toUpperCase().replace(/\s/g, '') })} placeholder="EID15" /></Field>
-          <Field label={t('Type', 'النوع')}><select className="inp" value={f.type} onChange={e => setF({ ...f, type: e.target.value as Coupon['type'] })}><option value="percent">{t('Percent off', 'نسبة خصم')}</option><option value="fixed">{t('Fixed KWD off', 'مبلغ ثابت')}</option><option value="delivery">{t('Free delivery', 'توصيل مجاني')}</option></select></Field>
-          {f.type !== 'delivery' && <Field label={f.type === 'percent' ? '%' : t('KWD', 'د.ك')}><input className="inp num" type="number" value={f.value} onChange={e => setF({ ...f, value: +e.target.value })} /></Field>}
-          <Field label={t('Minimum order (KWD)', 'الحد الأدنى للطلب (د.ك)')}><input className="inp num" type="number" value={f.min} onChange={e => setF({ ...f, min: +e.target.value })} /></Field>
-          <Field label={t('Usage limit (0 = unlimited)', 'حد الاستخدام (0 = بلا حد)')}><input className="inp num" type="number" value={f.limit} onChange={e => setF({ ...f, limit: +e.target.value })} /></Field>
-          <Field label={t('Ends', 'ينتهي')}><input className="inp" type="date" value={f.ends} onChange={e => setF({ ...f, ends: e.target.value })} /></Field>
+          <Field label={t('Code', 'الكود')}><input className="inp" dir="ltr" value={f.code} maxLength={40} onChange={e => setF({ ...f, code: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '') })} placeholder="EID15" /></Field>
+          <Field label={t('Type', 'النوع')}><select className="inp" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value as Draft['kind'] })}><option value="percent">{t('Percent off', 'نسبة خصم')}</option><option value="fixed">{t('Amount off (KWD)', 'مبلغ خصم (د.ك)')}</option></select></Field>
+          <Field label={f.kind === 'percent' ? t('Percent', 'النسبة %') : t('Amount (KWD)', 'المبلغ (د.ك)')}><input className="inp num" type="number" min={0} step={f.kind === 'percent' ? 1 : 0.5} value={f.amount} onChange={e => setF({ ...f, amount: +e.target.value })} /></Field>
+          <Field label={t('Minimum order (KWD, 0 = none)', 'الحد الأدنى للطلب (د.ك، 0 = بدون)')}><input className="inp num" type="number" min={0} value={f.minSubtotal} onChange={e => setF({ ...f, minSubtotal: +e.target.value })} /></Field>
+          <Field label={t('Uses per customer (0 = unlimited)', 'مرات الاستخدام لكل عميل (0 = بلا حد)')}><input className="inp num" type="number" min={0} value={f.perCustomer} onChange={e => setF({ ...f, perCustomer: Math.max(0, Math.round(+e.target.value)) })} /></Field>
+          <Field label={t('Total uses (0 = unlimited)', 'إجمالي مرات الاستخدام (0 = بلا حد)')}><input className="inp num" type="number" min={0} value={f.maxUses} onChange={e => setF({ ...f, maxUses: Math.max(0, Math.round(+e.target.value)) })} /></Field>
+          <Field label={t('Last day (optional)', 'آخر يوم (اختياري)')}><input className="inp" type="date" value={f.endsAt} onChange={e => setF({ ...f, endsAt: e.target.value })} /></Field>
         </div>
+        {err && <p className="field-err small" role="alert">{err}</p>}
       </Modal>
+      <ConfirmModal open={!!askDel} onClose={() => setAskDel(null)} busy={busy} busyLabel={t('Deleting…', 'جارٍ الحذف…')} title={t(`Delete ${askDel?.code ?? ''}?`, `حذف ${askDel?.code ?? ''}؟`)} confirmLabel={t('Delete code', 'حذف الكود')}
+        body={<p>{t('Customers will no longer be able to use it. If orders already used it, it is paused instead so their records stay intact.', 'لن يتمكن العملاء من استخدامه. وإذا استُخدم في طلبات سابقة، يُوقف بدل حذفه حتى تبقى سجلاتها كما هي.')}</p>}
+        onConfirm={() => { if (askDel) void remove(askDel); }} />
     </>
   );
 }
