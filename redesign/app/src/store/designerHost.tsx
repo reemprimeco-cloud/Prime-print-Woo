@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
 import { useLang } from '../shared/i18n';
 
 /**
@@ -45,7 +44,6 @@ export function DesignerModal({ productId, size, designId, order, onReady, onClo
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="designer-modal" role="dialog" aria-modal="true" aria-label={t('Prime Designer', 'مصمم برايم')}>
-      <button type="button" className="designer-x" onClick={onClose} aria-label={t('Close the designer', 'إغلاق المصمم')}><X size={20} /></button>
       <iframe ref={frame} src={`/designer/index.html?${q.toString()}`} title={t('Prime Designer', 'مصمم برايم')} allow="clipboard-write" />
     </div>
   );
