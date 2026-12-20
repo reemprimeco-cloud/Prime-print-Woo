@@ -13,7 +13,7 @@ export function CategoryWheel({ onOpen, onAll, active }: { onOpen: (id: string) 
   const { t, tx, lang } = useLang();
   const reduce = useReducedMotion();
   const rtl = lang === 'ar';
-  const items = useMemo(() => categories.filter(c => !c.parent && c.count > 0 && c.img).slice(0, 12), [categories.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const items = useMemo(() => categories.filter(c => !c.parent && c.count > 0 && c.img), [categories.length]);   // eslint-disable-line react-hooks/exhaustive-deps
   const n = items.length;
   const step = 360 / Math.max(n, 1);
   const stage = useRef<HTMLDivElement>(null);
