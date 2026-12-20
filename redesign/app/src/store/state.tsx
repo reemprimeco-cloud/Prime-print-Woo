@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, connected } from '../shared/api';
 import { restoreUploads, savedUploads, useUploadsVersion, type SavedUpload } from './uploads';
+import { pushSignedIn, pushSignedOut } from './nativeApp';
 import { defaultOnServer, errorText, loadAddresses, removeFromServer, saveToServer, serverId } from './addressBook';
 import { track } from '../shared/track';
 import type { L10n } from '../shared/i18n';
@@ -159,6 +160,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!connected) return;
     api.get<{ customer: { name: string | null; email: string; phone: string | null } }>('/me')
+      
+      .then(r => { pushSignedIn(); return r; })
       .then(r => setUser({ name: r.customer.name || r.customer.email.split('@')[0], email: r.customer.email, phone: (r.customer.phone ?? '').replace(/^\+965/, ''), via: 'email-code' }))
       .catch(() => undefined);
   }, []);
@@ -177,8 +180,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       add: (p, sel, artwork, custom) => { track('AddToCart', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: custom?.total ?? p.tiers[0]?.[1] ?? 0 }); setCart(c => [...c, { key: `${p.id}-${Date.now()}`, productId: p.id, sel: { ...sel }, artwork, custom }]); },
       remove: key => setCart(c => c.filter(l => l.key !== key)),
       clear: () => { setCart([]); setCoupon(null); },
-      signIn: u => setUser(u),
-      signOut: () => { setUser(null); if (connected) void api.post('/auth/logout', {}).catch(() => undefined); },
+      signIn: u => { setUser(u); pushSignedIn(); },
+      signOut: () => { pushSignedOut(); setUser(null); if (connected) void api.post('/auth/logout', {}).catch(() => undefined); },
       reorder: async (number, token) => {
         const r = await api.post<ReorderResponse>(`/orders/${encodeURIComponent(number)}/reorder${token ? `?token=${encodeURIComponent(token)}` : ''}`, {});
         const stamp = Date.now();

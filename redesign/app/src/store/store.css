@@ -835,3 +835,34 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .pin-ok a { text-decoration: underline; }
 .pin .warn-t { color: #9a5b00; margin: 0; }
 @media (max-width: 520px) { .pin-map { height: 220px; } }
+
+/* ---------- inside the Prime iPhone app (html.in-app) ---------- */
+/* the bottom bar looks and behaves like iOS: more see-through, hairline, filled active icon, red badge, no web dot */
+.in-app .tabbar { display: flex; background: rgba(249, 250, 252, .72); backdrop-filter: saturate(1.8) blur(20px); -webkit-backdrop-filter: saturate(1.8) blur(20px); border-top: .5px solid rgba(0, 0, 0, .14); padding-top: 4px; }
+.in-app .tabbar a { font-size: 10.5px; gap: 3px; color: #8a97ab; -webkit-tap-highlight-color: transparent; transition: transform .12s; }
+.in-app .tabbar a:active { transform: scale(.9); }
+.in-app .tabbar a.on { color: var(--navy); font-weight: 600; }
+.in-app .tabbar a.on svg { fill: currentColor; fill-opacity: .14; }
+.in-app .tb-dot { display: none; }
+.in-app .tb-n { background: #e5484d; }
+.in-app { -webkit-touch-callout: none; }
+.in-app body { overscroll-behavior-y: contain; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]).in-app .tabbar { background: rgba(20, 26, 38, .72); border-top-color: rgba(255, 255, 255, .12); } }
+/* pull to refresh */
+.ptr { position: fixed; top: calc(env(safe-area-inset-top, 0px) - 30px); left: 50%; margin-left: -18px; width: 36px; height: 36px; border-radius: 50%; background: var(--surface, #fff); box-shadow: 0 2px 10px rgba(0, 0, 0, .15); display: grid; place-items: center; z-index: 60; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.ptr i { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid #c7d3e2; border-top-color: var(--navy, #0b1f3a); transition: transform .2s; }
+.ptr.ready i { transform: rotate(180deg); }
+.ptr.spin i { animation: ptr-spin .7s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ptr.spin i { animation: none; } }
+/* no internet */
+.offline { position: fixed; inset: 0; z-index: 90; background: var(--bg, #f6f8fb); display: grid; place-items: center; padding: 24px; text-align: center; }
+.offline[hidden] { display: none; }
+.off-in { display: grid; gap: 12px; justify-items: center; max-width: 320px; }
+.off-ring { width: 72px; height: 72px; border-radius: 50%; background: var(--soft, #eef3f9); color: var(--navy, #0b1f3a); display: grid; place-items: center; }
+.off-in b { font-size: 18px; }
+.off-in p { margin: 0; color: var(--ink-3, #5b6b85); }
+/* product title with the share button */
+.pdp-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.pdp-title h1 { flex: 1; }
+.share-btn { flex: none; margin-top: 4px; }

@@ -57,6 +57,14 @@ PROVIDERS.push({ id: 'testorders', name: 'Test orders', usedBy: 'testing',
 PROVIDERS.push({ id: 'googlemaps', name: 'Google Maps', usedBy: 'website',
   purpose: { en: 'Shows a Google map at checkout so the customer can pin the delivery location. Use a browser key restricted to primekw.net and the Maps JavaScript API. Without a key the checkout shows a free OpenStreetMap map instead.', ar: 'يعرض خريطة جوجل عند الدفع ليحدد العميل موقع التوصيل. استخدمي مفتاح متصفح مقيّداً بـ primekw.net وبواجهة Maps JavaScript API. بدون مفتاح تظهر خريطة OpenStreetMap المجانية.' },
   fields: [{ key: 'browser_key', label: { en: 'Browser API key (starts with AIza)', ar: 'مفتاح API للمتصفح (يبدأ بـ AIza)' }, placeholder: 'AIza…' }] });
+PROVIDERS.push({ id: 'apns', name: 'Apple push (iPhone app)', usedBy: 'website',
+  purpose: { en: 'Push notifications to the Prime iPhone app: "we received your order" and "your order is complete". In developer.apple.com > Keys, create a key with Apple Push Notifications service (APNs), download the .p8 file once, and paste its whole text here.', ar: 'إشعارات تطبيق Prime على الآيفون: «تم استلام طلبك» و«طلبك اكتمل». من developer.apple.com ثم Keys أنشئي مفتاحاً مع خدمة Apple Push Notifications (APNs)، حمّلي ملف ‎.p8 مرة واحدة، والصقي نصه كاملاً هنا.' },
+  fields: [
+    { key: 'key_id', label: { en: 'Key ID (10 characters)', ar: 'Key ID (10 خانات)' }, placeholder: 'ABC123DEFG' },
+    { key: 'team_id', label: { en: 'Team ID (10 characters)', ar: 'Team ID (10 خانات)' }, placeholder: 'XYZ987TEAM' },
+    { key: 'private_key', label: { en: 'The .p8 key (whole text)', ar: 'مفتاح ‎.p8 (النص كاملاً)' }, secret: true },
+    { key: 'environment', label: { en: 'Builds', ar: 'النسخ' }, options: ['production', 'sandbox'] },
+  ] });
 export const providerDef = (id: string) => PROVIDERS.find(p => p.id === id);
 
 const TTL_MS = 30_000;

@@ -4,7 +4,8 @@ import { beginUpload, UploadBar } from '../uploads';
 import { track } from '../../shared/track';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
-import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, ShieldCheck, Truck, Upload } from 'lucide-react';
+import { haptic, inApp } from '../nativeApp';
+import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { categories, defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
 import { DEEMA_MIN } from '../../shared/config';
@@ -179,7 +180,7 @@ export default function ProductPage({ slug }: { slug: string }) {
 
         <div className="pdp-main">
           {p.badge && <span className="badge static">{tx(p.badge)}</span>}
-          <h1>{tx(p.name)}</h1>
+          <div className="pdp-title"><h1>{tx(p.name)}</h1><ShareButton title={tx(p.name)} slug={p.slug} /></div>
           <p className="lead muted">{tx(p.short)}</p>
           <ul className="pdp-meta">
             {kind !== 'digital' && <li><Clock size={16} />{p.proof ? t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`) : t(`Ready ${p.turnaround} working days after we check your file`, `جاهز خلال ${p.turnaround} أيام عمل من مراجعة ملفك`)}</li>}
@@ -383,4 +384,18 @@ export default function ProductPage({ slug }: { slug: string }) {
       </section>
     </div>
   );
+}
+
+/** Share a product (the phone's share sheet; copies the link where there is none). */
+function ShareButton({ title, slug }: { title: string; slug: string }) {
+  const { t } = useLang();
+  const { showToast } = useStore();
+  if (typeof navigator.share !== 'function' && !inApp()) return null;
+  const url = `${location.origin}/product/${encodeURIComponent(slug)}/`;
+  const share = async () => {
+    haptic();
+    try { if (typeof navigator.share === 'function') { await navigator.share({ title, url }); return; } } catch (e) { if ((e as Error)?.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(url); showToast(t('Link copied', 'تم نسخ الرابط')); } catch { showToast(url); }
+  };
+  return <button type="button" className="icon-btn share-btn" onClick={() => { void share(); }} aria-label={t('Share this product', 'مشاركة المنتج')}><Share size={19} /></button>;
 }

@@ -33,6 +33,7 @@ import { metaCatalogRows, toCsv } from '../marketing/metaCsv.ts';
 import { categoryLanding, productLanding, renderLanding, ROBOTS, SITE, sitemapXml, type Landing } from '../seo.ts';
 import { importProductTexts } from '../importTexts.ts';
 import { prepareUvFile } from '../uvPrep.ts';
+import { apnsConfig, deadToken, flushPush, sendPush, TOKEN_RE } from '../apns.ts';
 import { AddressError, addAddress, listAddresses, removeAddress, setDefaultAddress, updateAddress } from '../addresses.ts';
 import { checkStaffFileLink, staffFileLink } from '../staffFileLink.ts';
 import { preparePopFiles } from '../popPrep.ts';
@@ -264,9 +265,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const pushDeps = () => (config.settings ? { pool, settings: config.settings, subject: config.payments?.publicUrl ?? config.marketing?.siteUrl ?? 'https://primekw.net' } : null);
   /** Tells staff phones about a new paid order (once per order). Never in the way of the payment. */
   const alertStaff = async (orderId: number) => { const d = pushDeps(); if (!d) return; try { await Promise.race([alertNewOrder(d, orderId), new Promise(r => setTimeout(r, 9_000))]); } catch (e) { console.error('order alert failed', e instanceof Error ? e.message : e); } };
-  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await Promise.all([toQuickBooks(), toPrimeFlow(), alertStaff(orderId)]); };
+  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await flushPhones(); await Promise.all([toQuickBooks(), toPrimeFlow(), alertStaff(orderId)]); };
   /** Sends whatever the order flow queued. Never lets an email problem break the request that triggered it. */
   const flushMail = async () => { try { await config.mail?.flush(); } catch (e) { console.error('email flush failed', e instanceof Error ? e.message : e); } };
+  const flushPhones = async () => { if (!config.settings) return; try { await flushPush(pool, config.settings); } catch (e) { console.error('push flush failed', e instanceof Error ? e.message : e); } };
 
   // ───────────── customer sign-in: email code, password, Apple ─────────────
   app.post('/auth/code/request', async c => {
@@ -367,6 +369,30 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!b.data.lines.length) await pool.query('DELETE FROM carts WHERE id = $1 OR ($2::bigint IS NOT NULL AND customer_id = $2)', [id, who]);
     else await pool.query(`INSERT INTO carts (id, customer_id, data, updated_at) VALUES ($1, $2, $3, now())
       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, customer_id = coalesce(EXCLUDED.customer_id, carts.customer_id), updated_at = now()`, [id, who, json]);
+    return c.json({ ok: true });
+  });
+  // ───────────── the Prime iPhone app: its push token, linked to the signed-in customer and to orders placed on the phone ─────────────
+  const devToken = z.string().trim().toLowerCase().regex(TOKEN_RE, 'Not a valid device token');
+  app.post('/app/push-token', async c => {
+    if (limited(c, 'push-token', 20)) return tooMany(c);
+    const b = z.object({ token: devToken, language: z.enum(['ar', 'en']).default('ar') }).strict().parse(await c.req.json());
+    const who = await customerId(c);
+    await pool.query(`INSERT INTO push_devices (apns_token, customer_id, language) VALUES ($1, $2, $3)
+      ON CONFLICT (apns_token) DO UPDATE SET customer_id = coalesce(EXCLUDED.customer_id, push_devices.customer_id), language = EXCLUDED.language, last_seen = now()`, [b.token, who, b.language]);
+    return c.json({ ok: true });
+  });
+  /** On sign-out the phone stops getting that account's notifications (orders it placed itself keep theirs). */
+  app.post('/app/push-token/forget', async c => {
+    const b = z.object({ token: devToken }).strict().parse(await c.req.json());
+    await pool.query('UPDATE push_devices SET customer_id = NULL WHERE apns_token = $1', [b.token]);
+    return c.json({ ok: true });
+  });
+  app.post('/orders/:number/push', async c => {
+    if (limited(c, 'push-token', 20)) return tooMany(c);
+    const { o } = await orderFor(c, c.req.param('number'), false);
+    const b = z.object({ token: devToken }).strict().parse(await c.req.json());
+    const d = (await pool.query<{ id: number }>("INSERT INTO push_devices (apns_token) VALUES ($1) ON CONFLICT (apns_token) DO UPDATE SET last_seen = now() RETURNING id", [b.token])).rows[0];
+    await pool.query('INSERT INTO order_push_devices (order_id, device_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [o.id, d.id]);
     return c.json({ ok: true });
   });
   /** The customer deletes their own account (required for apps on the App Store). Orders stay for accounting, without their personal data. */
@@ -506,7 +532,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       await simulatePaid(db, o.id);
       return true;
     });
-    if (settled) { await flushMail(); await alertStaff(o.id); }
+    if (settled) { await flushMail(); await flushPhones(); await alertStaff(o.id); }
     return c.json({ ok: true });
   });
   app.post('/orders/:number/cancel', async c => {
@@ -741,7 +767,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { actor } = await requireStaff(c);
     const b = moveBody.parse(await c.req.json());
     const moved = await withTx(pool, db => advance(db, actor, Number(c.req.param('id')), b as never));
-    await flushMail();
+    await flushMail(); await flushPhones();
     return c.json(moved);
   });
   /** Sends the order's emails again (customer, owners, or both): for checking how they look, or when one went missing. */
@@ -763,7 +789,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { actor } = await requireStaff(c);
     const { storageKey } = z.object({ storageKey: z.string().min(1).max(300) }).parse(await c.req.json());
     const sent = await withTx(pool, db => sendProof(db, actor, Number(c.req.param('id')), storageKey));
-    await flushMail();
+    await flushMail(); await flushPhones();
     return c.json(sent);
   });
   app.post('/staff/orders/:id/proof/decision', async c => {
@@ -1281,9 +1307,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.get('/internal/send-notifications', async c => {
     if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
     const orders = (await config.mail?.flush()) ?? { sent: 0, failed: 0 };
+    const push = config.settings ? await flushPush(pool, config.settings).catch(e => ({ error: String(e).slice(0, 200) })) : null;
     const announcements = [];
     for (const a of (await pool.query<{ slug: string }>('SELECT slug FROM announcements WHERE released ORDER BY id')).rows) announcements.push(await loadAnn(a.slug).then(() => sendAnnouncementBatch(announceDeps(a.slug), a.slug)).catch(e => ({ slug: a.slug, error: String(e).slice(0, 200) })));
-    return c.json({ orders, announcements });
+    return c.json({ orders, push, announcements });
   });
   app.get('/internal/purge-files', async c => {
     if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
@@ -1436,6 +1463,14 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { settings } = await needSettings(c);
     if (limited(c, 'integrations', 30)) return tooMany(c);
     const id = c.req.param('provider');
+    if (id === 'apns') {
+      // a made-up device: Apple answers BadDeviceToken when the key is right, InvalidProviderToken when it is not
+      const cfg = await apnsConfig(settings);
+      if (!cfg) return c.json({ mode: null, results: [{ name: 'Key', ok: false, message: 'Enter the Key ID, Team ID and the .p8 key first' }] });
+      const [r] = await sendPush(cfg, ['0'.repeat(64)], { title: 'Test', body: 'Test' });
+      const keyOk = deadToken(r) || r.ok;
+      return c.json({ mode: cfg.production ? 'production' : 'sandbox', results: [{ name: 'Apple push', ok: keyOk, message: keyOk ? 'Apple accepted the key' : `Apple refused: ${r.reason ?? r.status}` }] });
+    }
     if (!config.payments || (id !== 'upayments' && id !== 'deema')) throw new FlowError('NOT_FOUND', 'No test for this integration');
     const keys = await settings.values(id);
     const results = id === 'upayments' ? await testUpayments(config.payments.fetch, keys) : await testDeema(config.payments.fetch, keys);

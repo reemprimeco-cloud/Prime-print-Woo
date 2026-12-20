@@ -7,6 +7,7 @@ import { go } from '../../shared/router';
 import { plural } from '../../shared/plural';
 import { A, Arrow, Deema, Empty, WaLink } from '../ui';
 import LocationPin, { type Pin } from '../LocationPin';
+import { haptic, linkOrderToPhone } from '../nativeApp';
 import { COUPONS, lineView, productById, useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
@@ -202,6 +203,8 @@ export function CheckoutPage() {
         setStep('');
       }
       setLastOrder({ number: order.number, total: order.total, method: f.pay === 'deema' && !testCode ? 'deema' : 'upayments', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken, test: !!order.test, uploadFailed: failed.filter(Boolean), sendLater: later.filter(Boolean) });
+      haptic('success');
+      void linkOrderToPhone(order.number, order.accessToken);   // the Prime app: notifications for this order come to this phone
       clear();
       if (order.test) {
         await api.post(`/orders/${encodeURIComponent(order.number)}/test-complete?token=${encodeURIComponent(order.accessToken)}`, {}).catch(() => undefined);

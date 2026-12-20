@@ -580,11 +580,13 @@ CREATE TABLE notifications (                                -- every email / Wha
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE push_devices (
+CREATE TABLE push_devices (                                -- iPhones running the Prime app that allowed notifications
   id          bigserial PRIMARY KEY,
-  customer_id bigint NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  customer_id bigint REFERENCES customers(id) ON DELETE CASCADE,   -- null for a guest: then it is linked to their orders below
   apns_token  text UNIQUE NOT NULL,
-  created_at  timestamptz NOT NULL DEFAULT now()
+  language    text NOT NULL DEFAULT 'ar' CHECK (language IN ('ar', 'en')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  last_seen   timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE settings (                                    -- store phone, shipping defaults, toggles; secrets live in the environment, not here
@@ -757,3 +759,10 @@ CREATE TABLE carts (
 );
 CREATE INDEX carts_customer_idx ON carts(customer_id, updated_at DESC) WHERE customer_id IS NOT NULL;
 CREATE INDEX carts_updated_idx ON carts(updated_at);
+
+-- which phone gets the push notifications of an order (a guest's order has no account to find the phone by)
+CREATE TABLE order_push_devices (
+  order_id  bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  device_id bigint NOT NULL REFERENCES push_devices(id) ON DELETE CASCADE,
+  PRIMARY KEY (order_id, device_id)
+);

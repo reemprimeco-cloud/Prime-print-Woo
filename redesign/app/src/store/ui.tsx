@@ -1,3 +1,4 @@
+import { haptic } from './nativeApp';
 import { DEEMA_MIN } from '../shared/config';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -240,7 +241,7 @@ export function TabBar({ route }: { route: string[] }) {
   return (
     <nav className="tabbar only-m" aria-label={t('App navigation', 'تنقّل التطبيق')}>
       {tabs.map(x => (
-        <A key={x.l} to={x.to} className={x.on ? 'on' : ''} aria-current={x.on ? 'page' : undefined}>
+        <A key={x.l} to={x.to} className={x.on ? 'on' : ''} aria-current={x.on ? 'page' : undefined} onClick={() => haptic()}>
           <span className="tb-i">{x.icon}{x.n ? <span className="tb-n num">{x.n}</span> : null}</span>
           <span>{x.l}</span>
           {x.on && <motion.i layoutId="tab-dot" className="tb-dot" />}

@@ -26,6 +26,7 @@ import PaymentResultPage from './pages/PaymentResult';
 import DownloadsPage from './pages/Downloads';
 import { initTracking, trackPage } from '../shared/track';
 import { ConsentBanner } from './ui';
+import { initApp } from './nativeApp';
 
 function Router() {
   const r = useRoute();
@@ -79,6 +80,7 @@ initRadioKeys();
 initDigits();
 // Connected site: load the real catalogue first. If the server is unreachable, say so instead of showing sample data as if it were real.
 void initTracking();
+initApp();
 const boot = connected ? hydrateCatalog() : Promise.resolve();
 boot.then(() => start(), () => { document.getElementById('root')!.innerHTML = '<p style="font:16px system-ui;padding:32px">The store could not load. Please try again in a moment.</p>'; });
 function start() {

@@ -5,6 +5,8 @@ import { createPool } from '../../src/db/pool.ts';
 import { buildApp, type AppConfig } from '../../src/http/app.ts';
 import { hashPassword } from '../../src/auth/password.ts';
 import { ensureSeed } from './seed.ts';
+import { withTx } from '../../src/db/pool.ts';
+import { settleFromGateway } from '../../src/orderFlow.ts';
 
 const url = process.env.DATABASE_URL;
 const pool = url ? createPool(url) : null;
@@ -411,4 +413,19 @@ test('saved cart: kept on the server by a cookie, returned to the same browser o
   assert.equal((await call('POST', '/saved-cart', { body: { data: { ...data, lines: [] } }, cookie: first.cookie })).status, 200);
   assert.equal((await get('/saved-cart', first.cookie)).body.data, null);
   assert.equal((await call('POST', '/saved-cart', { body: { data: { ...data, extra: 1 } } })).status, 400, 'unknown fields are refused');
+});
+
+test('iPhone app push: a phone registers, links to a guest order, and paying queues a push next to the email', { skip }, async () => {
+  const placed = await post('/orders', orderBody('push-guest@example.com'), undefined, { 'idempotency-key': 'push-key-1' });
+  const { number, accessToken } = placed.body.order;
+  const phone = 'ab'.repeat(32);
+  assert.equal((await post('/app/push-token', { token: phone, language: 'en' })).status, 200);
+  assert.equal((await post('/app/push-token', { token: 'not-hex' })).status, 400);
+  assert.equal((await post(`/orders/${number}/push`, { token: phone })).status >= 400, true, 'needs the order token');
+  assert.equal((await post(`/orders/${number}/push?token=${accessToken}`, { token: phone })).status, 200);
+  const id = (await pool!.query<{ id: number; total: number }>('SELECT id, total FROM orders WHERE number = $1', [number])).rows[0].id;
+  await pool!.query("INSERT INTO payments (order_id, method, amount, amount_kwd, status, paid_at, gateway) SELECT id, 'knet', total, total, 'paid', now(), 'upayments' FROM orders WHERE id = $1", [id]);
+  await withTx(pool!, db => settleFromGateway(db, id, 'upayments', {}));
+  const n = (await pool!.query<{ channel: string; template: string }>("SELECT channel, template FROM notifications WHERE order_id = $1 ORDER BY id", [id])).rows;
+  assert.deepEqual(n.filter(x => x.template === 'payment_received').map(x => x.channel).sort(), ['email', 'push']);
 });

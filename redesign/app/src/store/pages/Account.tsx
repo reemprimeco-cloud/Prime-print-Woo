@@ -8,6 +8,7 @@ import { A, WaLink } from '../ui';
 import { useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import LocationPin from '../LocationPin';
+import { enablePush, inApp, pushState } from '../nativeApp';
 
 /* ============================== AUTH ============================== */
 type Step = 'email' | 'password' | 'code' | 'create';
@@ -418,6 +419,7 @@ function Profile() {
     <div className="profile">
       <div className="prof-card"><span className="avatar lg">{user.name[0]}</span><div><b>{user.name}</b><p className="muted small" dir="ltr">{user.email}</p><p className="muted xsmall">{user.via === 'apple' ? t('Signed in with Apple', 'مسجّل بحساب Apple') : t('Signed in with email', 'مسجّل بالإيميل')}</p></div></div>
       <div className="set-list">
+        {connected && inApp() && <AppPushRow />}
         {!connected && <>
         <label className="switch row"><span><Bell size={17} /> {t('Push notifications', 'الإشعارات')}<small className="muted">{t('Order updates, out for delivery', 'تحديثات الطلب وخروجه للتوصيل')}</small></span><input type="checkbox" checked={push} onChange={e => setPush(e.target.checked)} /><span className="sw" /></label>
         <label className="switch row"><span>{t('WhatsApp updates', 'تحديثات واتساب')}<small className="muted">{t('Order and delivery messages', 'رسائل الطلب والتوصيل')}</small></span><input type="checkbox" checked={wa} onChange={e => setWa(e.target.checked)} /><span className="sw" /></label>
@@ -461,6 +463,22 @@ export default function AccountPage({ tab, id }: { tab?: string; id?: string }) 
           {cur === 'profile' && <Profile />}
         </motion.div>
       </AnimatePresence>
+    </div>
+  );
+}
+
+/** Inside the Prime app: order notifications on this phone, and a way to turn them on. */
+function AppPushRow() {
+  const { t } = useLang();
+  const [st, setSt] = useState<string>('…');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void pushState().then(setSt); }, []);
+  if (st === 'unavailable') return null;
+  const on = st === 'granted';
+  return (
+    <div className="row-btn" style={{ cursor: 'default' }}>
+      <span><Bell size={17} /> {t('Order notifications', 'إشعارات الطلبات')}<small className="muted block">{on ? t('On for this phone', 'مفعّلة على هذا الجوال') : st === 'denied' ? t('Turned off in iPhone Settings > Prime Printing > Notifications', 'مغلقة من إعدادات الآيفون ← Prime Printing ← الإشعارات') : t('Know when your order is received and complete', 'اعرف متى استُلم طلبك ومتى اكتمل')}</small></span>
+      {!on && st !== 'denied' && <button type="button" className="btn primary sm" disabled={busy} onClick={() => { setBusy(true); void enablePush().then(() => pushState()).then(setSt).finally(() => setBusy(false)); }}>{t('Turn on', 'تفعيل')}</button>}
     </div>
   );
 }

@@ -26,6 +26,9 @@ async function event(db: Db, o: OrderRow, a: Actor, kind: string, extra: { from?
 async function notify(db: Db, o: OrderRow, template: string) {
   const lang = o.customer_id ? (await db.query<{ language: 'ar' | 'en' }>('SELECT language FROM customers WHERE id = $1', [o.customer_id])).rows[0]?.language ?? 'ar' : 'ar';
   await db.query("INSERT INTO notifications (customer_id, order_id, channel, template, language) VALUES ($1,$2,$3,$4,$5)", [o.customer_id, o.id, o.whatsapp_optin ? 'whatsapp' : 'email', template, lang]);
+  // and a push to the Prime iPhone app, when the order (or its customer) has a phone that allowed notifications
+  const phone = (await db.query('SELECT 1 FROM push_devices d WHERE d.id IN (SELECT device_id FROM order_push_devices WHERE order_id = $1) OR ($2::bigint IS NOT NULL AND d.customer_id = $2) LIMIT 1', [o.id, o.customer_id])).rowCount;
+  if (phone) await db.query("INSERT INTO notifications (customer_id, order_id, channel, template, language) VALUES ($1,$2,'push',$3,$4)", [o.customer_id, o.id, template, lang]);
 }
 // Prime Flow tells the customer when to pick up and when the driver is coming; the store only sends "your order is complete" with a feedback ask.
 const STAGE_MESSAGE: Partial<Record<Stage, string>> = { delivered: 'order_completed' };
