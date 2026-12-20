@@ -372,7 +372,11 @@ CREATE TABLE coupons (
   starts_at     timestamptz,
   ends_at       timestamptz,
   active        boolean NOT NULL DEFAULT true,
-  woo_id        bigint UNIQUE
+  woo_id        bigint UNIQUE,
+  -- which products the code works on: all, only the listed products/categories, or everything except them
+  scope         text NOT NULL DEFAULT 'all' CHECK (scope IN ('all', 'include', 'exclude')),
+  product_ids   bigint[] NOT NULL DEFAULT '{}',
+  category_ids  bigint[] NOT NULL DEFAULT '{}'
 );
 
 -- ───────────── orders ─────────────

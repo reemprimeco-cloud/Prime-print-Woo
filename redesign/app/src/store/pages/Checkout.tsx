@@ -25,6 +25,7 @@ function couponMsg(m: string, t: (en: string, ar: string) => string) {
   if (min) return t(`Spend at least ${min[1]} KWD to use this code.`, `أضف منتجات بقيمة ${min[1]} د.ك على الأقل لاستخدام هذا الكود.`);
   if (/expired/i.test(m)) return t('This code has expired.', 'انتهت صلاحية هذا الكود.');
   if (/not active/i.test(m)) return t('This code is not active.', 'هذا الكود غير مفعّل.');
+  if (/does not apply/i.test(m)) return t('This code does not apply to the items in your cart.', 'هذا الكود لا ينطبق على المنتجات في سلتك.');
   if (/not valid yet/i.test(m)) return t('This code is not valid yet.', 'هذا الكود لم يبدأ بعد.');
   if (/fully used/i.test(m)) return t('This code has been fully used.', 'انتهى عدد مرات استخدام هذا الكود.');
   if (/already used/i.test(m)) return t('You have already used this code.', 'سبق أن استخدمت هذا الكود.');

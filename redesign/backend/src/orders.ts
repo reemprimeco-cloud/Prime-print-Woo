@@ -124,13 +124,13 @@ async function deliveryRate(db: Db) {
 
 async function loadCoupon(db: Db, code: string, customerId: number | null, email: string): Promise<CouponRow | undefined> {
   if (!code) return undefined;
-  const c = (await db.query<{ id: number; code: string; kind: 'percent' | 'fixed'; amount: number; min_subtotal: number | null; max_uses: number | null; per_customer: number | null; starts_at: Date | null; ends_at: Date | null; active: boolean }>(
-    'SELECT id, code, kind, amount, min_subtotal, max_uses, per_customer, starts_at, ends_at, active FROM coupons WHERE code = $1', [code])).rows[0];
+  const c = (await db.query<{ id: number; code: string; kind: 'percent' | 'fixed'; amount: number; min_subtotal: number | null; max_uses: number | null; per_customer: number | null; starts_at: Date | null; ends_at: Date | null; active: boolean; scope: 'all' | 'include' | 'exclude'; product_ids: string[]; category_ids: string[] }>(
+    'SELECT id, code, kind, amount, min_subtotal, max_uses, per_customer, starts_at, ends_at, active, scope, product_ids, category_ids FROM coupons WHERE code = $1', [code])).rows[0];
   if (!c) throw new PricingError('COUPON_INVALID', 'This code is not valid');
   const used = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE coupon_id = $1 AND stage <> 'cancelled'", [c.id])).rows[0].n;
   const mine = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM orders WHERE coupon_id = $1 AND stage <> 'cancelled' AND (customer_id = $2 OR guest_email = $3)", [c.id, customerId, email])).rows[0].n;
   // percent is stored as a whole number (10 = 10%); the engine takes a fraction
-  return { code: c.code, kind: c.kind, amount: c.kind === 'percent' ? c.amount / 100 : c.amount, minSubtotal: c.min_subtotal, startsAt: c.starts_at, endsAt: c.ends_at, active: c.active, maxUses: c.max_uses, used, perCustomer: c.per_customer, usedByCustomer: mine };
+  return { code: c.code, kind: c.kind, amount: c.kind === 'percent' ? c.amount / 100 : c.amount, minSubtotal: c.min_subtotal, startsAt: c.starts_at, endsAt: c.ends_at, active: c.active, maxUses: c.max_uses, used, perCustomer: c.per_customer, usedByCustomer: mine, scope: c.scope, productIds: c.product_ids.map(Number), categoryIds: c.category_ids.map(Number) };
 }
 const couponId = async (db: Db, code: string) => (await db.query<{ id: number }>('SELECT id FROM coupons WHERE code = $1', [code])).rows[0]?.id ?? null;
 

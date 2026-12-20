@@ -70,11 +70,20 @@ export type CouponRow = {
   code: string; kind: 'percent' | 'fixed'; amount: number; minSubtotal?: number | null;
   startsAt?: Date | null; endsAt?: Date | null; active: boolean;
   maxUses?: number | null; used?: number; perCustomer?: number | null; usedByCustomer?: number;
+  /** all products (default), only these products / categories, or everything except them */
+  scope?: 'all' | 'include' | 'exclude'; productIds?: number[]; categoryIds?: number[];
 };
+/** Whether a coupon's product rule covers this product. */
+export function couponCovers(c: Pick<CouponRow, 'scope' | 'productIds' | 'categoryIds'>, productId: number, categoryId: number | null | undefined): boolean {
+  if (!c.scope || c.scope === 'all') return true;
+  const listed = (c.productIds ?? []).includes(productId) || (categoryId != null && (c.categoryIds ?? []).includes(categoryId));
+  return c.scope === 'include' ? listed : !listed;
+}
 export type DeliveryRate = { flat: number; freeOver?: number | null };
 
 /** amount is a fraction for 'percent' (0.10 = 10%) and KWD for 'fixed'. */
-export function couponDiscount(c: CouponRow | undefined, subtotal: number, now = new Date()): number {
+/** `eligible` is the part of the subtotal the code's product rule covers (the whole subtotal for a code on all products). */
+export function couponDiscount(c: CouponRow | undefined, subtotal: number, now = new Date(), eligible = subtotal): number {
   if (!c) return 0;
   const bad = (m: string) => { throw new PricingError('COUPON_INVALID', m); };
   if (!c.active) bad('This code is not active');
@@ -83,8 +92,9 @@ export function couponDiscount(c: CouponRow | undefined, subtotal: number, now =
   if (c.minSubtotal != null && subtotal < c.minSubtotal) bad(`Spend at least ${c.minSubtotal.toFixed(3)} KWD to use this code`);
   if (c.maxUses != null && (c.used ?? 0) >= c.maxUses) bad('This code has been fully used');
   if (c.perCustomer != null && (c.usedByCustomer ?? 0) >= c.perCustomer) bad('You have already used this code');
-  const d = c.kind === 'percent' ? subtotal * c.amount : c.amount;
-  return kwd(Math.min(d, subtotal));
+  if (eligible <= 0) bad('This code does not apply to the items in your cart');
+  const d = c.kind === 'percent' ? eligible * c.amount : c.amount;
+  return kwd(Math.min(d, eligible));
 }
 
 export function priceCart(
@@ -96,7 +106,9 @@ export function priceCart(
   const quoteLine = lines.find(l => l.quote);
   if (quoteLine) throw new PricingError('QUOTE_ONLY', 'This run is priced by hand. Ask for a quote.', 'qty');
   const subtotal = kwd(lines.reduce((s, l) => s + l.total, 0));
-  const discount = couponDiscount(opts.coupon, subtotal, opts.now);
+  const c = opts.coupon;
+  const eligible = c ? kwd(lines.reduce((s, l, i) => s + (couponCovers(c, inputs[i].productId, catalog.get(inputs[i].productId)?.categoryId) ? l.total : 0), 0)) : subtotal;
+  const discount = couponDiscount(c, subtotal, opts.now, eligible);
   const d = opts.delivery;
   const delivery = d === 'pickup' || !d ? 0 : (d.freeOver != null && subtotal - discount >= d.freeOver ? 0 : d.flat);
   const total = kwd(subtotal - discount + delivery);

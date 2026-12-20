@@ -62,3 +62,18 @@ test('cart totals: subtotal − discount + delivery, pickup is free, free-over w
   assert.equal(priceCart(catalog, lines, { delivery: { flat: 2, freeOver: 15 } }).delivery, 0);
   assert.equal(code(() => priceCart(catalog, [])), 'EMPTY_CART');
 });
+
+test('coupon product rules: only listed products or categories, or everything except them; nothing eligible is refused', () => {
+  const flyers: CatalogProduct = { ...cards, id: 3, categoryId: 20, groups: [] };
+  const cat = new Map([[1, { ...cards, categoryId: 10 }], [3, flyers]]);
+  const lines = [{ productId: 1, qty: 100 }, { productId: 3, qty: 250 }];   // 7.000 + 12.000
+  const ten: CouponRow = { code: 'TEN', kind: 'percent', amount: 0.1, active: true };
+  assert.equal(priceCart(cat, lines, { coupon: ten }).discount, 1.9, 'all products');
+  assert.equal(priceCart(cat, lines, { coupon: { ...ten, scope: 'include', productIds: [3] } }).discount, 1.2, 'only product 3');
+  assert.equal(priceCart(cat, lines, { coupon: { ...ten, scope: 'include', categoryIds: [10] } }).discount, 0.7, 'only category 10');
+  assert.equal(priceCart(cat, lines, { coupon: { ...ten, scope: 'exclude', categoryIds: [10] } }).discount, 1.2, 'everything except category 10');
+  assert.equal(priceCart(cat, lines, { coupon: { ...ten, kind: 'fixed', amount: 5, scope: 'include', productIds: [1] } }).discount, 5, 'fixed amount');
+  assert.equal(priceCart(cat, lines, { coupon: { ...ten, kind: 'fixed', amount: 50, scope: 'include', productIds: [1] } }).discount, 7, 'never more than the covered items');
+  assert.equal(code(() => priceCart(cat, [{ productId: 1, qty: 100 }], { coupon: { ...ten, scope: 'include', productIds: [3] } })), 'COUPON_INVALID');
+  assert.equal(code(() => priceCart(cat, [{ productId: 1, qty: 100 }], { coupon: { ...ten, scope: 'exclude', productIds: [1] } })), 'COUPON_INVALID');
+});

@@ -830,6 +830,7 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .pin-map { height: 240px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line, rgba(11, 31, 58, .12)); background: #e9eef3; z-index: 0; }
 .pin-map .leaflet-control-attribution { font-size: 10px; }
 .pin-ico { background: none; border: 0; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35)); }
+.pin-hint { margin: 0; padding: 12px 14px; border-radius: 12px; background: #E8EDF6; color: #5B6B85; font-size: 14px; line-height: 1.5; }
 .pin-ok { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 0; }
 .pin-ok a { text-decoration: underline; }
 .pin .warn-t { color: #9a5b00; margin: 0; }

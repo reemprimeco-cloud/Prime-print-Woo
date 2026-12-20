@@ -406,10 +406,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (b.couponCode && limited(c, 'code', 20)) return tooMany(c);   // codes are short: guessing is capped per visitor
     if (b.couponCode && await isTestCode(b.couponCode)) return c.json({ lines, totals: priceCart(catalog, b.lines as OrderLineInput[], { delivery: rate }), testOrder: true });
     if (b.couponCode) {
-      const k = (await pool.query<{ code: string; kind: 'percent' | 'fixed'; amount: number; min_subtotal: number | null; starts_at: Date | null; ends_at: Date | null; active: boolean }>(
-        'SELECT code, kind, amount, min_subtotal, starts_at, ends_at, active FROM coupons WHERE code = $1', [b.couponCode])).rows[0];
+      const k = (await pool.query<{ code: string; kind: 'percent' | 'fixed'; amount: number; min_subtotal: number | null; starts_at: Date | null; ends_at: Date | null; active: boolean; scope: 'all' | 'include' | 'exclude'; product_ids: string[] | null; category_ids: string[] | null }>(
+        'SELECT code, kind, amount, min_subtotal, starts_at, ends_at, active, scope, product_ids, category_ids FROM coupons WHERE code = $1', [b.couponCode])).rows[0];
       if (!k) throw new PricingError('COUPON_INVALID', 'This code is not valid');
-      coupon = { code: k.code, kind: k.kind, amount: k.kind === 'percent' ? k.amount / 100 : k.amount, minSubtotal: k.min_subtotal, startsAt: k.starts_at, endsAt: k.ends_at, active: k.active };
+      coupon = { code: k.code, kind: k.kind, amount: k.kind === 'percent' ? k.amount / 100 : k.amount, minSubtotal: k.min_subtotal, startsAt: k.starts_at, endsAt: k.ends_at, active: k.active, scope: k.scope, productIds: (k.product_ids ?? []).map(Number), categoryIds: (k.category_ids ?? []).map(Number) };
     }
     return c.json({ lines, totals: priceCart(catalog, b.lines as OrderLineInput[], { coupon, delivery: rate }) });
   });
@@ -804,36 +804,59 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json({ ok: true, ...out }, 201);
   });
   // ───────────── coupons (Offers & coupons page) ─────────────
-  const couponList = async () => (await pool.query<{ id: number; code: string; kind: 'percent' | 'fixed'; amount: string; min_subtotal: string | null; max_uses: number | null; per_customer: number | null; ends_at: Date | null; active: boolean; used: number }>(
-    `SELECT c.id, c.code::text AS code, c.kind, c.amount, c.min_subtotal, c.max_uses, c.per_customer, c.ends_at, c.active,
+  const couponList = async () => (await pool.query<{ id: number; code: string; kind: 'percent' | 'fixed'; amount: string; min_subtotal: string | null; max_uses: number | null; per_customer: number | null; ends_at: Date | null; active: boolean; used: number; scope: 'all' | 'include' | 'exclude'; product_ids: string[]; category_ids: string[] }>(
+    `SELECT c.id, c.code::text AS code, c.kind, c.amount, c.min_subtotal, c.max_uses, c.per_customer, c.ends_at, c.active, c.scope, c.product_ids, c.category_ids,
             (SELECT count(*)::int FROM orders o WHERE o.coupon_id = c.id AND o.stage <> 'cancelled' AND NOT o.is_test) AS used
        FROM coupons c ORDER BY c.active DESC, c.id DESC`)).rows.map(c => ({
       id: c.id, code: c.code, kind: c.kind, amount: Number(c.amount), minSubtotal: c.min_subtotal == null ? null : Number(c.min_subtotal),
-      maxUses: c.max_uses, perCustomer: c.per_customer, endsAt: c.ends_at ? new Date(c.ends_at.getTime() + 3 * 3600_000).toISOString().slice(0, 10) : null, active: c.active, used: c.used }));
+      maxUses: c.max_uses, perCustomer: c.per_customer, endsAt: c.ends_at ? new Date(c.ends_at.getTime() + 3 * 3600_000).toISOString().slice(0, 10) : null, active: c.active, used: c.used,
+      scope: c.scope, productIds: c.product_ids.map(Number), categoryIds: c.category_ids.map(Number) }));
   const couponBody = z.object({
     code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,40}$/, 'Use 3 to 40 letters, numbers or dashes'),
     kind: z.enum(['percent', 'fixed']), amount: z.number().positive().max(100_000),
     minSubtotal: z.number().min(0).max(100_000).nullable().optional(), maxUses: z.number().int().positive().max(1_000_000).nullable().optional(),
     perCustomer: z.number().int().positive().max(1000).nullable().optional(), endsAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), active: z.boolean().optional(),
-  }).strict().refine(b => b.kind !== 'percent' || b.amount <= 100, { message: 'A percentage cannot be more than 100' });
+    scope: z.enum(['all', 'include', 'exclude']).default('all'),
+    productIds: z.array(z.number().int().positive()).max(500).default([]), categoryIds: z.array(z.number().int().positive()).max(100).default([]),
+  }).strict().refine(b => b.kind !== 'percent' || b.amount <= 100, { message: 'A percentage cannot be more than 100' })
+    .refine(b => b.scope === 'all' || b.productIds.length + b.categoryIds.length > 0, { message: 'Pick at least one product or category, or apply the code to all products' });
+  /** Only products and categories that exist are kept on a code. */
+  const couponTargets = async (b: { scope: string; productIds: number[]; categoryIds: number[] }) => {
+    if (b.scope === 'all') return { productIds: [] as number[], categoryIds: [] as number[] };
+    const p = (await pool.query<{ id: string }>('SELECT id FROM products WHERE id = ANY($1)', [b.productIds])).rows.map(r => Number(r.id));
+    const k = (await pool.query<{ id: string }>('SELECT id FROM categories WHERE id = ANY($1)', [b.categoryIds])).rows.map(r => Number(r.id));
+    return { productIds: p, categoryIds: k };
+  };
   const endOfKuwaitDay = (d: string | null | undefined) => (d ? `${d}T23:59:59+03:00` : null);
-  app.get('/staff/coupons', async c => { await needOwner(c, 'offers'); return c.json({ coupons: await couponList() }); });
+  app.get('/staff/coupons', async c => {
+    await needOwner(c, 'offers');
+    // what the "applies to" picker can choose from
+    const categories = (await pool.query<{ id: string; name_en: string; name_ar: string; n: number }>(
+      "SELECT c.id, c.name_en, coalesce(c.name_ar, c.name_en) AS name_ar, (SELECT count(*)::int FROM products p WHERE p.category_id = c.id AND p.status <> 'archived') AS n FROM categories c ORDER BY c.position, c.id")).rows
+      .map(r => ({ id: Number(r.id), name: { en: r.name_en, ar: r.name_ar }, products: r.n }));
+    const products = (await pool.query<{ id: string; name_en: string; name_ar: string | null; category_id: string | null; status: string }>(
+      "SELECT id, name_en, name_ar, category_id, status::text FROM products WHERE status <> 'archived' ORDER BY position, id")).rows
+      .map(r => ({ id: Number(r.id), name: { en: r.name_en, ar: r.name_ar ?? r.name_en }, categoryId: r.category_id == null ? null : Number(r.category_id), status: r.status }));
+    return c.json({ coupons: await couponList(), targets: { categories, products } });
+  });
   app.post('/staff/coupons', async c => {
     const actor = await needOwner(c, 'offers');
     const b = couponBody.parse(await c.req.json());
     if (await isTestCode(b.code)) return c.json({ error: 'CONFLICT', message: 'This code is used for test orders' }, 409);
-    const r = await pool.query(`INSERT INTO coupons (code, kind, amount, min_subtotal, max_uses, per_customer, ends_at, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (code) DO NOTHING RETURNING id`,
-      [b.code, b.kind, b.amount, b.minSubtotal || null, b.maxUses ?? null, b.perCustomer ?? null, endOfKuwaitDay(b.endsAt), b.active ?? true]);
+    const tg = await couponTargets(b);
+    const r = await pool.query(`INSERT INTO coupons (code, kind, amount, min_subtotal, max_uses, per_customer, ends_at, active, scope, product_ids, category_ids) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (code) DO NOTHING RETURNING id`,
+      [b.code, b.kind, b.amount, b.minSubtotal || null, b.maxUses ?? null, b.perCustomer ?? null, endOfKuwaitDay(b.endsAt), b.active ?? true, b.scope, tg.productIds, tg.categoryIds]);
     if (!r.rowCount) return c.json({ error: 'CONFLICT', message: 'This code already exists' }, 409);
-    await audit(actor.id, 'coupon.create', b.code, { kind: b.kind, amount: b.amount });
+    await audit(actor.id, 'coupon.create', b.code, { kind: b.kind, amount: b.amount, scope: b.scope });
     return c.json({ coupons: await couponList() }, 201);
   });
   app.post('/staff/coupons/:id', async c => {
     const actor = await needOwner(c, 'offers');
     const id = Number(c.req.param('id'));
     const b = couponBody.parse(await c.req.json());
-    const r = await pool.query(`UPDATE coupons SET code = $2, kind = $3, amount = $4, min_subtotal = $5, max_uses = $6, per_customer = $7, ends_at = $8, active = $9 WHERE id = $1`,
-      [id, b.code, b.kind, b.amount, b.minSubtotal || null, b.maxUses ?? null, b.perCustomer ?? null, endOfKuwaitDay(b.endsAt), b.active ?? true]).catch(e => { if ((e as { code?: string }).code === '23505') return null; throw e; });
+    const tg = await couponTargets(b);
+    const r = await pool.query(`UPDATE coupons SET code = $2, kind = $3, amount = $4, min_subtotal = $5, max_uses = $6, per_customer = $7, ends_at = $8, active = $9, scope = $10, product_ids = $11, category_ids = $12 WHERE id = $1`,
+      [id, b.code, b.kind, b.amount, b.minSubtotal || null, b.maxUses ?? null, b.perCustomer ?? null, endOfKuwaitDay(b.endsAt), b.active ?? true, b.scope, tg.productIds, tg.categoryIds]).catch(e => { if ((e as { code?: string }).code === '23505') return null; throw e; });
     if (r === null) return c.json({ error: 'CONFLICT', message: 'This code already exists' }, 409);
     if (!r.rowCount) throw new FlowError('NOT_FOUND', 'Coupon not found');
     await audit(actor.id, 'coupon.update', b.code, { active: b.active });
