@@ -128,8 +128,8 @@ export function OrdersPage() {
 }
 
 /* ============================== ORDER DETAIL ============================== */
-type OrderFile = { id: number; original_name: string; expired: boolean; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof'; source_id: number | null; bytes: number | null; uv_item: boolean; pop_item: boolean;
-  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; windowMm?: [number, number]; nameScale?: number } | null };
+type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof'; source_id: number | null; bytes: number | null; uv_item: boolean; pop_item: boolean;
+  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
 /** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
 function OrderFiles({ orderId }: { orderId: number }) {
   const { t } = useLang();
@@ -138,12 +138,14 @@ function OrderFiles({ orderId }: { orderId: number }) {
   const [busy, setBusy] = useState<number | null>(null);
   const load = useCallback(() => { api.get<{ order: { files: OrderFile[] } }>(`/staff/orders/${orderId}`).then(r => setFiles(r.order.files)).catch(() => setFiles([])); }, [orderId]);
   useEffect(load, [load]);
+  // signed download links last 12 hours: fetch fresh ones when the app comes back to the front
+  useEffect(() => { const on = () => { if (document.visibilityState === 'visible') load(); }; document.addEventListener('visibilitychange', on); return () => document.removeEventListener('visibilitychange', on); }, [load]);
   if (!files?.length) return null;
   const mb = (b: number | null) => (b ? `${(b / 1048576).toFixed(b < 1048576 ? 2 : 1)} MB` : '');
-  const href = (f: OrderFile) => `/staff/orders/${orderId}/files/${f.id}/download`;
+  const href = (f: OrderFile) => f.url ?? `/staff/orders/${orderId}/files/${f.id}/download`;
   const make = async (f: OrderFile) => {
     setBusy(f.id);
-    try { const r = await api.post<{ status: string; reason?: string }>(`/staff/orders/${orderId}/files/${f.id}/uv-tiff`, {}); notify(r.status === 'made' ? t('Print file ready', 'ملف الطباعة جاهز') : r.reason ?? t('Could not prepare it', 'تعذّر التحضير')); }
+    try { const r = await api.post<{ status: string; reason?: string }>(`/staff/orders/${orderId}/files/${f.id}/uv-tiff`, {}); notify(r.status === 'made' ? t('Print files ready: transparent and with background', 'ملفات الطباعة جاهزة: شفاف ومع الخلفية') : r.reason ?? t('Could not prepare it', 'تعذّر التحضير')); }
     catch (e) { notify(e instanceof ApiError ? e.message : t('Something went wrong', 'حدث خطأ')); }
     setBusy(null); load();
   };
@@ -156,7 +158,8 @@ function OrderFiles({ orderId }: { orderId: number }) {
   return (
     <Card title={t('Files', 'الملفات')}>
       {files.filter(f => f.kind === 'artwork').map(f => {
-        const tif = files.find(x => x.kind === 'uv_tiff' && x.source_id === f.id);
+        const tifs = files.filter(x => x.kind === 'uv_tiff' && x.source_id === f.id && !x.expired).sort((a, b) => Number(!!a.meta?.background) - Number(!!b.meta?.background));
+        const tif = tifs[0];
         const pop = (k: OrderFile['kind']) => files.find(x => x.kind === k && x.source_id === f.id && !x.expired);
         const pdf = pop('pop_print'), eps = pop('pop_diecut'), proof = pop('pop_proof');
         return (
@@ -165,13 +168,13 @@ function OrderFiles({ orderId }: { orderId: number }) {
               <FileText size={17} /><span className="ofile-n" dir="ltr">{f.original_name}</span><small className="muted">{mb(f.bytes)}</small>
               {f.expired ? <Pill tone="muted">{t('Deleted', 'حُذف')}</Pill> : <a className="btn ghost sm" href={href(f)}><Download size={15} />{t('Download', 'تحميل')}</a>}
             </div>
-            {tif && (
-              <div className="ofile-row sub">
-                <Printer size={17} /><span className="ofile-n" dir="ltr">{tif.original_name}</span>
-                <small className="muted">{tif.meta?.widthCm} × {tif.meta?.heightCm} {t('cm', 'سم')} · {mb(tif.bytes)}</small>
-                <a className="btn primary sm" href={href(tif)}><Download size={15} />{t('Print file', 'ملف الطباعة')}</a>
+            {tifs.map(x => (
+              <div key={x.id} className="ofile-row sub">
+                <Printer size={17} /><span className="ofile-n" dir="ltr">{x.original_name}</span>
+                <small className="muted">{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent background', 'خلفية شفافة')} · {x.meta?.widthCm} × {x.meta?.heightCm} {t('cm', 'سم')} · {mb(x.bytes)}</small>
+                <a className="btn primary sm" href={href(x)}><Download size={15} />{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent', 'شفاف')}</a>
               </div>
-            )}
+            ))}
             {tif?.meta?.lowResolution && <p className="xs warn-t">{t(`Low resolution for this size: about ${tif.meta.sourceDpi} DPI. Ask the customer for a larger image.`, `الدقة منخفضة لهذا المقاس: نحو ${tif.meta.sourceDpi} DPI. اطلبي من العميل صورة أكبر.`)}</p>}
             {tif && (tif.meta?.croppedMm ?? 0) > 1 && <p className="xs muted">{t(`The image was cropped by ${tif.meta!.croppedMm} mm to fill the ordered size.`, `قُصّت الصورة ${tif.meta!.croppedMm} ملم لتملأ المقاس المطلوب.`)}</p>}
             {!tif && f.meta?.uv && <p className="xs muted">{t('No print file', 'لا يوجد ملف طباعة')}: {f.meta.uv.reason}</p>}
@@ -205,7 +208,7 @@ function OrderFiles({ orderId }: { orderId: number }) {
                 </>}
               </div>
             )}
-            {f.uv_item && !f.expired && <button type="button" className="linkbtn xs" disabled={busy === f.id} onClick={() => { void make(f); }}>{busy === f.id ? t('Preparing…', 'جارٍ التحضير…') : tif ? t('Make the print file again', 'أعد تحضير ملف الطباعة') : t('Make the UV print file', 'حضّر ملف طباعة UV')}</button>}
+            {f.uv_item && !f.expired && <button type="button" className="linkbtn xs" disabled={busy === f.id} onClick={() => { void make(f); }}>{busy === f.id ? t('Preparing…', 'جارٍ التحضير…') : tif ? t('Make the print files again', 'أعد تحضير ملفات الطباعة') : t('Make the UV print files', 'حضّر ملفات طباعة UV')}</button>}
           </div>
         );
       })}

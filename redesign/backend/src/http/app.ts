@@ -33,6 +33,7 @@ import { metaCatalogRows, toCsv } from '../marketing/metaCsv.ts';
 import { categoryLanding, productLanding, renderLanding, ROBOTS, SITE, sitemapXml, type Landing } from '../seo.ts';
 import { importProductTexts } from '../importTexts.ts';
 import { prepareUvFile } from '../uvPrep.ts';
+import { checkStaffFileLink, staffFileLink } from '../staffFileLink.ts';
 import { preparePopFiles } from '../popPrep.ts';
 import { alertNewOrder, pushToStaff, validPushEndpoint, vapidKeys } from '../webPush.ts';
 import { checkFileLink, primeFlowStatus, runPrimeFlow } from '../primeFlow.ts';
@@ -649,7 +650,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await requireStaff(c);
     const o = (await pool.query<OrderRow & { contact_phone: string | null; customer_note: string | null }>(`SELECT ${ORDER_COLUMNS}, contact_phone, customer_note FROM orders WHERE id = $1`, [Number(c.req.param('id'))])).rows[0];
     if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
-    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (p.print_prep = \'pop_box\') AS pop_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows;
+    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (p.print_prep = \'pop_box\') AS pop_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows
+      .map((f: { id: number; original_name: string; expired: boolean }) => ({ ...f, url: f.expired ? null : staffFileLink(config.codePepper, f.id, f.original_name) }));
     const events = (await pool.query('SELECT e.at, e.kind, e.from_stage, e.to_stage, e.note, e.data, s.name AS staff FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = $1 ORDER BY e.at, e.id', [o.id])).rows;
     const shipment = (await pool.query('SELECT s.status, d.name AS driver, d.phone AS driver_phone FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id WHERE s.order_id = $1 ORDER BY s.id LIMIT 1', [o.id])).rows[0] ?? null;
     return c.json({ order: { ...(await customerOrderView(pool, o)), id: o.id, contact: { name: o.contact_name, phone: o.contact_phone, email: o.guest_email }, customerNote: o.customer_note, files, events, shipment } });
@@ -1115,6 +1117,17 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { f, store: st } = await staffFile(c);
     if (f.purged) throw new FlowError('NOT_FOUND', 'This file was deleted after its keeping time');
     const out = await st.serve(f.storage_key, f.original_name);
+    if (!out) throw new FlowError('NOT_FOUND', 'The file is missing from storage');
+    return out;
+  });
+  /** The same download through the signed link from the staff order page: no cookie needed (Home Screen app, Safari hand-off). */
+  app.get('/staff/files/:fileId/:exp/:sig/:name', async c => {
+    if (limited(c, 'staff-file', 120)) return tooMany(c);
+    const fileId = Number(c.req.param('fileId')), exp = Number(c.req.param('exp'));
+    if (!ofStore || !checkStaffFileLink(config.codePepper, fileId, exp, c.req.param('sig'))) return c.json({ error: 'EXPIRED', message: 'This download link has expired. Open the order again to get a fresh one.' }, 403);
+    const f = (await pool.query<{ storage_key: string; original_name: string }>('SELECT storage_key, original_name FROM order_files WHERE id = $1 AND purged_at IS NULL', [fileId])).rows[0];
+    if (!f) throw new FlowError('NOT_FOUND', 'This file was deleted after its keeping time');
+    const out = await ofStore.serve(f.storage_key, f.original_name);
     if (!out) throw new FlowError('NOT_FOUND', 'The file is missing from storage');
     return out;
   });

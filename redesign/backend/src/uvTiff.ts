@@ -104,7 +104,12 @@ function bounds(alpha: Uint8Array, w: number, h: number) {
   return x1 < 0 ? null : { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 
-export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm: number; icc: Buffer }): Promise<UvTiffResult> {
+/**
+ * `background: false` (default): only the artwork prints; transparent areas (or near-white paper in a JPG) get no ink.
+ * `background: true`: the whole image prints as a rectangle, background included, on a full white underbase (transparent areas become white).
+ */
+export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm: number; icc: Buffer; background?: boolean }): Promise<UvTiffResult> {
+  const bg = !!o.background;
   if (!(o.widthCm > 0) || !(o.heightCm > 0)) throw new UvTiffError('BAD_SIZE', 'The ordered size is missing');
   const W = Math.round(o.widthCm / 2.54 * DPI), H = Math.round(o.heightCm / 2.54 * DPI);
   if (W < 1 || H < 1 || W * H > UV_MAX_PIXELS) throw new UvTiffError('TOO_LARGE', `This size (${o.widthCm} x ${o.heightCm} cm) is too large to prepare automatically`);
@@ -117,7 +122,7 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   const src = await opened.toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const sw = src.info.width, sh = src.info.height, px = src.data;
   const a0 = new Uint8Array(sw * sh);
-  for (let i = 0, j = 0; i < a0.length; i++, j += 4) a0[i] = hadTransparency ? px[j + 3] : (Math.min(px[j], px[j + 1], px[j + 2]) > 245 ? 0 : 255);
+  for (let i = 0, j = 0; i < a0.length; i++, j += 4) a0[i] = bg ? 255 : hadTransparency ? px[j + 3] : (Math.min(px[j], px[j + 1], px[j + 2]) > 245 ? 0 : 255);
   const box = bounds(a0, sw, sh);
   if (!box) throw new UvTiffError('EMPTY', 'The image has no visible artwork');
   // 2) crop to the artwork, then fill the ordered size (centre crop of any difference in proportions)
@@ -129,9 +134,9 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   // 3) flatten on white and convert to the press profile
   const alpha = new Uint8Array(W * H), cmyk = Buffer.alloc(W * H * 4), toCmyk = cmykConverter(o.icc);
   for (let i = 0, s = 0, d = 0; i < alpha.length; i++, s += 4, d += 4) {
-    const a = hadTransparency ? fitted[s + 3] : (Math.min(fitted[s], fitted[s + 1], fitted[s + 2]) > 245 ? 0 : 255);   // no transparency in the file: near-white is paper
+    const a = bg ? 255 : hadTransparency ? fitted[s + 3] : (Math.min(fitted[s], fitted[s + 1], fitted[s + 2]) > 245 ? 0 : 255);   // no transparency in the file: near-white is paper
     alpha[i] = a;
-    const k = hadTransparency ? a / 255 : 1, inv = 255 * (1 - k);
+    const k = hadTransparency ? fitted[s + 3] / 255 : 1, inv = 255 * (1 - k);
     const c = toCmyk(Math.round(fitted[s] * k + inv), Math.round(fitted[s + 1] * k + inv), Math.round(fitted[s + 2] * k + inv));
     cmyk[d] = c[0]; cmyk[d + 1] = c[1]; cmyk[d + 2] = c[2]; cmyk[d + 3] = c[3];
   }
@@ -139,7 +144,8 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   const ink2 = new Uint8Array(W * H);
   for (let i = 0, c = 0; i < ink2.length; i++, c += 4) {
     const a = alpha[i];
-    if (hadTransparency) { if (a > 5) ink2[i] = Math.max(Math.min(255, cmyk[c] + cmyk[c + 1] + cmyk[c + 2] + cmyk[c + 3]) * a / 255, a); }
+    if (bg) ink2[i] = 255;
+    else if (hadTransparency) { if (a > 5) ink2[i] = Math.max(Math.min(255, cmyk[c] + cmyk[c + 1] + cmyk[c + 2] + cmyk[c + 3]) * a / 255, a); }
     else { const sum = Math.min(255, cmyk[c] + cmyk[c + 1] + cmyk[c + 2] + cmyk[c + 3]); ink2[i] = sum < 16 ? 0 : sum; }
   }
   const ink1 = new Uint8Array(W * H);
@@ -152,7 +158,7 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   // 5) interleave: CMYK premultiplied by alpha (how Photoshop stores transparency), alpha, spot 1, spot 2
   const pixels = Buffer.alloc(W * H * 7);
   for (let i = 0, c = 0, d = 0; i < alpha.length; i++, c += 4, d += 7) {
-    const a = alpha[i], on = hadTransparency ? a > 5 : true;
+    const a = alpha[i], on = bg || !hadTransparency || a > 5;
     pixels[d] = on ? (cmyk[c] * a / 255) | 0 : 0; pixels[d + 1] = on ? (cmyk[c + 1] * a / 255) | 0 : 0; pixels[d + 2] = on ? (cmyk[c + 2] * a / 255) | 0 : 0; pixels[d + 3] = on ? (cmyk[c + 3] * a / 255) | 0 : 0;
     pixels[d + 4] = a; pixels[d + 5] = 255 - ink1[i]; pixels[d + 6] = 255 - ink2[i];
   }

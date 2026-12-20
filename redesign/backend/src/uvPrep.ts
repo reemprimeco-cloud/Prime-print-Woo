@@ -29,20 +29,33 @@ export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number
     const src = await store.read(f.storage_key, MAX_SOURCE_BYTES);
     if (!src) return note({ status: 'skipped', reason: 'The artwork is missing or larger than 40 MB' });
     icc ??= Buffer.from(PRESS_ICC_B64, 'base64');
-    const r = await makeUvTiff(src, { widthCm: w, heightCm: h, icc });
     const base = safeName(f.original_name.replace(/\.[^.]+$/, '')).slice(0, 60);
-    const name = `${base}_${r.widthCm.toFixed(1)}x${r.heightCm.toFixed(1)}cm_UV_Transparent.tif`;
-    const key = `orders/${f.order_id}/${f.item_id}/uv/${f.id}-${name}`;
-    await store.write(key, r.tiff, 'image/tiff');
-    const meta = { widthCm: Number(r.widthCm.toFixed(2)), heightCm: Number(r.heightCm.toFixed(2)), widthPx: r.widthPx, heightPx: r.heightPx, sourceDpi: r.sourceDpi, lowResolution: r.sourceDpi < 200, croppedMm: r.croppedMm, hadTransparency: r.hadTransparency };
-    const old = (await pool.query<{ storage_key: string }>("DELETE FROM order_files WHERE source_id = $1 AND kind = 'uv_tiff' RETURNING storage_key", [f.id])).rows;
-    for (const o of old) if (o.storage_key !== key) await store.remove(o.storage_key);
-    const row = (await pool.query<{ id: number }>(
-      `INSERT INTO order_files (order_item_id, storage_key, original_name, mime, bytes, check_status, expires_at, kind, source_id, meta) VALUES ($1,$2,$3,'image/tiff',$4,'ok',$5,'uv_tiff',$6,$7)
-       ON CONFLICT (storage_key) DO UPDATE SET bytes = EXCLUDED.bytes, meta = EXCLUDED.meta, uploaded_at = now(), purged_at = NULL RETURNING id`,
-      [f.item_id, key, name, r.tiff.length, f.expires_at, f.id, JSON.stringify(meta)])).rows[0];
+    // two print files from the same artwork: artwork only (transparent background) and the full image with its background
+    const made: { key: string; name: string; bytes: number; meta: Record<string, unknown> }[] = [];
+    let first: Awaited<ReturnType<typeof makeUvTiff>> | null = null;
+    for (const background of [false, true]) {
+      const r = await makeUvTiff(src, { widthCm: w, heightCm: h, icc, background });
+      first ??= r;
+      const name = `${base}_${r.widthCm.toFixed(1)}x${r.heightCm.toFixed(1)}cm_UV_${background ? 'Background' : 'Transparent'}.tif`;
+      const key = `orders/${f.order_id}/${f.item_id}/uv/${f.id}-${name}`;
+      await store.write(key, r.tiff, 'image/tiff');
+      made.push({ key, name, bytes: r.tiff.length, meta: { widthCm: Number(r.widthCm.toFixed(2)), heightCm: Number(r.heightCm.toFixed(2)), widthPx: r.widthPx, heightPx: r.heightPx, sourceDpi: r.sourceDpi, lowResolution: r.sourceDpi < 200, croppedMm: r.croppedMm, hadTransparency: r.hadTransparency, background } });
+    }
+    const r = first!;
+    const keep = made.map(m => m.key);
+    const old = (await pool.query<{ storage_key: string }>("DELETE FROM order_files WHERE source_id = $1 AND kind = 'uv_tiff' AND NOT (storage_key = ANY($2::text[])) RETURNING storage_key", [f.id, keep])).rows;
+    for (const o of old) await store.remove(o.storage_key);
+    let rowId = 0;
+    for (const m of made) {
+      const row = (await pool.query<{ id: number }>(
+        `INSERT INTO order_files (order_item_id, storage_key, original_name, mime, bytes, check_status, expires_at, kind, source_id, meta) VALUES ($1,$2,$3,'image/tiff',$4,'ok',$5,'uv_tiff',$6,$7)
+         ON CONFLICT (storage_key) DO UPDATE SET bytes = EXCLUDED.bytes, meta = EXCLUDED.meta, uploaded_at = now(), purged_at = NULL RETURNING id`,
+        [f.item_id, m.key, m.name, m.bytes, f.expires_at, f.id, JSON.stringify(m.meta)])).rows[0];
+      rowId ||= row.id;
+    }
+    const name = made[0].name, meta = made[0].meta as { widthCm: number; heightCm: number; lowResolution: boolean };
     await pool.query('UPDATE order_files SET meta = NULL WHERE id = $1', [f.id]);
-    return { status: 'made', fileId: row.id, name, widthCm: meta.widthCm, heightCm: meta.heightCm, sourceDpi: r.sourceDpi, lowResolution: meta.lowResolution };
+    return { status: 'made', fileId: rowId, name, widthCm: meta.widthCm, heightCm: meta.heightCm, sourceDpi: r.sourceDpi, lowResolution: meta.lowResolution };
   } catch (e) {
     const reason = e instanceof UvTiffError ? e.message : 'The file could not be converted';
     if (!(e instanceof UvTiffError)) console.error('uv tiff failed', fileId, e instanceof Error ? e.message : e);

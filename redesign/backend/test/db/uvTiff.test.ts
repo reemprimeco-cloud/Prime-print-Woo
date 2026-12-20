@@ -29,7 +29,7 @@ const upload = async (productId: number, line: Record<string, unknown>, name: st
   return { id, item };
 };
 
-test('a PNG on a UV DTF line becomes a 300 DPI CMYK TIFF with alpha and two spot channels at the ordered size; running again replaces it', { skip }, async () => {
+test('a PNG on a UV DTF line becomes two 300 DPI CMYK TIFFs (transparent and with background) at the ordered size; running again replaces them', { skip }, async () => {
   const { id, item } = await upload(3, { qty: 10, sticker: { w: 5, h: 4 } }, 'logo.png');
   const r = await prepareUvFile(pool!, store, id);
   assert.equal(r.status, 'made');
@@ -45,7 +45,15 @@ test('a PNG on a UV DTF line becomes a 300 DPI CMYK TIFF with alpha and two spot
   assert.equal(tif.length < 591 * 472 * 7 + 700_000, true);          // plus the profile and tags, nothing else
   assert.ok(tif.includes(Buffer.from('U.S. Web Coated (SWOP) v2')));
   await prepareUvFile(pool!, store, id);
-  assert.equal((await pool!.query("SELECT count(*)::int AS n FROM order_files WHERE order_item_id = $1 AND kind = 'uv_tiff'", [item])).rows[0].n, 1);
+  const both = (await pool!.query("SELECT original_name, storage_key, meta FROM order_files WHERE order_item_id = $1 AND kind = 'uv_tiff' ORDER BY original_name", [item])).rows;
+  assert.deepEqual(both.map(b => [b.original_name, b.meta.background]), [['logo_5.0x4.0cm_UV_Background.tif', true], ['logo_5.0x4.0cm_UV_Transparent.tif', false]]);
+  // with background: every pixel is opaque with full white underbase; transparent: the corners carry no ink
+  const px = (t: Buffer, i: number) => { const at = t.length - 591 * 472 * 7 + i * 7; return [...t.subarray(at, at + 7)]; };
+  const bgTif = (await store.read(both[0].storage_key, 1e9))!, trTif = (await store.read(both[1].storage_key, 1e9))!;
+  assert.deepEqual(px(bgTif, 0).slice(4), [255, 0, 0]);
+  assert.equal(px(trTif, 0)[4], 0);
+  await prepareUvFile(pool!, store, id);
+  assert.equal((await pool!.query("SELECT count(*)::int AS n FROM order_files WHERE order_item_id = $1 AND kind = 'uv_tiff'", [item])).rows[0].n, 2);
 });
 
 test('other products, other file types and oversize orders are left alone, with the reason kept for staff', { skip }, async () => {
