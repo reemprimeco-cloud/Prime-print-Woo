@@ -90,13 +90,21 @@ async function loadOrder(pool: Pool, orderId: number): Promise<{ order: PfOrder;
 
 export type PfResult = { skipped?: 'not_ready'; queued: number; sent: number; failed: number };
 /** Queues newly paid orders, then pushes what is due. Safe to run often and from several places at once. */
+/** "Send to production": puts a paid, printed (not digital, not test) order in the queue for Prime Flow. Each order is sent once. */
+export async function queuePrimeFlow(pool: Pool, orderId: number) {
+  return ((await pool.query(
+    `INSERT INTO primeflow_sync (order_id) SELECT o.id FROM orders o
+      WHERE o.id = $1 AND NOT o.is_test AND o.delivery_method::text <> 'digital' AND o.stage::text <> 'cancelled'
+        AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status IN ('paid','partially_refunded'))
+     ON CONFLICT DO NOTHING`, [orderId])).rowCount ?? 0) > 0;
+}
+
 export async function runPrimeFlow(d: PfDeps, opts: { limit?: number; retryFailed?: boolean } = {}): Promise<PfResult> {
   const k = await keys(d.settings);
   if (!ready(k)) return { skipped: 'not_ready', queued: 0, sent: 0, failed: 0 };
   if (opts.retryFailed) await d.pool.query("UPDATE primeflow_sync SET status = 'pending', attempts = 0, next_try_at = now() WHERE status = 'failed'");
-  const queued = (await d.pool.query(
-    `INSERT INTO primeflow_sync (order_id) SELECT DISTINCT o.id FROM orders o JOIN payments p ON p.order_id = o.id AND p.status IN ('paid','partially_refunded')
-      WHERE p.paid_at >= $1::date AND NOT o.is_test AND o.delivery_method::text <> 'digital' AND o.stage::text <> 'cancelled' AND NOT EXISTS (SELECT 1 FROM primeflow_sync s WHERE s.order_id = o.id) ON CONFLICT DO NOTHING`, [k.syncFrom])).rowCount ?? 0;
+  // Orders reach Prime Flow when the shop presses "Send to production" (queuePrimeFlow), not when they are paid.
+  const queued = 0;
   const due = (await d.pool.query<{ order_id: number; attempts: number }>(
     `UPDATE primeflow_sync SET next_try_at = now() + interval '10 minutes'
       WHERE order_id IN (SELECT order_id FROM primeflow_sync WHERE status IN ('pending','failed') AND attempts < $1 AND next_try_at <= now() ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)
@@ -116,9 +124,6 @@ export async function runPrimeFlow(d: PfDeps, opts: { limit?: number; retryFaile
       } finally { clearTimeout(timer); }
       if (status !== 200) throw new Error(status === 403 ? 'Prime Flow refused the signature (403): check the shared secret' : `Prime Flow answered HTTP ${status}`);
       await d.pool.query("UPDATE primeflow_sync SET status = 'sent', last_error = NULL, sent_at = now() WHERE order_id = $1", [r.order_id]);
-      // Proofs and production happen in Prime Flow: every paid order moves to "In production" by itself once Prime Flow has it.
-      await d.pool.query(`WITH m AS (UPDATE orders SET stage = 'production' WHERE id = $1 AND stage IN ('new', 'artwork', 'proof', 'approved') RETURNING id)
-        INSERT INTO order_events (order_id, kind, from_stage, to_stage, note) SELECT id, 'stage_changed', 'new', 'production', 'Sent to Prime Flow' FROM m`, [r.order_id]);
       sent++;
     } catch (e) {
       const msg = (e instanceof Error ? (e.name === 'AbortError' ? 'Prime Flow did not answer in time' : e.message) : String(e)).slice(0, 300), n = r.attempts + 1;

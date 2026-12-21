@@ -6,7 +6,7 @@ import { createPool, withTx } from '../../src/db/pool.ts';
 import { createOrder } from '../../src/orders.ts';
 import { createSealer } from '../../src/secrets.ts';
 import { createSettings } from '../../src/settings.ts';
-import { buildPayload, checkFileLink, fileLink, primeFlowStatus, runPrimeFlow } from '../../src/primeFlow.ts';
+import { buildPayload, checkFileLink, fileLink, primeFlowStatus, queuePrimeFlow, runPrimeFlow } from '../../src/primeFlow.ts';
 import { ensureSeed } from './seed.ts';
 
 const url = process.env.DATABASE_URL;
@@ -34,6 +34,7 @@ const paidOrder = async (method: 'delivery' | 'pickup' = 'delivery') => {
   await pool!.query("UPDATE payments SET status = 'paid', paid_at = now(), gateway = 'upayments' WHERE order_id = $1", [o.orderId]);
   return o;
 };
+const sentToProduction = async (o: { orderId: number }) => { assert.equal(await queuePrimeFlow(pool!, o.orderId), true); assert.equal(await queuePrimeFlow(pool!, o.orderId), false); };   // once only
 
 test('nothing is sent until the address and secret are saved', { skip }, async () => {
   await paidOrder();
@@ -48,6 +49,8 @@ test('a paid order is pushed once: WooCommerce shape, id above the old store, si
   const fileId = (await pool!.query("INSERT INTO order_files (order_item_id, storage_key, original_name, bytes) VALUES ($1,$2,'My Logo.PDF',1000) RETURNING id", [item, `orders/${o.orderId}/${item}/logo.pdf`])).rows[0].id as number;
   await pool!.query("INSERT INTO order_files (order_item_id, storage_key, original_name, bytes) VALUES ($1,$2,'notes.tif',1000)", [item, `orders/${o.orderId}/${item}/notes.tif`]);   // not a type Prime Flow fetches
   calls.length = 0;
+  assert.equal((await runPrimeFlow(deps(), { limit: 100 })).sent, 0);   // paid is not enough: it waits for "Send to production"
+  await sentToProduction(o);
   const r = await runPrimeFlow(deps(), { limit: 100 });
   assert.equal(r.failed, 0); assert.ok(r.sent >= 1);
   const call = calls.find(c => JSON.parse(c.body).number === o.number)!;
@@ -78,6 +81,7 @@ test('a paid order is pushed once: WooCommerce shape, id above the old store, si
 
 test('pick up has no shipping line; a refused signature is kept, shown, and retried on request', { skip }, async () => {
   const o = await paidOrder('pickup');
+  await sentToProduction(o);
   answer = 403; calls.length = 0;
   const r = await runPrimeFlow(deps(), { limit: 100 });
   assert.ok(r.failed >= 1);
@@ -87,7 +91,7 @@ test('pick up has no shipping line; a refused signature is kept, shown, and retr
   answer = 200;
   assert.ok((await runPrimeFlow(deps(), { limit: 100, retryFailed: true })).sent >= 1);
   assert.equal((await pool!.query('SELECT status FROM primeflow_sync WHERE order_id = $1', [o.orderId])).rows[0].status, 'sent');
-  assert.equal((await pool!.query('SELECT stage FROM orders WHERE id = $1', [o.orderId])).rows[0].stage, 'production');   // production starts in Prime Flow
+  assert.equal((await pool!.query('SELECT stage FROM orders WHERE id = $1', [o.orderId])).rows[0].stage, 'new');   // the stage is the shop's button, not the push
 });
 
 test('the payload builder: specs go into the item name, the note carries how it was paid', () => {

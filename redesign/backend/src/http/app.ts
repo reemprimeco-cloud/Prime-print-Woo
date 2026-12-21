@@ -40,7 +40,7 @@ import { AddressError, addAddress, listAddresses, removeAddress, setDefaultAddre
 import { checkStaffFileLink, staffFileLink } from '../staffFileLink.ts';
 import { preparePopFiles } from '../popPrep.ts';
 import { alertNewOrder, pushToStaff, validPushEndpoint, vapidKeys } from '../webPush.ts';
-import { checkFileLink, primeFlowStatus, runPrimeFlow } from '../primeFlow.ts';
+import { checkFileLink, primeFlowStatus, queuePrimeFlow, runPrimeFlow } from '../primeFlow.ts';
 import { authUrl, disconnect as qbDisconnect, finishConnect, makeState, qbStatus, readState, runSync as qbRun } from '../quickbooks.ts';
 import { copyPhotos, imageType, photoStatus, removePhotoObject, uploadPhoto, type PhotoStore } from '../mediaCopy.ts';
 
@@ -800,8 +800,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.post('/staff/orders/:id/advance', async c => {
     const { actor } = await requireStaff(c);
     const b = moveBody.parse(await c.req.json());
-    const moved = await withTx(pool, db => advance(db, actor, Number(c.req.param('id')), b as never));
+    const id = Number(c.req.param('id'));
+    const moved = await withTx(pool, db => advance(db, actor, id, b as never));
     await flushMail(); await flushPhones();
+    // "Send to production": the order goes to Prime Flow now (once)
+    if ((await pool.query("SELECT 1 FROM orders WHERE id = $1 AND stage = 'production'", [id])).rowCount && await queuePrimeFlow(pool, id)) await toPrimeFlow();
     return c.json(moved);
   });
   /** Sends the order's emails again (customer, owners, or both): for checking how they look, or when one went missing. */

@@ -48,7 +48,7 @@ export function OrdersPage() {
 
   return (
     <>
-      <PageHead title={t('Orders', 'الطلبات')} sub={t('Paid orders go to Prime Flow and move to In production by themselves. Mark an order completed once the customer has it.', 'الطلبات المدفوعة تذهب إلى Prime Flow وتنتقل إلى «قيد الإنتاج» تلقائياً. علّم الطلب مكتملاً بعد أن يستلمه العميل.')}
+      <PageHead title={t('Orders', 'الطلبات')} sub={t('New paid orders wait in Received. Move one to In production when you start it: it is sent to Prime Flow then. Mark it completed once the customer has it.', 'الطلبات المدفوعة الجديدة تنتظر في «مستلم». انقليها إلى «قيد الإنتاج» عند البدء بها، وعندها تُرسل إلى Prime Flow. علّميها مكتملة بعد أن يستلمها العميل.')}
         actions={<div className="seg-sm" role="radiogroup" aria-label={t('View', 'العرض')}>
           <button type="button" role="radio" aria-checked={view === 'board'} className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}><Kanban size={16} />{t('Board', 'لوحة')}</button>
           <button type="button" role="radio" aria-checked={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}><List size={16} />{t('Table', 'جدول')}</button>
@@ -86,7 +86,7 @@ export function OrdersPage() {
                             <div className="kc-items"><img src={img(o.items[0].img)} alt="" /><span className="small muted clamp2">{o.items.map(i => `${tx(i.name)} ×${i.qty}`).join(', ')}</span></div>
                             <div className="kc-foot"><span className="num">{money(o.total)}</span><span className={`paytag ${o.payment.method}`}>{tx(PAY[o.payment.method])}</span><span className="muted small"><Clock size={12} /> {hoursAgo(o.created)}{t('h', 'س')}</span></div>
                           </A>
-                          {nextStage(o) && <button type="button" className="kc-next" onClick={() => queueMoves([{ id: o.id, to: nextStage(o)! }], t(`${o.number} → ${stageLabel[nextStage(o)!].en}`, `${o.number} ← ${stageLabel[nextStage(o)!].ar}`))}>{t('Move to', 'انقل إلى')} {tx(stageLabel[nextStage(o)!])}<ChevronRight size={14} className="flip" /></button>}
+                          {nextStage(o) && <button type="button" className="kc-next" onClick={() => queueMoves([{ id: o.id, to: nextStage(o)! }], t(`${o.number} → ${stageLabel[nextStage(o)!].en}`, `${o.number} ← ${stageLabel[nextStage(o)!].ar}`))}>{nextStage(o) === 'production' ? t('Send to production', 'أرسل للإنتاج') : <>{t('Move to', 'انقل إلى')} {tx(stageLabel[nextStage(o)!])}</>}<ChevronRight size={14} className="flip" /></button>}
                         </motion.article>
                       ))}
                     </AnimatePresence>
