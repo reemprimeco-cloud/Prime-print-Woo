@@ -67,13 +67,21 @@ function Gallery({ images, name, focus }: { images: string[]; name: string; focu
   );
 }
 
+/** The chosen size's (or paper's…) own specs: one line each, a line starting with "- " is a bullet. */
+function Specs({ text }: { text: string }) {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  return <ul className="cfg-specs">{lines.map((l, i) => <li key={i}>{l.replace(/^[-•]\s*/, '')}</li>)}</ul>;
+}
+
 export default function ProductPage({ slug }: { slug: string }) {
   const { t, tx } = useLang();
   const money = useMoney();
   const { add, showToast } = useStore();
-  const p = products.find(x => x.slug === slug) ?? (slug === 'paper-bags' ? products.find(x => x.bag) : undefined) ?? products[0];
+  const p = products.find(x => x.slug === slug) ?? products.find(x => x.oldSlugs?.includes(slug)) ?? (slug === 'paper-bags' ? products.find(x => x.bag) : undefined) ?? products[0];
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
   useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setBigFile(null); setErr(''); setDesign(null); setDesigning(false); }, [p.id]);
+  // an earlier link of a renamed product (for example last year's agenda): show the current link in the address bar
+  useEffect(() => { if (p.slug !== slug && p.oldSlugs?.includes(slug)) history.replaceState(history.state, '', `#/product/${p.slug}`); }, [p.slug, slug]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [design, setDesign] = useState<DesignDone | null>(null);   // Prime Designer: the approved design
   const [designing, setDesigning] = useState(false);
   useEffect(() => { track('ViewContent', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: p.tiers[0]?.[1] ?? 0 }); }, [p.id]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -222,7 +230,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                   </div>
                 );
                 const cur = tx(o.values.find(v => v.id === sel[o.id])?.label ?? '');
-                if (o.values.length < 2) return <div className="cfg-row fixed" role="listitem" key={o.id}><div className="cfg-h static"><span className="cfg-l">{tx(o.label)}</span><span className="cfg-v">{cur}</span></div></div>;
+                if (o.values.length < 2) return <div className="cfg-row fixed" role="listitem" key={o.id}><div className="cfg-h static"><span className="cfg-l">{tx(o.label)}</span><span className="cfg-v">{cur}</span></div>{o.values[0]?.details && tx(o.values[0].details) ? <Specs text={tx(o.values[0].details)} /> : null}</div>;
                 const open = openOpt === o.id;
                 return (
                   <div className={`cfg-row ${open ? 'open' : ''}`} role="listitem" key={o.id}>
@@ -235,11 +243,12 @@ export default function ProductPage({ slug }: { slug: string }) {
                         <motion.div id={`cfg-${o.id}`} className="cfg-b" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: .25, ease: [0.22, 1, 0.36, 1] }}>
                           <div>
                             <Segmented label={o.label} value={sel[o.id]} onChange={v => { setSel(s => ({ ...s, [o.id]: v })); }}
-                              options={o.values.map(v => ({ id: v.id, label: tx(v.label), hint: v.add ? `+${money(v.add, { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined }))} />
+                              options={o.values.map(v => { const own = v.tiers?.find(x => String(x[0]) === sel.qty)?.[1]; return { id: v.id, label: tx(v.label), hint: own != null ? money(own) : v.add ? `+${money(v.add, { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined }; })} />
                           </div>
                         </motion.div>
                       )}
                     </AnimatePresence>
+                    {(() => { const d = o.values.find(v => v.id === sel[o.id])?.details; const txt = d ? tx(d) : ''; return txt ? <Specs text={txt} /> : null; })()}
                   </div>
                 );
               })}

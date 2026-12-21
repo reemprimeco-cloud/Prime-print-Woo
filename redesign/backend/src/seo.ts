@@ -42,7 +42,7 @@ export function renderLanding(shell: string, l: Landing): string {
 export async function productLanding(pool: Pool, slug: string): Promise<Landing | null> {
   const p = (await pool.query<{ id: number; slug_en: string; name_en: string; name_ar: string | null; short_en: string | null; description_en: string | null; in_stock: boolean; category: string | null }>(
     `SELECT p.id, p.slug_en, p.name_en, p.name_ar, p.short_en, p.description_en, p.in_stock, c.name_en AS category
-       FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.slug_en = $1 AND p.status = 'published'`, [slug])).rows[0];
+       FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE (p.slug_en = $1 OR $1 = ANY(p.old_slugs)) AND p.status = 'published' ORDER BY (p.slug_en = $1) DESC LIMIT 1`, [slug])).rows[0];
   if (!p) return null;
   const img = (await pool.query<{ ref: string }>(
     `SELECT CASE WHEN m.storage_key LIKE 'woo/%' AND m.source_url IS NOT NULL THEN m.source_url ELSE m.storage_key END AS ref

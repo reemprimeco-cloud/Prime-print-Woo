@@ -1,12 +1,16 @@
 import { api } from '../shared/api';
+import { GLOSSARY } from '../shared/glossary';
 import { categories, products, type ExtraField, type OptionGroup, type Product } from '../shared/data';
 
 type ApiProduct = {
   id: number; slug: string; category: string | null; name: { en: string; ar: string }; short: { en: string; ar: string }; description?: { en: string; ar: string }; badge: { en: string; ar: string } | null;
   kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; designerEnabled: boolean; readyMade?: boolean; allowArtwork?: boolean; printPrep?: string | null; extras?: ExtraField[]; inStock: boolean; fromPrice: number | null;
   tiers: { qty: number; price: number }[]; images: string[];
-  options: { key: string; kind: string; label: { en: string }; values: { key: string; label: { en: string }; mult: number; add: number; image?: string }[] }[];
+  oldSlugs?: string[];
+  options: { key: string; kind: string; label: { en: string; ar?: string }; values: { key: string; label: { en: string; ar?: string }; mult: number; add: number; image?: string; isDefault?: boolean; tiers?: { qty: number; price: number }[]; details?: { en: string; ar: string } }[] }[];
 };
+/** Option names typed in Arabic in the back office: the storefront shows them through the same glossary as the built-in terms. */
+const learn = (l: { en: string; ar?: string }) => { if (l.ar && l.ar !== l.en && !GLOSSARY[l.en]) GLOSSARY[l.en] = l.ar; };
 const CALC: Record<string, Product['calc']> = { paper_sticker: 'paper_sticker', pp_sticker: 'pp_sticker', uv_dtf: 'uv_dtf', diecut_cards: 'diecut_cards' };
 
 /** Replaces the preview's sample catalogue with the real one from the server. Fields the server does not send keep the preview's values. */
@@ -15,9 +19,12 @@ export async function hydrateCatalog() {
   const old = new Map(products.map(p => [p.id, p]));
   products.splice(0, products.length, ...list.map((a): Product => {
     const o = old.get(a.id);
-    const options: OptionGroup[] = a.options.filter(g => g.kind === 'choice').map(g => ({ id: g.key, label: g.label.en, values: g.values.map(v => ({ id: v.key, label: v.label.en, ...(v.mult !== 1 ? { mult: v.mult } : {}), ...(v.add ? { add: v.add } : {}), ...(v.image ? { image: v.image } : {}) })) }));
+    const options: OptionGroup[] = a.options.filter(g => g.kind === 'choice').map(g => {
+      learn(g.label);
+      return { id: g.key, label: g.label.en, values: g.values.map(v => { learn(v.label); return { id: v.key, label: v.label.en, ...(Number(v.mult) !== 1 ? { mult: Number(v.mult) } : {}), ...(Number(v.add) ? { add: Number(v.add) } : {}), ...(v.image ? { image: v.image } : {}), ...(v.isDefault ? { isDefault: true } : {}), ...(v.tiers?.length ? { tiers: v.tiers.map(t => [t.qty, Number(t.price)] as [number, number]) } : {}), ...(v.details ? { details: v.details } : {}) }; }) };
+    });
     return {
-      id: a.id, slug: a.slug, cat: a.category ?? '', status: 'published', stock: a.inStock ? 'in' : 'out', sold: o?.sold ?? 0, arStatus: 'reviewed',
+      id: a.id, slug: a.slug, oldSlugs: a.oldSlugs, pricingModel: a.pricingModel, cat: a.category ?? '', status: 'published', stock: a.inStock ? 'in' : 'out', sold: o?.sold ?? 0, arStatus: 'reviewed',
       name: a.name, short: a.short, desc: a.description && (a.description.en || a.description.ar) ? a.description : undefined, images: a.images.length ? a.images : o?.images ?? [], badge: a.badge ?? undefined,
       tiers: a.tiers.length ? a.tiers.map(t => [t.qty, t.price] as [number, number]) : o?.tiers ?? [[1, 0]],
       noPrice: a.pricingModel === 'tiered' && !a.tiers.length,

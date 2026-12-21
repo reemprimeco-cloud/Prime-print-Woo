@@ -78,6 +78,7 @@ CREATE TABLE products (
   badge_ar        text,
   kind            product_kind NOT NULL DEFAULT 'variable',
   tags            text[] NOT NULL DEFAULT '{}',                -- free labels for filtering in the back office, for example 'ramadan'
+  old_slugs       text[] NOT NULL DEFAULT '{}',                -- earlier links of this product: they redirect to slug_en
   digital         jsonb,                                       -- digital products: {storageKey, fileName, downloadLimit, expiryDays}. storageKey never leaves the server
 
   pricing_model   pricing_model NOT NULL DEFAULT 'tiered',
@@ -111,6 +112,8 @@ CREATE TABLE product_images (
 );
 
 -- Quantity tiers for the 'tiered' model: base price at a given quantity.
+CREATE INDEX products_old_slugs_idx ON products USING gin (old_slugs);
+
 CREATE TABLE price_tiers (
   product_id  bigint NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   qty         int NOT NULL CHECK (qty > 0),
@@ -143,6 +146,9 @@ CREATE TABLE option_values (
   is_default  boolean NOT NULL DEFAULT false,
   position    int NOT NULL DEFAULT 0,
   image       text,                         -- a picture of this choice (for example one design of a ready-made cup): a file name under /img or a full URL
+  price_tiers jsonb,                        -- this choice's own price per quantity, [[qty, total], …] (each agenda size its own price); replaces the product's tier for that quantity
+  details_en  text,                         -- this choice's own specs, shown under the choice on the product page
+  details_ar  text,
   UNIQUE (group_id, key)
 );
 

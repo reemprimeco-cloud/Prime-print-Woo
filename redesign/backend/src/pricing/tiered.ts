@@ -9,8 +9,16 @@ export function priceTiered(p: CatalogProduct, input: LineInput): PricedLine {
   const known = new Set(p.groups.map(g => g.key));
   for (const k of Object.keys(given)) if (!known.has(k)) throw new PricingError('UNKNOWN_OPTION', `Unknown option "${k}"`, k);
 
-  let mult = 1, add = 0;
+  let mult = 1, add = 0, base = tier.base;
   const lines: PricedLine['lines'] = [];
+  // A choice with its own price per quantity (each agenda size its own price) sets the base; the first such choice wins.
+  for (const g of p.groups) {
+    if (g.kind !== 'choice') continue;
+    const chosen = given[g.key];
+    const v = chosen === undefined ? g.values.find(x => x.isDefault) ?? g.values[0] : g.values.find(x => x.key === chosen);
+    const own = v?.tiers?.find(x => x.qty === input.qty);
+    if (own) { base = own.base; break; }
+  }
   for (const g of p.groups) {
     if (g.kind !== 'choice') continue;                       // text/file add-ons carry no price here
     if (!g.values.length) continue;
@@ -20,11 +28,11 @@ export function priceTiered(p: CatalogProduct, input: LineInput): PricedLine {
       if (g.required && !g.values.some(x => x.isDefault) && g.values.length > 1) throw new PricingError('MISSING_OPTION', `Choose a value for "${g.key}"`, g.key);
       v = g.values.find(x => x.isDefault) ?? g.values[0];
     } else if (!v) throw new PricingError('UNKNOWN_VALUE', `"${chosen}" is not a value of "${g.key}"`, g.key);
-    const before = tier.base * mult;
+    const before = base * mult;
     mult *= v!.mult;
     add += v!.add;
-    lines.push({ group: g.key, value: v!.key, delta: tier.base * mult - before + v!.add });
+    lines.push({ group: g.key, value: v!.key, delta: base * mult - before + v!.add });
   }
-  const total = kwd(tier.base * mult + add);
-  return { productId: p.id, qty: input.qty, base: tier.base, total, unit: total / input.qty, lines };
+  const total = kwd(base * mult + add);
+  return { productId: p.id, qty: input.qty, base, total, unit: total / input.qty, lines };
 }

@@ -9,8 +9,9 @@ import type { L10n } from './i18n';
 export const img = (f: string) => (/^https?:/.test(f) ? f : `./img/${f}`);
 
 export type ExtraField = { key: string; type: 'note' | 'text' | 'textarea' | 'date' | 'choice' | 'multi'; label: L10n; required?: boolean; minDays?: number; options?: { key: string; label: L10n; price: number }[] };
-export type OptionValue = { id: string; label: string; mult?: number; add?: number; image?: string };
-export type OptionGroup = { id: string; label: string; values: OptionValue[] };
+/** tiers: this choice's own total per quantity ([qty, total]), which replaces the product's price for that quantity (each agenda size its own price). details: this choice's specs. labelAr: Arabic typed in the back office (otherwise the glossary). */
+export type OptionValue = { id: string; label: string; labelAr?: string; mult?: number; add?: number; image?: string; tiers?: [number, number][]; details?: L10n; isDefault?: boolean };
+export type OptionGroup = { id: string; label: string; labelAr?: string; values: OptionValue[] };
 /** simple: one price, no choices. variable: choices (size, paper, finish…) and quantity tiers. digital: a file the customer downloads after paying; nothing is printed or delivered. */
 export type ProductKind = 'simple' | 'variable' | 'digital';
 export type Product = {
@@ -31,6 +32,10 @@ export type Product = {
   digital?: { fileName?: string; downloadLimit: number; expiryDays: number };
   id: number;
   slug: string;
+  /** Earlier links of this product; they open it and are replaced by the current one. */
+  oldSlugs?: string[];
+  /** How the server prices it: 'tiered' is the price table with choices; the others are calculators. */
+  pricingModel?: string;
   cat: string;
   name: L10n;
   short: L10n;
@@ -233,15 +238,24 @@ export type Selection = Record<string, string> & { qty: string };
 
 export function defaultSelection(p: Product): Selection {
   const s: Record<string, string> = { qty: String(p.tiers[Math.min(1, p.tiers.length - 1)][0]) };
-  p.options.forEach(o => { s[o.id] = o.values[0].id; });
+  p.options.forEach(o => { s[o.id] = (o.values.find(v => v.isDefault) ?? o.values[0]).id; });
   return s as Selection;
 }
 
 /** Price = tier base × Π(option multipliers) + Σ(flat add-ons). Mirrors the
  *  pricing-matrix model edited in the admin. */
+/** The choice that sets the price (its own price per quantity), if the product has one. */
+export function ownPriceChoice(p: Product, sel: Selection) {
+  for (const o of p.options) {
+    const v = o.values.find(x => x.id === sel[o.id]) ?? o.values.find(x => x.isDefault) ?? o.values[0];
+    if (v?.tiers?.length) return v;
+  }
+  return undefined;
+}
 export function priceOf(p: Product, sel: Selection) {
   const qty = Number(sel.qty);
-  const base = p.tiers.find(t => t[0] === qty)?.[1] ?? p.tiers[0][1];
+  const own = ownPriceChoice(p, sel)?.tiers?.find(t => t[0] === qty)?.[1];
+  const base = own ?? p.tiers.find(t => t[0] === qty)?.[1] ?? p.tiers[0][1];
   let mult = 1, add = 0;
   const lines: { label: string; value: string; delta: number }[] = [];
   p.options.forEach(o => {

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Check, Info, LayoutGrid, List as ListIcon, Copy, ImagePlus, Languages, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowUp, Check, Info, LayoutGrid, List as ListIcon, Copy, ImagePlus, Languages, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { GLOSSARY, glossaryAr } from '../../shared/glossary';
-import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type Product, type ProductKind, type Selection } from '../../shared/data';
+import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type OptionValue, type Product, type ProductKind, type Selection } from '../../shared/data';
 import { Download, FileDown, Layers, Tag } from 'lucide-react';
 import { go } from '../../shared/router';
 import { api, ApiError } from '../../shared/api';
@@ -370,8 +370,8 @@ function ProductPhotos({ productId, images, onChange }: { productId: number | nu
 export function ProductEditor({ id }: { id: string }) {
   const { t, tx } = useLang();
   const money = useMoney();
-  const { products, saveProduct, notify, live } = useAdmin();
-  const existing = products.find(p => p.slug === id);
+  const { products, saveProduct, notify, live, refresh } = useAdmin();
+  const existing = products.find(p => p.slug === id) ?? products.find(p => p.oldSlugs?.includes(id));
   const [p, setP] = useState<Product>(() => existing ? structuredClone(existing) : blankProduct());
   const [tab, setTab] = useState<'details' | 'options' | 'pricing'>('details');
   const kind: ProductKind = p.kind ?? 'variable';
@@ -380,6 +380,12 @@ export function ProductEditor({ id }: { id: string }) {
   const [mode, setMode] = useState<'matrix' | 'formula'>('matrix');
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
   const [dirty, setDirty] = useState(false);
+  const [openSpecs, setOpenSpecs] = useState<string[]>([]);
+  const calcPriced = !!(p.calc || p.bag || (p.pricingModel && p.pricingModel !== 'tiered'));
+  const [slugIn, setSlugIn] = useState(existing?.slug ?? '');
+  // opened by its link before the product list arrived: fill the page once it does (never over unsaved edits)
+  useEffect(() => { if (existing && !dirty && p.id !== existing.id) { setP(structuredClone(existing)); setSlugIn(existing.slug); setSel(defaultSelection(existing)); } }, [existing]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const cleanSlug = (v: string) => v.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
   const up = (patch: Partial<Product>) => { setP(x => ({ ...x, ...patch })); setDirty(true); };
   useEffect(() => { setSel(s => ({ ...defaultSelection(p), ...s })); }, [p.options, p.tiers]); // eslint-disable-line
   const preview = useMemo(() => priceOf(p, { ...defaultSelection(p), ...sel, qty: p.tiers.some(x => String(x[0]) === sel.qty) ? sel.qty : String(p.tiers[0][0]) }), [p, sel]);
@@ -405,7 +411,32 @@ export function ProductEditor({ id }: { id: string }) {
             category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [],
             tiers: saved.tiers.filter(x => x[0] >= 1).map(x => [Math.round(x[0]), Math.max(0, +x[1] || 0)]),
           });
+          // choices (attributes): table-priced variable products. Generated ids are not sent, so the server names them from the English label.
+          let optsSaved = false;
+          if (!isNew && kind === 'variable' && !calcPriced) {
+            const gen = (id: string) => /^[gv]\d{9,}$/.test(id) ? undefined : id;
+            const qtys = new Set(saved.tiers.map(x => x[0]));
+            const groups = saved.options.filter(g => g.label.trim() && g.values.some(v => v.label.trim())).map(g => ({
+              key: gen(g.id), label: { en: g.label.trim(), ar: (g.labelAr || glossaryAr(g.label)).trim() },
+              values: g.values.filter(v => v.label.trim()).map(v => ({
+                key: gen(v.id), label: { en: v.label.trim(), ar: (v.labelAr || glossaryAr(v.label)).trim() }, mult: v.mult ?? 1, add: v.add ?? 0, isDefault: !!v.isDefault, image: v.image ?? null,
+                tiers: v.tiers?.length ? v.tiers.filter(([q, b]) => qtys.has(q) && b > 0) : null,
+                details: v.details && (v.details.en.trim() || v.details.ar.trim()) ? v.details : null,
+              })),
+            }));
+            await api.post('/staff/products/' + made.id + '/options', { groups });
+            optsSaved = true;
+          }
+          // the link: the old one keeps working and redirects
+          let slugNow = saved.slug;
+          if (!isNew && slugIn && cleanSlug(slugIn) !== saved.slug) {
+            const r2 = await api.post<{ slug: string; oldSlugs: string[] }>('/staff/products/' + made.id + '/slug', { slug: cleanSlug(slugIn) });
+            slugNow = r2.slug; saved.oldSlugs = r2.oldSlugs;
+          }
+          saved.slug = slugNow; setSlugIn(slugNow);
           saveProduct(saved); setP(saved); setDirty(false);
+          if (optsSaved) void refresh();   // server-made keys for new options
+          if (slugNow !== made.slug) go(`products/${slugNow}`);
           notify(isNew ? t('Product created as a draft. Add its photos, then publish it from the status button.', 'أُنشئ المنتج كمسودة. أضيفي صوره ثم انشريه من زر الحالة.') : r.prices === 'calculator' ? t('Saved. This product is priced by its calculator, so its prices were not changed.', 'تم الحفظ. هذا المنتج يُسعَّر بحاسبته، فلم تتغير أسعاره.') : t('Saved', 'تم الحفظ'));
           if (isNew) go(`products/${made.slug}`);
         } catch (e) { setDirty(true); notify(e instanceof ApiError ? e.message : t('Could not save', 'تعذّر الحفظ')); }
@@ -426,7 +457,7 @@ export function ProductEditor({ id }: { id: string }) {
           {(!live || existing) && <button type="button" className={dirty ? 'btn primary' : 'btn ghost'} disabled={live && !dirty} onClick={() => save()}>{t('Save', 'حفظ')}</button>}
           {existing ? <><StatusSwitch product={existing} /><DeleteProduct product={existing} label after={() => go('products')} /></> : <button type="button" className="btn primary" disabled={!p.name.en.trim()} onClick={() => save(!live)}>{live ? t('Create product', 'إنشاء المنتج') : t('Publish', 'نشر')}</button>}
         </>} />
-      {live && <div className="banner info"><Info size={18} />{t('Save stores the texts, category, ready-in days, the switches, tags and prices. Photos are saved as you add them. Print options on this page are not saved yet.', 'الحفظ يخزّن النصوص والفئة ومدة التجهيز والمفاتيح والوسوم والأسعار. الصور تُحفظ فور إضافتها. خيارات الطباعة في هذه الصفحة لا تُحفظ بعد.')}</div>}
+      {live && <div className="banner info"><Info size={18} />{t('Save stores the texts, link, category, ready-in days, the switches, tags, options and prices. Photos are saved as you add them.', 'الحفظ يخزّن النصوص والرابط والفئة ومدة التجهيز والمفاتيح والوسوم والخيارات والأسعار. الصور تُحفظ فور إضافتها.')}</div>}
       <Tabs value={tab} onChange={setTab} items={[{ id: 'details', label: t('Details', 'التفاصيل') }, ...(single ? [] : [{ id: 'options' as const, label: t('Print options', 'خيارات الطباعة'), n: p.options.length }]), { id: 'pricing', label: t('Pricing', 'التسعير') }]} />
 
       <AnimatePresence mode="wait">
@@ -457,6 +488,14 @@ export function ProductEditor({ id }: { id: string }) {
                     <Field label={t('Category', 'الفئة')}><select className="inp" value={p.cat} onChange={e => up({ cat: e.target.value })}>{categories.map(c => <option key={c.id} value={c.id}>{tx(c.name)}</option>)}</select></Field>
                     {kind !== 'digital' && (<Field label={t('Ready in (working days after proof)', 'الجاهزية (أيام عمل بعد البروفة)')}><input className="inp num" type="number" min={1} value={p.turnaround} onChange={e => up({ turnaround: +e.target.value })} /></Field>)}
                   </div>
+                  {existing && (
+                    <div className="form one">
+                      <Field label={t('Product link', 'رابط المنتج')} hint={t('Letters, numbers and dashes. The old link keeps working and opens the new one.', 'أحرف إنجليزية وأرقام وشرطات. الرابط القديم يبقى شغّالاً ويفتح الجديد.')}>
+                        <div className="slug-in" dir="ltr"><span className="muted">primekw.net/product/</span><input className="inp" value={slugIn} onChange={e => { setSlugIn(e.target.value.toLowerCase().replace(/\s+/g, '-')); setDirty(true); }} onBlur={() => setSlugIn(v => cleanSlug(v) || p.slug)} aria-label={t('Product link', 'رابط المنتج')} /></div>
+                      </Field>
+                      {!!p.oldSlugs?.length && <p className="xs muted">{t('Earlier links (redirect here):', 'روابط سابقة (تحوّل إلى هنا):')} {p.oldSlugs.map(x => <code key={x}>{x}</code>)}</p>}
+                    </div>
+                  )}
                   {kind !== 'digital' && <Toggle checked={p.designer} onChange={v => up({ designer: v })} label={t('Allow “Design online” (Prime Designer)', 'السماح بـ«صمّم أونلاين» (Prime Designer)')} />}
                   {kind !== 'digital' && <Toggle checked={!!p.proof} onChange={v => up({ proof: v })} label={t('Send a proof for the customer to approve', 'إرسال بروفة لموافقة العميل')} sub={t('Optional. Off: we check the file and print. On: printing waits for the customer’s approval. You can still ask for a proof on any single order.', 'اختياري. إيقاف: نراجع الملف ونطبع. تشغيل: تنتظر الطباعة موافقة العميل. ويمكنك طلب بروفة لأي طلب منفرد.')} />}
                   <Toggle checked={p.stock === 'in'} onChange={v => up({ stock: v ? 'in' : 'out' })} label={t('Available to order', 'متاح للطلب')} sub={t('Turn off to hide the Add to cart button', 'أوقفه لإخفاء زر الإضافة للسلة')} />
@@ -494,39 +533,81 @@ export function ProductEditor({ id }: { id: string }) {
 
           {tab === 'options' && (
             <div className="stack-g">
-              {p.options.map((g, gi) => (
-                <Card key={gi} title={<span className="og-h"><input className="inp bare" value={g.label} onChange={e => setGroup(gi, { ...g, label: e.target.value })} aria-label={t('Option name', 'اسم الخيار')} dir="ltr" /><small className="muted">{glossaryAr(g.label)}</small></span>}
-                  action={<button type="button" className="ibtn" aria-label={t('Delete option', 'حذف الخيار')} onClick={() => up({ options: p.options.filter((_, i) => i !== gi) })}><Trash2 size={16} /></button>}>
-                  <div className="tscroll">
-                    <table className="tbl compact">
-                      <thead><tr><th>{t('Value (English)', 'القيمة (إنجليزي)')}</th><th>{t('Arabic', 'العربي')}</th><th>{t('Price effect', 'أثر السعر')}</th><th /></tr></thead>
-                      <tbody>{g.values.map((v, vi) => {
-                        const setV = (nv: typeof v) => setGroup(gi, { ...g, values: g.values.map((x, k) => (k === vi ? nv : x)) });
-                        const kind = v.add ? 'add' : v.mult ? 'mult' : 'none';
-                        return (
-                          <tr key={vi}>
-                            <td><input className="inp" dir="ltr" value={v.label} onChange={e => setV({ ...v, label: e.target.value })} /></td>
-                            <td dir="rtl" className={glossaryAr(v.label) === v.label && /[a-z]/i.test(v.label) ? 'warn-t small' : 'small'}>{glossaryAr(v.label)}</td>
-                            <td><div className="effect">
-                              <select className="inp" value={kind} onChange={e => setV({ id: v.id, label: v.label, ...(e.target.value === 'add' ? { add: 1 } : e.target.value === 'mult' ? { mult: 1.1 } : {}) })} aria-label={t('Effect type', 'نوع الأثر')}>
-                                <option value="none">{t('No change', 'بدون تغيير')}</option><option value="mult">{t('+ % of price', '+ نسبة من السعر')}</option><option value="add">{t('+ fixed KWD', '+ مبلغ ثابت')}</option>
+              {calcPriced ? (
+                <Card title={t('Priced by a calculator', 'يُسعَّر بحاسبة')}><p className="muted">{t('This product’s size, material and quantity are set by its calculator (stickers, bags, UV DTF…), so its choices are not edited here.', 'المقاس والخامة والكمية لهذا المنتج تحددها حاسبته (ملصقات، أكياس، UV DTF…)، فلا تُعدَّل خياراته هنا.')}</p></Card>
+              ) : (<>
+              <div className="banner info"><Info size={18} />{t('Like WooCommerce attributes: add an option (Size, Paper, Cover…) and its values. A value can change the price by a percentage or a fixed amount, or have its own price for each quantity, plus its own specs shown to the customer.', 'مثل خصائص ووكومرس: أضيفي خياراً (المقاس، الورق، الغلاف…) وقيمه. القيمة تغيّر السعر بنسبة أو مبلغ ثابت، أو يكون لها سعرها الخاص لكل كمية، مع مواصفاتها التي يراها العميل.')}</div>
+              {p.options.map((g, gi) => {
+                const ownHere = g.values.some(v => v.tiers?.length);
+                const ownElsewhere = !ownHere && p.options.some((o, k) => k !== gi && o.values.some(v => v.tiers?.length));
+                return (
+                <Card key={gi} title={<span className="og-h"><input className="inp bare" value={g.label} placeholder="Size" onChange={e => setGroup(gi, { ...g, label: e.target.value })} aria-label={t('Option name (English)', 'اسم الخيار (إنجليزي)')} dir="ltr" />
+                  <input className="inp bare ar" dir="rtl" lang="ar" value={g.labelAr ?? ''} placeholder={glossaryAr(g.label) !== g.label ? glossaryAr(g.label) : 'الاسم بالعربي'} onChange={e => setGroup(gi, { ...g, labelAr: e.target.value })} aria-label={t('Option name (Arabic)', 'اسم الخيار (عربي)')} /></span>}
+                  action={<span className="og-acts">
+                    <button type="button" className="ibtn" disabled={gi === 0} aria-label={t('Move up', 'تحريك لأعلى')} onClick={() => up({ options: p.options.map((x, i) => (i === gi - 1 ? g : i === gi ? p.options[gi - 1] : x)) })}><ArrowUp size={15} /></button>
+                    <button type="button" className="ibtn" aria-label={t('Delete option', 'حذف الخيار')} onClick={() => up({ options: p.options.filter((_, i) => i !== gi) })}><Trash2 size={16} /></button>
+                  </span>}>
+                  <div className="vals">
+                    {g.values.map((v, vi) => {
+                      const setV = (nv: OptionValue) => setGroup(gi, { ...g, values: g.values.map((x, k) => (k === vi ? nv : x)) });
+                      const eff = v.tiers?.length ? 'own' : v.add ? 'add' : v.mult ? 'mult' : 'none';
+                      const key = `${gi}-${vi}`, open = openSpecs.includes(key);
+                      return (
+                        <div key={vi} className={`val ${eff === 'own' ? 'own' : ''}`}>
+                          <div className="val-row">
+                            <label className="val-def" title={t('Chosen first', 'المختار أولاً')}><input type="radio" name={`def-${gi}`} checked={!!v.isDefault || (!g.values.some(x => x.isDefault) && vi === 0)} onChange={() => setGroup(gi, { ...g, values: g.values.map((x, k) => ({ ...x, isDefault: k === vi })) })} /><span className="sr-only">{t('Default', 'الافتراضي')}</span></label>
+                            <input className="inp" dir="ltr" value={v.label} placeholder="A5 (14.8 × 21 cm)" aria-label={t('Value (English)', 'القيمة (إنجليزي)')} onChange={e => setV({ ...v, label: e.target.value })} />
+                            <input className="inp" dir="rtl" lang="ar" value={v.labelAr ?? ''} placeholder={glossaryAr(v.label) !== v.label ? glossaryAr(v.label) : 'بالعربي'} aria-label={t('Value (Arabic)', 'القيمة (عربي)')} onChange={e => setV({ ...v, labelAr: e.target.value })} />
+                            <div className="effect">
+                              <select className="inp" value={eff} aria-label={t('Price', 'السعر')} onChange={e => {
+                                const k = e.target.value; const base = { id: v.id, label: v.label, labelAr: v.labelAr, isDefault: v.isDefault, image: v.image, details: v.details };
+                                setV(k === 'own' ? { ...base, tiers: p.tiers.map(([q, b]) => [q, b] as [number, number]) } : k === 'add' ? { ...base, add: 1 } : k === 'mult' ? { ...base, mult: 1.1 } : base);
+                              }}>
+                                <option value="none">{t('Same price', 'نفس السعر')}</option>
+                                <option value="mult">{t('+ % of price', '+ نسبة من السعر')}</option>
+                                <option value="add">{t('+ fixed KWD', '+ مبلغ ثابت')}</option>
+                                {!ownElsewhere && <option value="own">{t('Own price per quantity', 'سعر خاص لكل كمية')}</option>}
                               </select>
-                              {kind === 'mult' && <input className="inp num sm" type="number" step={5} value={Math.round(((v.mult ?? 1) - 1) * 100)} onChange={e => setV({ ...v, mult: 1 + +e.target.value / 100 })} aria-label="%" />}
-                              {kind === 'add' && <input className="inp num sm" type="number" step={0.5} value={v.add} onChange={e => setV({ ...v, add: +e.target.value })} aria-label="KWD" />}
-                            </div></td>
-                            <td><button type="button" className="ibtn" aria-label={t('Remove value', 'حذف القيمة')} onClick={() => setGroup(gi, { ...g, values: g.values.filter((_, k) => k !== vi) })}><X size={15} /></button></td>
-                          </tr>
-                        );
-                      })}</tbody>
-                    </table>
+                              {eff === 'mult' && <input className="inp num sm" type="number" step={5} value={Math.round(((v.mult ?? 1) - 1) * 100)} onChange={e => setV({ ...v, mult: 1 + +e.target.value / 100 })} aria-label="%" />}
+                              {eff === 'add' && <input className="inp num sm" type="number" step={0.5} value={v.add} onChange={e => setV({ ...v, add: +e.target.value })} aria-label="KWD" />}
+                            </div>
+                            <button type="button" className={`btn ghost sm ${v.details?.en || v.details?.ar ? 'has' : ''}`} aria-expanded={open} onClick={() => setOpenSpecs(s => (open ? s.filter(x => x !== key) : [...s, key]))}>{t('Specs', 'المواصفات')}{(v.details?.en || v.details?.ar) && <Check size={13} />}</button>
+                            <button type="button" className="ibtn" aria-label={t('Remove value', 'حذف القيمة')} disabled={g.values.length < 2} onClick={() => setGroup(gi, { ...g, values: g.values.filter((_, k) => k !== vi) })}><X size={15} /></button>
+                          </div>
+                          {eff === 'own' && (
+                            <div className="val-prices">
+                              <small className="muted">{t('Price per piece for each quantity', 'سعر الحبة لكل كمية')}</small>
+                              <div className="vp-grid">{p.tiers.map(([q]) => {
+                                const total = v.tiers?.find(x => x[0] === q)?.[1] ?? 0;
+                                return (
+                                  <label key={q} className="vp"><span className="num">{q.toLocaleString('en-US')} {t('pcs', 'حبة')}</span>
+                                    <input className="inp num sm" type="number" min={0} step={0.005} value={perPiece(q, total)} onChange={e => setV({ ...v, tiers: p.tiers.map(([qq, b]) => [qq, qq === q ? r3(qq * (+e.target.value || 0)) : v.tiers?.find(x => x[0] === qq)?.[1] ?? b] as [number, number]) })} />
+                                    <small className="muted num">= {money(total)}</small></label>
+                                );
+                              })}</div>
+                              <small className="muted xs">{t('Quantities come from the Pricing tab. A quantity left at 0 uses the product’s own tier price.', 'الكميات من تبويب التسعير. الكمية المتروكة 0 تستخدم سعر شريحة المنتج.')}</small>
+                            </div>
+                          )}
+                          {open && (
+                            <div className="val-specs">
+                              <Field label="Specs (English)"><textarea className="inp" dir="ltr" rows={4} value={v.details?.en ?? ''} placeholder={'100 sheets, 80gsm\nHard cover, spiral binding'} onChange={e => setV({ ...v, details: { en: e.target.value, ar: v.details?.ar ?? '' } })} /></Field>
+                              <Field label="المواصفات (عربي)"><textarea className="inp" dir="rtl" lang="ar" rows={4} value={v.details?.ar ?? ''} placeholder={'100 ورقة، 80 غم\nغلاف مقوّى، تجليد سلك'} onChange={e => setV({ ...v, details: { en: v.details?.en ?? '', ar: e.target.value } })} /></Field>
+                              <small className="muted xs">{t('One spec per line. The customer sees them under this choice.', 'كل مواصفة في سطر. يراها العميل تحت هذا الاختيار.')}</small>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
-                  <button type="button" className="btn ghost sm" onClick={() => setGroup(gi, { ...g, values: [...g.values, { id: `v${Date.now()}`, label: '' }] })}><Plus size={14} />{t('Add value', 'إضافة قيمة')}</button>
+                  <button type="button" className="btn ghost sm" onClick={() => setGroup(gi, { ...g, values: [...g.values, { id: `v${Date.now()}`, label: '', ...(ownHere ? { tiers: p.tiers.map(([q, b]) => [q, b] as [number, number]) } : {}) }] })}><Plus size={14} />{t('Add value', 'إضافة قيمة')}</button>
                 </Card>
-              ))}
+                );
+              })}
               <Card title={t('Add an option', 'إضافة خيار')}>
                 <div className="presets">{PRESETS.filter(x => !p.options.some(o => o.id === x.id)).map(x => <button key={x.id} type="button" className="chip-btn" onClick={() => up({ options: [...p.options, structuredClone(x)] })}><Plus size={14} />{tx(x.label)}</button>)}
-                  <button type="button" className="chip-btn" onClick={() => up({ options: [...p.options, { id: `g${Date.now()}`, label: 'New option', values: [{ id: 'a', label: '' }] }] })}><Plus size={14} />{t('Custom', 'مخصص')}</button></div>
+                  <button type="button" className="chip-btn" onClick={() => up({ options: [...p.options, { id: `g${Date.now()}`, label: '', values: [{ id: 'a', label: '' }] }] })}><Plus size={14} />{t('Custom', 'مخصص')}</button></div>
               </Card>
+              </>)}
             </div>
           )}
 

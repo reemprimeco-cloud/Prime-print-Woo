@@ -873,3 +873,8 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .designer-modal iframe { flex: 1; inline-size: 100%; block-size: 100%; border: 0; display: block; }
 .info-card .ds-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
 .info-card.ok { background: color-mix(in srgb, var(--ok, #1f8a4c) 9%, var(--bg-soft)); }
+
+/* a choice's own specs (each agenda size: pages, paper, binding…) under its row */
+.cfg-specs { margin: 0 0 12px; padding: 10px 14px 10px 30px; list-style: disc; background: var(--bg-soft); border-radius: 10px; color: var(--ink-2, #475069); font-size: .9rem; line-height: 1.6; }
+[dir="rtl"] .cfg-specs { padding: 10px 30px 10px 14px; }
+.cfg-specs li::marker { color: var(--navy); }

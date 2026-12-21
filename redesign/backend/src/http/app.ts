@@ -195,7 +195,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const parts = path.split('/').filter(Boolean); if (parts[0] === 'ar') parts.shift();
     const name = (() => { try { return decodeURIComponent(parts[parts.length - 1] ?? '').toLowerCase(); } catch { return ''; } })();
     // Real, readable pages for search engines and link previews.
-    if (parts[0] === 'product' && parts.length === 2 && name) { const l = await productLanding(pool, name); if (l) return landingPage(c, l); }
+    if (parts[0] === 'product' && parts.length === 2 && name) { const l = await productLanding(pool, name); if (l) return l.path === `/product/${encodeURIComponent(name)}/` ? landingPage(c, l) : c.redirect(l.path, 301); }   // an earlier link of a renamed product moves to the new one
     if (parts[0] === 'product-category' && name) { const l = await categoryLanding(pool, name); if (l) return landingPage(c, l); }
     const to = await legacyTarget(path, legacyDb);
     if (!to) return c.notFound();
@@ -1010,6 +1010,78 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!r.rowCount) throw new FlowError('NOT_FOUND', 'Product not found');
     await audit(actor.id, 'product.texts', String(id), { name: b.name.en });
     return c.json({ ok: true });
+  });
+  /** The product's choices (size, paper, finish…), like WooCommerce attributes and variations. A choice can carry its own price per quantity
+   *  (each agenda size its own price) and its own specs. Replaces the product's choice groups; text and file add-ons stay. Table-priced products only. */
+  app.post('/staff/products/:id/options', async c => {
+    const actor = await needProducts(c);
+    const id = Number(c.req.param('id'));
+    const txt = (max: number) => z.string().max(max).transform(v => v.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim());
+    const key = z.string().trim().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/).optional();
+    const b = z.object({
+      groups: z.array(z.object({
+        key, label: z.object({ en: txt(80).pipe(z.string().min(1)), ar: txt(80) }),
+        values: z.array(z.object({
+          key, label: z.object({ en: txt(120).pipe(z.string().min(1)), ar: txt(120) }),
+          mult: z.number().min(0.01).max(100).default(1), add: z.number().min(-100_000).max(100_000).default(0), isDefault: z.boolean().default(false),
+          image: z.string().trim().max(500).nullable().optional(),
+          tiers: z.array(z.tuple([z.number().int().min(1).max(1_000_000), z.number().min(0).max(100_000)])).max(40).nullable().optional(),
+          details: z.object({ en: txt(2000), ar: txt(2000) }).nullable().optional(),
+        }).strict()).min(1).max(60),
+      }).strict()).max(12),
+    }).strict().parse(await c.req.json());
+    const slugKey = (s: string, used: Set<string>, fallback: string) => {
+      let k = s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36) || fallback;
+      for (let n = 2; used.has(k); n++) k = `${k.replace(/-\d+$/, '')}-${n}`;
+      used.add(k); return k;
+    };
+    const gKeys = new Set<string>();
+    const groups = b.groups.map((g, gi) => {
+      const vKeys = new Set<string>();
+      const values = g.values.map((v, vi) => {
+        if (v.tiers && new Set(v.tiers.map(t => t[0])).size !== v.tiers.length) throw new FlowError('BAD_TRANSITION', `“${v.label.en}”: two prices have the same quantity`);
+        return { ...v, key: v.key && !vKeys.has(v.key) ? (vKeys.add(v.key), v.key) : slugKey(v.label.en, vKeys, `v${vi + 1}`) };
+      });
+      if (values.filter(v => v.isDefault).length > 1) throw new FlowError('BAD_TRANSITION', `“${g.label.en}”: only one value can be the default`);
+      return { ...g, values, key: g.key && !gKeys.has(g.key) ? (gKeys.add(g.key), g.key) : slugKey(g.label.en, gKeys, `o${gi + 1}`) };
+    });
+    if (groups.filter(g => g.values.some(v => v.tiers?.length)).length > 1) throw new FlowError('BAD_TRANSITION', 'Only one option can set its own prices (for example Size)');
+    await withTx(pool, async db => {
+      const cur = (await db.query<{ pricing_model: string; kind: string }>("SELECT pricing_model::text, kind::text FROM products WHERE id = $1 AND status <> 'archived' FOR UPDATE", [id])).rows[0];
+      if (!cur) throw new FlowError('NOT_FOUND', 'Product not found');
+      if (cur.pricing_model !== 'tiered') throw new FlowError('BAD_TRANSITION', 'This product is priced by its calculator; its choices are set there');
+      const addons = (await db.query<{ key: string }>("SELECT key FROM option_groups WHERE product_id = $1 AND kind <> 'choice'", [id])).rows.map(r => r.key);
+      const clash = groups.find(g => addons.includes(g.key)); if (clash) throw new FlowError('BAD_TRANSITION', `The option key “${clash.key}” is used by an add-on`);
+      await db.query("DELETE FROM option_groups WHERE product_id = $1 AND kind = 'choice'", [id]);
+      for (const [gi, g] of groups.entries()) {
+        const gid = (await db.query<{ id: number }>("INSERT INTO option_groups (product_id, key, kind, label_en, label_ar, required, position) VALUES ($1,$2,'choice',$3,$4,true,$5) RETURNING id", [id, g.key, g.label.en, g.label.ar || g.label.en, gi])).rows[0].id;
+        for (const [vi, v] of g.values.entries()) {
+          const tiers = v.tiers?.length ? JSON.stringify([...v.tiers].sort((x, y) => x[0] - y[0]).map(([q, p]) => [q, Math.round(p * 1000) / 1000])) : null;
+          await db.query('INSERT INTO option_values (group_id, key, label_en, label_ar, mult, add_price, is_default, position, image, price_tiers, details_en, details_ar) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12)',
+            [gid, v.key, v.label.en, v.label.ar || v.label.en, v.mult, Math.round(v.add * 1000) / 1000, v.isDefault, vi, v.image || null, tiers, v.details?.en || null, v.details?.ar || null]);
+        }
+      }
+    });
+    await audit(actor.id, 'product.options', String(id), { groups: groups.length });
+    return c.json({ ok: true, groups: groups.map(g => ({ key: g.key, values: g.values.map(v => v.key) })) });
+  });
+  /** The product's link (slug), for example agenda-2027. The old link keeps working: it redirects to the new one. */
+  app.post('/staff/products/:id/slug', async c => {
+    const actor = await needProducts(c);
+    const id = Number(c.req.param('id'));
+    const { slug } = z.object({ slug: z.string().trim().toLowerCase().transform(s => s.normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)).pipe(z.string().min(2, 'Use at least 2 letters or numbers')) }).strict().parse(await c.req.json());
+    const out = await withTx(pool, async db => {
+      const cur = (await db.query<{ slug_en: string; old_slugs: string[] }>("SELECT slug_en, old_slugs FROM products WHERE id = $1 AND status <> 'archived' FOR UPDATE", [id])).rows[0];
+      if (!cur) throw new FlowError('NOT_FOUND', 'Product not found');
+      if (cur.slug_en === slug) return { slug, oldSlugs: cur.old_slugs };
+      const taken = (await db.query('SELECT 1 FROM products WHERE id <> $1 AND (slug_en = $2 OR $2 = ANY(old_slugs))', [id, slug])).rowCount;
+      if (taken) throw new FlowError('BAD_TRANSITION', `Another product already uses the link “${slug}”`);
+      const old = [...new Set([...cur.old_slugs, cur.slug_en])].filter(s => s !== slug).slice(-20);
+      await db.query('UPDATE products SET slug_en = $2, old_slugs = $3::text[] WHERE id = $1', [id, slug, old]);
+      return { slug, oldSlugs: old };
+    });
+    await audit(actor.id, 'product.slug', String(id), { slug: out.slug });
+    return c.json({ ok: true, ...out });
   });
   /** The rest of the product page: where it is listed, how fast it is made, the switches, its labels, and its prices (quantity tiers, or one price for a simple product). */
   app.post('/staff/products/:id/details', async c => {

@@ -4,7 +4,7 @@ import type { CatalogProduct, ExtraField, OptionGroupRow, PricingModel } from '.
 type ProductRow = { kind: 'simple' | 'variable' | 'digital'; id: number; category_id: number | string | null; status: CatalogProduct['status']; in_stock: boolean; pricing_model: PricingModel; pricing_config: Record<string, unknown>; extras: ExtraField[] | null; min_order_total: number | null; name_en: string; name_ar: string | null; requires_proof: boolean };
 type TierRow = { product_id: number; qty: number; base_price: number };
 type GroupRow = { id: number; product_id: number; key: string; kind: OptionGroupRow['kind']; required: boolean };
-type ValueRow = { group_id: number; key: string; mult: number; add_price: number; is_default: boolean };
+type ValueRow = { group_id: number; key: string; mult: number; add_price: number; is_default: boolean; price_tiers: [number, number][] | null };
 
 export type CatalogEntry = CatalogProduct & { nameEn: string; nameAr: string | null; requiresProof: boolean };
 
@@ -15,14 +15,14 @@ export async function loadCatalog(db: Db, ids: number[]): Promise<Map<number, Ca
   const products = (await db.query<ProductRow>('SELECT id, category_id, kind, status, in_stock, pricing_model, pricing_config, min_order_total, extras, name_en, name_ar, requires_proof FROM products WHERE id = ANY($1)', [ids])).rows;
   const tiers = (await db.query<TierRow>('SELECT product_id, qty, base_price FROM price_tiers WHERE product_id = ANY($1) ORDER BY qty', [ids])).rows;
   const groups = (await db.query<GroupRow>('SELECT id, product_id, key, kind, required FROM option_groups WHERE product_id = ANY($1) ORDER BY position, id', [ids])).rows;
-  const values = (await db.query<ValueRow>('SELECT v.group_id, v.key, v.mult, v.add_price, v.is_default FROM option_values v JOIN option_groups g ON g.id = v.group_id WHERE g.product_id = ANY($1) ORDER BY v.position, v.id', [ids])).rows;
+  const values = (await db.query<ValueRow>('SELECT v.group_id, v.key, v.mult, v.add_price, v.is_default, v.price_tiers FROM option_values v JOIN option_groups g ON g.id = v.group_id WHERE g.product_id = ANY($1) ORDER BY v.position, v.id', [ids])).rows;
   for (const p of products) {
     out.set(p.id, {
       id: p.id, categoryId: p.category_id == null ? null : Number(p.category_id), kind: p.kind, status: p.status, inStock: p.in_stock, pricingModel: p.pricing_model, pricingConfig: p.pricing_config ?? {}, minOrderTotal: p.min_order_total, extras: p.extras ?? [],
       tiers: tiers.filter(t => t.product_id === p.id).map(t => ({ qty: t.qty, base: t.base_price })),
       groups: groups.filter(g => g.product_id === p.id).map(g => ({
         key: g.key, kind: g.kind, required: g.required,
-        values: values.filter(v => v.group_id === g.id).map(v => ({ key: v.key, mult: v.mult, add: v.add_price, isDefault: v.is_default })),
+        values: values.filter(v => v.group_id === g.id).map(v => ({ key: v.key, mult: v.mult, add: v.add_price, isDefault: v.is_default, ...(Array.isArray(v.price_tiers) && v.price_tiers.length ? { tiers: v.price_tiers.map(([qty, base]) => ({ qty: Number(qty), base: Number(base) })) } : {}) })),
       })),
       nameEn: p.name_en, nameAr: p.name_ar, requiresProof: p.requires_proof,
     });

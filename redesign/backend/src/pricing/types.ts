@@ -1,5 +1,5 @@
 /** Shapes mirror the database (db/schema.sql). The pricing code never talks to the database itself: callers load the rows and pass them in. */
-export type OptionValueRow = { key: string; mult: number; add: number; isDefault?: boolean };
+export type OptionValueRow = { key: string; mult: number; add: number; isDefault?: boolean; /** this choice's own total per quantity (each size its own price) */ tiers?: PriceTierRow[] };
 export type OptionGroupRow = { key: string; kind: 'choice' | 'addon_text' | 'addon_file'; required: boolean; values: OptionValueRow[] };
 export type PriceTierRow = { qty: number; base: number };
 export type PricingModel = 'tiered' | 'area_formula' | 'paper_bag' | 'diecut_cards' | 'paper_sticker' | 'pp_sticker' | 'uv_dtf';
