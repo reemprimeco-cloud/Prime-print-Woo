@@ -15,6 +15,7 @@ import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, s
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
 import { productSales, salesOrders, salesReport, validRange, validUnit } from '../reports.ts';
+import { checkJobLink, JOB_LINK_DAYS, jobLink, jobPageHtml } from '../jobPage.ts';
 import { purgeOldViews, recordView, trafficReport } from '../traffic.ts';
 import { announcementStatus, sendAnnouncementBatch, unsubOk } from '../announce.ts';
 import { newSiteMail } from '../mail/templates.ts';
@@ -101,6 +102,18 @@ const orderBody = z.object({
   company: z.object({ name: z.string().max(150), taxNumber: z.string().max(50).optional() }).optional(),
   gift: z.object({ name: z.string().max(100), phone: phone.optional(), note: z.string().max(300).optional() }).optional(),
 }).strict();
+
+/** A small preview of a stored file: a picture, or page 1 of a PDF / PDF-compatible .ai, as a JPEG at most 480 px. Made on request, never kept. */
+async function fileThumb(st: FileStore, key: string) {
+  const data = await st.read(key, 60 * 1024 * 1024);
+  if (!data) throw new FlowError('NOT_FOUND', 'The file is missing or too large to preview');
+  try {
+    const { default: sharp } = await import('sharp');
+    const src = data.subarray(0, 1024).indexOf('%PDF') >= 0 ? await (await import('../pdfRaster.ts')).pdfFirstPagePng(data, 640) : data;
+    const out = await sharp(src, { limitInputPixels: 200_000_000 }).rotate().resize(480, 480, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 78 }).toBuffer();
+    return new Response(new Uint8Array(out), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=3600' } });
+  } catch { throw new FlowError('NOT_FOUND', 'No preview for this file type'); }
+}
 
 export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const app = new Hono();
@@ -1380,6 +1393,51 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const out = await st.serve(f.storage_key, f.original_name);
     if (!out) throw new FlowError('NOT_FOUND', 'The file is missing from storage');
     return out;
+  });
+  /** A small preview of a customer's file (a picture, or page 1 of a PDF / PDF-compatible .ai) for the job ticket. Made on request, never stored. */
+  app.get('/staff/orders/:id/files/:fileId/thumb', async c => {
+    const { f, store: st } = await staffFile(c);
+    if (limited(c, 'thumb', 120)) return tooMany(c);
+    if (f.purged) throw new FlowError('NOT_FOUND', 'This file was deleted after its keeping time');
+    return fileThumb(st, f.storage_key);
+  });
+  /** The job page link for an order: sent to the production team by WhatsApp. Staff only. */
+  app.post('/staff/orders/:id/job-link', async c => {
+    await requireStaff(c);
+    const id = Number(c.req.param('id'));
+    if (!(await pool.query('SELECT 1 FROM orders WHERE id = $1', [id])).rowCount) throw new FlowError('NOT_FOUND', 'Order not found');
+    if (!config.codePepper) throw new FlowError('BAD_TRANSITION', 'Job links need the server secret (CODE_PEPPER)');
+    return c.json({ path: jobLink(config.codePepper, id), days: JOB_LINK_DAYS });
+  });
+  // The job page itself and its files: no sign-in, the signed link is the key. No customer details on it.
+  const jobOk = (c: Context) => { const id = Number(c.req.param('id')), exp = Number(c.req.param('exp')); return checkJobLink(config.codePepper ?? '', id, exp, c.req.param('sig') ?? '') ? id : null; };
+  const jobHeaders = { 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex, nofollow', 'referrer-policy': 'no-referrer' };
+  app.get('/job/:id/:exp/:sig', async c => {
+    if (limited(c, 'job', 120)) return tooMany(c);
+    const id = jobOk(c);
+    if (id == null) return c.html('<!doctype html><meta name="viewport" content="width=device-width"><p style="font:16px sans-serif;padding:24px">This job link has expired or is not valid. Ask for a new one. · انتهت صلاحية الرابط، اطلب رابطاً جديداً.</p>', 403);
+    const html = await jobPageHtml(pool, id, `/job/${id}/${c.req.param('exp')}/${c.req.param('sig')}`);
+    if (!html) return c.notFound();
+    return c.html(html, 200, jobHeaders);
+  });
+  const jobFile = async (c: Context) => {
+    const id = jobOk(c);
+    if (id == null || !ofStore) return null;
+    const f = (await pool.query<{ storage_key: string; original_name: string }>('SELECT f.storage_key, f.original_name FROM order_files f JOIN order_items i ON i.id = f.order_item_id WHERE f.id = $1 AND i.order_id = $2 AND f.purged_at IS NULL', [Number(c.req.param('fileId')), id])).rows[0];
+    return f ?? null;
+  };
+  app.get('/job/:id/:exp/:sig/file/:fileId', async c => {
+    if (limited(c, 'job-file', 120)) return tooMany(c);
+    const f = await jobFile(c);
+    if (!f) return c.json({ error: 'NOT_FOUND', message: 'This file is not available' }, 404);
+    const out = await ofStore!.serve(f.storage_key, f.original_name);
+    return out ?? c.json({ error: 'NOT_FOUND', message: 'The file is missing from storage' }, 404);
+  });
+  app.get('/job/:id/:exp/:sig/thumb/:fileId', async c => {
+    if (limited(c, 'thumb', 120)) return tooMany(c);
+    const f = await jobFile(c);
+    if (!f) return c.json({ error: 'NOT_FOUND', message: 'This file is not available' }, 404);
+    return fileThumb(ofStore!, f.storage_key);
   });
   /** The same download through the signed link from the staff order page: no cookie needed (Home Screen app, Safari hand-off). */
   app.get('/staff/files/:fileId/:exp/:sig/:name', async c => {

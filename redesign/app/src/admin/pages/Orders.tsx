@@ -1,7 +1,7 @@
 import { InvoiceDoc } from '../InvoiceDoc';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, XCircle } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, XCircle, Copy } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { findGov, flowFor, img, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -257,6 +257,30 @@ function OrderView({ o }: { o: Order }) {
     ...o.notes.map(n => ({ at: n.at, l: `${n.by}: ${n.text}` })),
   ].reverse();
 
+  // the job ticket shows the customer's own design on each line (a preview of the first file uploaded), when there is one
+  const [ticketThumbs, setTicketThumbs] = useState<Record<number, string>>({});
+  useEffect(() => {
+    if (!ticket || !live) return;
+    let on = true;
+    api.get<{ order: { items: { id: number }[]; files: OrderFile[] } }>(`/staff/orders/${o.id}`).then(r => {
+      if (!on) return;
+      const m: Record<number, string> = {};
+      r.order.items.forEach((it, i) => { const f = r.order.files.find(x => x.item_id === it.id && x.kind === 'artwork' && !x.expired); if (f) m[i] = `/staff/orders/${o.id}/files/${f.id}/thumb`; });
+      setTicketThumbs(m);
+    }).catch(() => undefined);
+    return () => { on = false; };
+  }, [ticket, live, o.id]);
+  // the job ticket: a link that opens this order in the back office, and the WhatsApp message (no customer contact details)
+  const [jobPath, setJobPath] = useState('');
+  useEffect(() => { if (!ticket || !live) return; api.post<{ path: string }>(`/staff/orders/${o.id}/job-link`, {}).then(r => setJobPath(r.path)).catch(() => undefined); }, [ticket, live, o.id]);
+  const staffLink = jobPath ? `${location.origin}${jobPath}` : `${location.origin}/admin/#/orders/${o.id}`;
+  const ticketText = [
+    `${o.number} · ${t('Due', 'التسليم')} ${date(o.due)}`,
+    ...o.items.map(it => `• ${tx(it.name)}${it.spec.length ? ` — ${it.spec.map(s => tx(s)).join(' · ')}` : ''} — ${t('Qty', 'الكمية')} ${it.qty}${it.file ? ` — ${it.file}` : ''}`),
+    `${t('Delivery', 'التوصيل')}: ${o.shipping.method}`,
+    '',
+    `${t('Details and print files', 'التفاصيل وملفات الطباعة')}: ${staffLink}`,
+  ].join('\n');
   return (
     <>
       <button type="button" className="back" onClick={() => go('orders')}><ArrowLeft size={16} className="flip" />{t('Orders', 'الطلبات')}</button>
@@ -352,11 +376,16 @@ function OrderView({ o }: { o: Order }) {
         </div>
       </div>
 
-      <Modal open={ticket} onClose={() => setTicket(false)} title={t('Print job ticket', 'بطاقة العمل للطباعة')} wide footer={<><button type="button" className="btn ghost" onClick={() => setTicket(false)}>{t('Close', 'إغلاق')}</button><button type="button" className="btn primary" onClick={() => { setTicket(false); notify(t('Sent to the shop printer', 'أُرسلت لطابعة المحل')); }}><Printer size={16} />{t('Print', 'طباعة')}</button></>}>
-        <div className="ticket">
-          <div className="tk-h"><img src={img('logo-navy.png')} alt="" /><div><b className="num">{o.number}</b><small>{t('Due', 'التسليم')} {date(o.due)}</small></div><div className="qr" aria-hidden>{Array.from({ length: 49 }).map((_, i) => <i key={i} style={{ opacity: (i * 7 + o.id) % 3 ? 1 : 0 }} />)}</div></div>
+      <Modal open={ticket} onClose={() => setTicket(false)} title={t('Job ticket', 'بطاقة العمل')} wide footer={<>
+        <button type="button" className="btn ghost" onClick={() => { void navigator.clipboard?.writeText(staffLink).then(() => notify(t('Link copied', 'تم نسخ الرابط')), () => notify(staffLink)); }}><Copy size={16} />{t('Copy link', 'نسخ الرابط')}</button>
+        <button type="button" className="btn ghost" onClick={() => window.print()}><Printer size={16} />{t('Print', 'طباعة')}</button>
+        <a className={`btn primary ${live && !jobPath ? 'disabled' : ''}`} aria-disabled={live && !jobPath} href={`https://wa.me/?text=${encodeURIComponent(ticketText)}`} target="_blank" rel="noreferrer"><MessageCircle size={16} />{t('Send by WhatsApp', 'إرسال بالواتساب')}</a>
+      </>}>
+        <p className="xs muted tk-hint">{t('WhatsApp sends the job with a link to its job page: the products, choices, quantities, the customer’s design and the print files to download. No sign-in, no customer details or prices. The link works for 30 days.', 'الواتساب يرسل العمل مع رابط صفحة العمل: المنتجات والاختيارات والكميات وتصميم العميل وملفات الطباعة للتحميل. بدون تسجيل دخول، وبدون بيانات العميل أو الأسعار. الرابط صالح 30 يوماً.')}</p>
+        <div className="ticket ticket-print">
+          <div className="tk-h"><img src={img('logo-navy.png')} alt="" /><div><b className="num">{o.number}</b><small>{t('Due', 'التسليم')} {date(o.due)}</small></div></div>
           {o.items.map((it, i) => (
-            <div key={i} className="tk-item"><img src={img(it.img)} alt="" /><div><b>{it.name.en}</b><p>{it.spec.map(s => tx(s)).join(' · ')}</p><p><b className="num">{t('Qty', 'الكمية')} {it.qty}</b> · {t('File', 'الملف')}: {it.file ?? '—'}</p></div></div>
+            <div key={i} className={`tk-item ${ticketThumbs[i] ? 'has-art' : ''}`}>{ticketThumbs[i] ? <a href={ticketThumbs[i]} target="_blank" rel="noreferrer" className="tk-art" title={t('The customer’s design', 'تصميم العميل')}><img src={ticketThumbs[i]} alt={t('The customer’s design', 'تصميم العميل')} onError={e => { (e.currentTarget as HTMLImageElement).src = img(it.img); }} /></a> : <img src={img(it.img)} alt="" />}<div><b>{it.name.en}</b><p>{it.spec.map(s => tx(s)).join(' · ')}</p><p><b className="num">{t('Qty', 'الكمية')} {it.qty}</b> · {t('File', 'الملف')}: {it.file ?? '—'}</p></div></div>
           ))}
           <div className="tk-grid"><span>{t('Delivery', 'التوصيل')}: <b>{o.shipping.method}</b></span><span>{t('Operator', 'المشغّل')}: ________</span><span>{t('QC', 'الجودة')}: ________</span></div>
         </div>

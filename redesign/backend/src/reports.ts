@@ -126,7 +126,7 @@ export async function productSales(pool: Pool, productId: number, r: ReportRange
 }
 
 /** The choices of an order line as one readable line: "Size: A4 · Color: Navy". The spec is stored in a few shapes over time. */
-function specText(spec: unknown): string {
+export function specText(spec: unknown): string {
   const one = (v: unknown): string => (v == null ? '' : typeof v === 'string' || typeof v === 'number' ? String(v) : typeof v === 'object' && 'en' in (v as object) ? String((v as { en: unknown }).en) : '');
   if (Array.isArray(spec)) return spec.map(x => { if (x && typeof x === 'object' && 'value' in x) { const o = x as { group?: unknown; label?: unknown; value: unknown }; const g = one(o.group ?? o.label); return g ? `${g}: ${one(o.value)}` : one(o.value); } return one(x); }).filter(Boolean).join(' · ');
   if (spec && typeof spec === 'object') return Object.entries(spec as Record<string, unknown>).map(([k, v]) => `${k}: ${one(v)}`).filter(x => !x.endsWith(': ')).join(' · ');
