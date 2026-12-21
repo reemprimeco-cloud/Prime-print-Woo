@@ -658,7 +658,7 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .vals { display: grid; gap: 10px; margin-block-end: 12px; }
 .val { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--card, #fff); }
 .val.own { border-color: color-mix(in srgb, var(--navy) 35%, var(--line)); }
-.val-row { display: grid; grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.3fr) auto auto; gap: 8px; align-items: center; }
+.val-row { display: grid; grid-template-columns: auto auto minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.3fr) auto auto; gap: 8px; align-items: center; }
 .val-def { display: grid; place-items: center; inline-size: 28px; }
 .val-row .effect { display: flex; gap: 6px; min-inline-size: 0; }
 .val-row .effect select { min-inline-size: 0; flex: 1; }
@@ -672,8 +672,17 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .slug-in .muted { white-space: nowrap; font-size: .85rem; }
 .slug-in .inp { flex: 1; min-inline-size: 0; }
 @media (max-width: 720px) {
-  .val-row { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); }
+  .val-row { grid-template-columns: auto auto minmax(0, 1fr) minmax(0, 1fr); }
   .val-row .effect { grid-column: 1 / -1; }
   .val-specs { grid-template-columns: 1fr; }
   .slug-in .muted { display: none; }
 }
+
+.quick-vals { display: flex; gap: 8px; }
+.quick-vals .inp { flex: 1; min-inline-size: 0; }
+.vph-w { position: relative; display: inline-grid; }
+.vph { inline-size: 40px; block-size: 40px; border-radius: 10px; border: 1px dashed var(--line); display: grid; place-items: center; color: var(--muted, #6b7280); cursor: pointer; overflow: hidden; background: var(--bg-soft); }
+.vph.has { border-style: solid; }
+.vph img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.vph.off { opacity: .45; cursor: not-allowed; }
+.vph-x { position: absolute; inset-block-start: -6px; inset-inline-end: -6px; inline-size: 18px; block-size: 18px; border-radius: 50%; border: 1px solid var(--line); background: var(--card, #fff); display: grid; place-items: center; cursor: pointer; padding: 0; }

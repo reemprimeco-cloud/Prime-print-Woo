@@ -367,6 +367,44 @@ function ProductPhotos({ productId, images, onChange }: { productId: number | nu
   );
 }
 
+/** Type the values of an option in one go, like WooCommerce: A5 | A4 | A6 (or one per line). */
+function QuickValues({ onAdd }: { onAdd: (labels: string[]) => void }) {
+  const { t } = useLang();
+  const [v, setV] = useState('');
+  const go = () => { const l = [...new Set(v.split(/[|\n,،]/).map(x => x.trim()).filter(Boolean))]; if (l.length) { onAdd(l); setV(''); } };
+  return (
+    <div className="quick-vals">
+      <input className="inp" dir="auto" value={v} placeholder={t('Add values: A5 | A4 | A6', 'أضيفي القيم: A5 | A4 | A6')} aria-label={t('Add values, separated by |', 'أضيفي القيم مفصولة بـ |')}
+        onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }} />
+      <button type="button" className="btn ghost sm" disabled={!v.trim()} onClick={go}><Plus size={14} />{t('Add', 'إضافة')}</button>
+    </div>
+  );
+}
+
+/** A picture for one value (a colour, a size…). On the product page it shows on the choice button and in the gallery when picked. */
+function ValuePhoto({ productId, image, onChange }: { productId: number | null; image?: string; onChange: (image: string | undefined) => void }) {
+  const { t } = useLang();
+  const { notify } = useAdmin();
+  const [busy, setBusy] = useState(false);
+  if (productId == null) return <span className="vph off" title={t('Save the product first to add pictures', 'احفظي المنتج أولاً لإضافة الصور')}><ImagePlus size={16} /></span>;
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true);
+    try { onChange((await api.post<{ image: string }>(`/staff/products/${productId}/option-photo`, { data: await shrinkPhoto(f) })).image); }
+    catch (e) { notify(e instanceof ApiError ? e.message : t('Could not save the picture', 'تعذّر حفظ الصورة')); }
+    setBusy(false);
+  };
+  return (
+    <span className="vph-w">
+      <label className={`vph ${image ? 'has' : ''}`} aria-busy={busy} title={t('Picture of this choice', 'صورة هذا الاختيار')}>
+        {image ? <img src={img(image)} alt="" /> : busy ? <RefreshCw size={15} className="spin" /> : <ImagePlus size={16} />}
+        <input type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={busy} onChange={e => { void pick(e.target.files?.[0]).then(() => { e.target.value = ''; }); }} />
+      </label>
+      {image && <button type="button" className="vph-x" aria-label={t('Remove picture', 'حذف الصورة')} onClick={() => onChange(undefined)}><X size={11} /></button>}
+    </span>
+  );
+}
+
 export function ProductEditor({ id }: { id: string }) {
   const { t, tx } = useLang();
   const money = useMoney();
@@ -383,6 +421,8 @@ export function ProductEditor({ id }: { id: string }) {
   const [openSpecs, setOpenSpecs] = useState<string[]>([]);
   const calcPriced = !!(p.calc || p.bag || (p.pricingModel && p.pricingModel !== 'tiered'));
   const [slugIn, setSlugIn] = useState(existing?.slug ?? '');
+  // a product made a moment ago (or in another tab) is not in the list yet: load it
+  useEffect(() => { if (live && id !== 'new' && !existing) void refresh(); }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
   // opened by its link before the product list arrived: fill the page once it does (never over unsaved edits)
   useEffect(() => { if (existing && !dirty && p.id !== existing.id) { setP(structuredClone(existing)); setSlugIn(existing.slug); setSel(defaultSelection(existing)); } }, [existing]);   // eslint-disable-line react-hooks/exhaustive-deps
   const cleanSlug = (v: string) => v.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
@@ -564,7 +604,8 @@ export function ProductEditor({ id }: { id: string }) {
                         <div key={vi} className={`val ${eff === 'own' ? 'own' : ''}`}>
                           <div className="val-row">
                             <label className="val-def" title={t('Chosen first', 'المختار أولاً')}><input type="radio" name={`def-${gi}`} checked={!!v.isDefault || (!g.values.some(x => x.isDefault) && vi === 0)} onChange={() => setGroup(gi, { ...g, values: g.values.map((x, k) => ({ ...x, isDefault: k === vi })) })} /><span className="sr-only">{t('Default', 'الافتراضي')}</span></label>
-                            <input className="inp" dir="ltr" value={v.label} placeholder="A5 (14.8 × 21 cm)" aria-label={t('Value (English)', 'القيمة (إنجليزي)')} onChange={e => setV({ ...v, label: e.target.value })} />
+                            <ValuePhoto productId={existing && live ? p.id : null} image={v.image} onChange={image => setV({ ...v, image })} />
+                            <input className="inp" dir="ltr" value={v.label} placeholder="A5" aria-label={t('Value (English)', 'القيمة (إنجليزي)')} onChange={e => setV({ ...v, label: e.target.value })} />
                             <input className="inp" dir="rtl" lang="ar" value={v.labelAr ?? ''} placeholder={glossaryAr(v.label) !== v.label ? glossaryAr(v.label) : 'بالعربي'} aria-label={t('Value (Arabic)', 'القيمة (عربي)')} onChange={e => setV({ ...v, labelAr: e.target.value })} />
                             <div className="effect">
                               <select className="inp" value={eff} aria-label={t('Price', 'السعر')} onChange={e => {
@@ -579,7 +620,7 @@ export function ProductEditor({ id }: { id: string }) {
                               {eff === 'mult' && <input className="inp num sm" type="number" step={5} value={Math.round(((v.mult ?? 1) - 1) * 100)} onChange={e => setV({ ...v, mult: 1 + +e.target.value / 100 })} aria-label="%" />}
                               {eff === 'add' && <input className="inp num sm" type="number" step={0.5} value={v.add} onChange={e => setV({ ...v, add: +e.target.value })} aria-label="KWD" />}
                             </div>
-                            <button type="button" className={`btn ghost sm ${v.details?.en || v.details?.ar ? 'has' : ''}`} aria-expanded={open} onClick={() => setOpenSpecs(s => (open ? s.filter(x => x !== key) : [...s, key]))}>{t('Specs', 'المواصفات')}{(v.details?.en || v.details?.ar) && <Check size={13} />}</button>
+                            <button type="button" className={`btn ghost sm ${v.details?.en || v.details?.ar ? 'has' : ''}`} aria-expanded={open} onClick={() => setOpenSpecs(s => (open ? s.filter(x => x !== key) : [...s, key]))}>{t('Description', 'الوصف')}{(v.details?.en || v.details?.ar) && <Check size={13} />}</button>
                             <button type="button" className="ibtn" aria-label={t('Remove value', 'حذف القيمة')} disabled={g.values.length < 2} onClick={() => setGroup(gi, { ...g, values: g.values.filter((_, k) => k !== vi) })}><X size={15} /></button>
                           </div>
                           {eff === 'own' && (
@@ -598,16 +639,21 @@ export function ProductEditor({ id }: { id: string }) {
                           )}
                           {open && (
                             <div className="val-specs">
-                              <Field label="Specs (English)"><textarea className="inp" dir="ltr" rows={4} value={v.details?.en ?? ''} placeholder={'100 sheets, 80gsm\nHard cover, spiral binding'} onChange={e => setV({ ...v, details: { en: e.target.value, ar: v.details?.ar ?? '' } })} /></Field>
-                              <Field label="المواصفات (عربي)"><textarea className="inp" dir="rtl" lang="ar" rows={4} value={v.details?.ar ?? ''} placeholder={'100 ورقة، 80 غم\nغلاف مقوّى، تجليد سلك'} onChange={e => setV({ ...v, details: { en: v.details?.en ?? '', ar: e.target.value } })} /></Field>
-                              <small className="muted xs">{t('One spec per line. The customer sees them under this choice.', 'كل مواصفة في سطر. يراها العميل تحت هذا الاختيار.')}</small>
+                              <Field label="Description (English)"><textarea className="inp" dir="ltr" rows={4} value={v.details?.en ?? ''} placeholder={'100 sheets, 80gsm\nHard cover, spiral binding'} onChange={e => setV({ ...v, details: { en: e.target.value, ar: v.details?.ar ?? '' } })} /></Field>
+                              <Field label="الوصف (عربي)"><textarea className="inp" dir="rtl" lang="ar" rows={4} value={v.details?.ar ?? ''} placeholder={'100 ورقة، 80 غم\nغلاف مقوّى، تجليد سلك'} onChange={e => setV({ ...v, details: { en: v.details?.en ?? '', ar: e.target.value } })} /></Field>
+                              <small className="muted xs">{t('One line per point. The customer sees it under the choice when they pick it.', 'كل نقطة في سطر. يراه العميل تحت الاختيار عند اختياره.')}</small>
                             </div>
                           )}
                         </div>
                       );
                     })}
                   </div>
-                  <button type="button" className="btn ghost sm" onClick={() => setGroup(gi, { ...g, values: [...g.values, { id: `v${Date.now()}`, label: '', ...(ownHere ? { tiers: p.tiers.map(([q, b]) => [q, b] as [number, number]) } : {}) }] })}><Plus size={14} />{t('Add value', 'إضافة قيمة')}</button>
+                  <QuickValues onAdd={labels => {
+                    const have = new Set(g.values.map(v => v.label.trim().toLowerCase()));
+                    const fresh = labels.filter(l => !have.has(l.toLowerCase())).map((l, k) => ({ id: `v${Date.now() + k}`, label: l, ...(ownHere ? { tiers: p.tiers.map(([q, b]) => [q, b] as [number, number]) } : {}) }));
+                    const kept = g.values.filter(v => v.label.trim());   // the empty starter row goes
+                    if (fresh.length) setGroup(gi, { ...g, values: [...kept, ...fresh] });
+                  }} />
                 </Card>
                 );
               })}

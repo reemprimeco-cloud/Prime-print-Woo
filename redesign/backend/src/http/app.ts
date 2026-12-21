@@ -979,6 +979,22 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await audit(actor.id, 'product.photo', String(id), { added: key });
     return c.json({ ok: true, images: await productImages(id) }, 201);
   });
+  /** A picture for one choice (a colour, a size…): stored like a product photo but not added to the gallery. The editor puts the address on the value and saves it with the options. */
+  app.post('/staff/products/:id/option-photo', async c => {
+    const actor = await needProducts(c);
+    if (limited(c, 'photos', 60)) return tooMany(c);
+    if (!config.photoStore) throw new FlowError('NOT_FOUND', 'Photo storage is not set up on this server');
+    const id = Number(c.req.param('id'));
+    const b = z.object({ data: z.string().min(100).max(4_200_000).regex(/^[A-Za-z0-9+/]+=*$/) }).strict().parse(await c.req.json());
+    const bytes = Buffer.from(b.data, 'base64'), type = imageType(bytes);
+    if (!type) return c.json({ error: 'BAD_FILE', message: 'Only JPG, PNG or WebP pictures' }, 422);
+    if (!(await pool.query("SELECT 1 FROM products WHERE id = $1 AND status <> 'archived'", [id])).rowCount) throw new FlowError('NOT_FOUND', 'Product not found');
+    const key = `p/o${id}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.${type.split('/')[1].replace('jpeg', 'jpg')}`;
+    const address = await uploadPhoto(config.photoStore, key, type, bytes);
+    await pool.query('INSERT INTO media (storage_key, mime, bytes) VALUES ($1,$2,$3)', [address, type, bytes.length]);
+    await audit(actor.id, 'product.option_photo', String(id), { added: key });
+    return c.json({ ok: true, image: address }, 201);
+  });
   /** The photos in the order given (first = main). A photo left out of the list is removed from the product, and from storage when nothing else uses it. */
   app.post('/staff/products/:id/photos/set', async c => {
     const actor = await needProducts(c);
@@ -991,7 +1007,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       if (b.images.some(x => !byRef.has(x)) || new Set(b.images).size !== b.images.length) throw new FlowError('BAD_TRANSITION', 'Unknown photo');
       for (const r of cur) if (!b.images.includes(mediaRef(r))) {
         await db.query('DELETE FROM product_images WHERE product_id = $1 AND media_id = $2', [id, r.media_id]);
-        if (!(await db.query('SELECT 1 FROM product_images WHERE media_id = $1 UNION ALL SELECT 1 FROM categories WHERE image_id = $1', [r.media_id])).rowCount) { await db.query('DELETE FROM media WHERE id = $1', [r.media_id]); gone.push(r.source_url ?? r.storage_key); }
+        if (!(await db.query('SELECT 1 FROM product_images WHERE media_id = $1 UNION ALL SELECT 1 FROM categories WHERE image_id = $1 UNION ALL SELECT 1 FROM option_values WHERE image = $2', [r.media_id, mediaRef(r)])).rowCount) { await db.query('DELETE FROM media WHERE id = $1', [r.media_id]); gone.push(r.source_url ?? r.storage_key); }
       }
       for (const [i, ref] of b.images.entries()) await db.query('UPDATE product_images SET position = $3 WHERE product_id = $1 AND media_id = $2', [id, byRef.get(ref)!.media_id, i]);
     });

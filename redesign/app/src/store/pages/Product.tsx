@@ -8,7 +8,7 @@ import { haptic, inApp } from '../nativeApp';
 import { DesignerModal, sizeKey, type DesignDone, type DesignSize } from '../designerHost';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { categories, defaultSelection, img, priceOf, products, type Selection } from '../../shared/data';
+import { categories, defaultSelection, img, priceOf, products, type OptionValue, type Selection } from '../../shared/data';
 import { DEEMA_MIN } from '../../shared/config';
 import { A, Carousel, Deema, Price, ProductCard, Segmented, WaLink } from '../ui';
 import { waUrl } from '../../shared/contact';
@@ -79,13 +79,14 @@ export default function ProductPage({ slug }: { slug: string }) {
   const { add, showToast } = useStore();
   const p = products.find(x => x.slug === slug) ?? products.find(x => x.oldSlugs?.includes(slug)) ?? (slug === 'paper-bags' ? products.find(x => x.bag) : undefined) ?? products[0];
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
-  useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setBigFile(null); setErr(''); setDesign(null); setDesigning(false); }, [p.id]);
+  useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setBigFile(null); setErr(''); setDesign(null); setDesigning(false); setLastPick(null); }, [p.id]);
   // an earlier link of a renamed product (for example last year's agenda): show the current link in the address bar
   useEffect(() => { if (p.slug !== slug && p.oldSlugs?.includes(slug)) history.replaceState(history.state, '', `#/product/${p.slug}`); }, [p.slug, slug]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [design, setDesign] = useState<DesignDone | null>(null);   // Prime Designer: the approved design
   const [designing, setDesigning] = useState(false);
   useEffect(() => { track('ViewContent', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: p.tiers[0]?.[1] ?? 0 }); }, [p.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [openOpt, setOpenOpt] = useState<string | null>(null);
+  const [lastPick, setLastPick] = useState<string | null>(null);   // the option picked last: its picture shows in the gallery
   const [moreQty, setMoreQty] = useState(false);
   useEffect(() => { setOpenOpt(null); setMoreQty(false); }, [p.id]);
   const kind = p.kind ?? 'variable';
@@ -182,7 +183,9 @@ export default function ProductPage({ slug }: { slug: string }) {
   // ready-made designs: one picture per design, shown as cards and in the gallery
   const designGroup = p.readyMade ? p.options.find(o => o.values.length >= 2 && o.values.some(v => v.image)) : undefined;
   const designImages = designGroup ? designGroup.values.map(v => v.image).filter((x): x is string => !!x) : [];
-  const chosenImage = designGroup?.values.find(v => v.id === sel[designGroup.id])?.image;
+  const valueImages = [...new Set(p.options.flatMap(o => (o === designGroup ? [] : o.values.map(v => v.image).filter((x): x is string => !!x))))];
+  const pickedGroup = p.options.find(o => o.id === lastPick) ?? designGroup;
+  const chosenImage = pickedGroup?.values.find(v => v.id === sel[pickedGroup.id])?.image;
   const related = products.filter(x => x.id !== p.id && x.status === 'published' && (x.cat === p.cat || x.sold > 400)).slice(0, 6);
 
   const cat = categories.find(c => c.id === p.cat), top = cat?.parent ? categories.find(c => c.id === cat.parent) : undefined;
@@ -191,7 +194,7 @@ export default function ProductPage({ slug }: { slug: string }) {
     <div className="wrap page">
       <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to="shop">{t('Shop', 'المتجر')}</A>{trail.map(c => <span key={c.id} className="crumb"><span>/</span> <A to={`shop/${c.id}`}>{tx(c.name)}</A></span>)}<span>/</span><span>{tx(p.name)}</span></nav>
       <div className="pdp">
-        <div className="pdp-media"><Gallery images={designImages.length ? [...designImages, ...p.images.filter(x => !designImages.includes(x))] : p.images} name={tx(p.name)} focus={chosenImage} /></div>
+        <div className="pdp-media"><Gallery images={[...new Set([...designImages, ...p.images, ...valueImages])]} name={tx(p.name)} focus={chosenImage} /></div>
 
         <div className="pdp-main">
           {p.badge && <span className="badge static">{tx(p.badge)}</span>}
@@ -231,6 +234,29 @@ export default function ProductPage({ slug }: { slug: string }) {
                 );
                 const cur = tx(o.values.find(v => v.id === sel[o.id])?.label ?? '');
                 if (o.values.length < 2) return <div className="cfg-row fixed" role="listitem" key={o.id}><div className="cfg-h static"><span className="cfg-l">{tx(o.label)}</span><span className="cfg-v">{cur}</span></div>{o.values[0]?.details && tx(o.values[0].details) ? <Specs text={tx(o.values[0].details)} /> : null}</div>;
+                const pick = (id: string) => { setSel(s => ({ ...s, [o.id]: id })); setLastPick(o.id); };
+                const hintOf = (v: OptionValue) => { const own = v.tiers?.find(x => String(x[0]) === sel.qty)?.[1]; return own != null ? money(own) : v.add ? `${v.add < 0 ? '−' : '+'}${money(Math.abs(v.add), { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined; };
+                const chosen = o.values.find(v => v.id === sel[o.id]);
+                const details = chosen?.details ? tx(chosen.details) : '';
+                // up to 12 values: every choice on show, like "Size: A5 | A4 | A6"; pictures become swatches
+                if (o.values.length <= 12) return (
+                  <div className="cfg-row swatch-row" role="listitem" key={o.id}>
+                    <div className="sw-h"><span className="cfg-l">{tx(o.label)}:</span> <b>{cur}</b></div>
+                    <div className={`swatches ${o.values.some(v => v.image) ? 'pics' : ''}`} role="radiogroup" aria-label={tx(o.label)}>
+                      {o.values.map(v => {
+                        const h = hintOf(v);
+                        return (
+                          <button key={v.id} type="button" role="radio" aria-checked={sel[o.id] === v.id} className={`swc ${sel[o.id] === v.id ? 'on' : ''}`} onClick={() => pick(v.id)}>
+                            {v.image && <img src={img(v.image)} alt="" loading="lazy" />}
+                            <span className="sw-l">{tx(v.label)}</span>
+                            {h && <small className="sw-p num">{h}</small>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {details && <Specs text={details} />}
+                  </div>
+                );
                 const open = openOpt === o.id;
                 return (
                   <div className={`cfg-row ${open ? 'open' : ''}`} role="listitem" key={o.id}>
@@ -242,13 +268,12 @@ export default function ProductPage({ slug }: { slug: string }) {
                       {open && (
                         <motion.div id={`cfg-${o.id}`} className="cfg-b" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: .25, ease: [0.22, 1, 0.36, 1] }}>
                           <div>
-                            <Segmented label={o.label} value={sel[o.id]} onChange={v => { setSel(s => ({ ...s, [o.id]: v })); }}
-                              options={o.values.map(v => { const own = v.tiers?.find(x => String(x[0]) === sel.qty)?.[1]; return { id: v.id, label: tx(v.label), hint: own != null ? money(own) : v.add ? `+${money(v.add, { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined }; })} />
+                            <Segmented label={o.label} value={sel[o.id]} onChange={pick} options={o.values.map(v => ({ id: v.id, label: tx(v.label), hint: hintOf(v) }))} />
                           </div>
                         </motion.div>
                       )}
                     </AnimatePresence>
-                    {(() => { const d = o.values.find(v => v.id === sel[o.id])?.details; const txt = d ? tx(d) : ''; return txt ? <Specs text={txt} /> : null; })()}
+                    {details && <Specs text={details} />}
                   </div>
                 );
               })}

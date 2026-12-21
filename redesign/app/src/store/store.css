@@ -878,3 +878,19 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .cfg-specs { margin: 0 0 12px; padding: 10px 14px 10px 30px; list-style: disc; background: var(--bg-soft); border-radius: 10px; color: var(--ink-2, #475069); font-size: .9rem; line-height: 1.6; }
 [dir="rtl"] .cfg-specs { padding: 10px 30px 10px 14px; }
 .cfg-specs li::marker { color: var(--navy); }
+
+/* choices on show: "Size: A5 | A4 | A6", with pictures as swatches */
+.swatch-row { padding-block: 14px; }
+.sw-h { margin-block-end: 10px; font-size: .95rem; }
+.sw-h b { color: var(--navy); font-weight: 600; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.swc { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-inline-size: 64px; padding: 9px 14px; border-radius: 12px; border: 1.5px solid var(--line, #e3e6ee); background: var(--card, #fff); color: var(--navy); cursor: pointer; font: inherit; transition: border-color .15s, box-shadow .15s, transform .1s; }
+.swc:hover { border-color: color-mix(in srgb, var(--navy) 45%, var(--line, #e3e6ee)); }
+.swc:active { transform: scale(.98); }
+.swc.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; background: color-mix(in srgb, var(--navy) 5%, var(--card, #fff)); }
+.swc:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+.sw-l { font-weight: 600; font-size: .92rem; }
+.sw-p { color: var(--muted, #6b7280); font-size: .78rem; }
+.swatches.pics .swc { padding: 6px 6px 8px; inline-size: 92px; }
+.swatches.pics .swc img { inline-size: 78px; block-size: 78px; object-fit: cover; border-radius: 8px; margin-block-end: 4px; background: var(--bg-soft); }
+.swatch-row .cfg-specs { margin-block: 12px 0; }
