@@ -25,8 +25,9 @@ const post = (cookie: string, path: string, body: unknown) => app.request(path, 
 
 test('an agenda with two sizes, each with its own price and specs; the link moves to 2027 and the old one still works', { skip }, async () => {
   const owner = await login();
-  const made = await (await post(owner, '/staff/products', { name: 'Private agenda 2024', kind: 'variable' })).json() as { id: number; slug: string };
-  assert.equal((await post(owner, `/staff/products/${made.id}/details`, { tiers: [[1, 5], [10, 40]] })).status, 200);
+  const made = await (await post(owner, '/staff/products', { name: 'Private agenda 2024', kind: 'simple' })).json() as { id: number; slug: string };
+  assert.equal((await post(owner, `/staff/products/${made.id}/details`, { kind: 'variable', tiers: [[1, 5], [10, 40]] })).status, 200);   // a simple product becomes variable, with its quantity tiers
+  assert.equal((await pool!.query('SELECT count(*)::int AS n FROM price_tiers WHERE product_id = $1', [made.id])).rows[0].n, 2);
   const opts = await post(owner, `/staff/products/${made.id}/options`, { groups: [
     { label: { en: 'Size', ar: 'المقاس' }, values: [
       { label: { en: 'A5', ar: 'A5' }, isDefault: true, tiers: [[1, 6], [10, 50]], details: { en: '160 pages\nHard cover', ar: '160 صفحة\nغلاف مقوّى' } },

@@ -397,6 +397,14 @@ export function ProductEditor({ id }: { id: string }) {
     if (k !== 'variable' && tab === 'options') setTab('details');
   };
   const save = (publish?: boolean) => {
+    if (kind === 'variable' && !calcPriced) {
+      const g = p.options.find(o => !o.label.trim() || o.values.some(v => !v.label.trim()));
+      if (g) {
+        setTab('options');
+        notify(!g.label.trim() ? t('Type a name for each option, for example Size.', 'اكتبي اسماً لكل خيار، مثل المقاس.') : t(`Type a name for each value of “${g.label}”, or remove the empty one.`, `اكتبي اسماً لكل قيمة في «${g.labelAr || g.label}» أو احذفي الفارغة.`));
+        return;
+      }
+    }
     const slug = p.slug === 'new' ? (p.name.en || 'untitled').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : p.slug;
     const out: Product = { ...p, slug, kind, status: publish ? 'published' as const : p.status, ...(single ? { tiers: [[1, price]] as [number, number][], options: [] } : {}) };
     if (live) {   // connected site: the product is created (as a draft) and its texts, details and table prices are stored on the server
@@ -408,7 +416,7 @@ export function ProductEditor({ id }: { id: string }) {
           await api.post(`/staff/products/${made.id}/texts`, { name: saved.name, short: saved.short, description: { en: saved.desc?.en ?? '', ar: saved.desc?.ar ?? '' } });
           const cat = categories.some(c => c.id === saved.cat) ? saved.cat : null;
           const r = await api.post<{ prices: 'saved' | 'calculator' | 'unchanged' }>(`/staff/products/${made.id}/details`, {
-            category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [],
+            ...(kind !== 'digital' && !isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [],
             tiers: saved.tiers.filter(x => x[0] >= 1).map(x => [Math.round(x[0]), Math.max(0, +x[1] || 0)]),
           });
           // choices (attributes): table-priced variable products. Generated ids are not sent, so the server names them from the English label.
@@ -541,7 +549,7 @@ export function ProductEditor({ id }: { id: string }) {
                 const ownHere = g.values.some(v => v.tiers?.length);
                 const ownElsewhere = !ownHere && p.options.some((o, k) => k !== gi && o.values.some(v => v.tiers?.length));
                 return (
-                <Card key={gi} title={<span className="og-h"><input className="inp bare" value={g.label} placeholder="Size" onChange={e => setGroup(gi, { ...g, label: e.target.value })} aria-label={t('Option name (English)', 'اسم الخيار (إنجليزي)')} dir="ltr" />
+                <Card key={gi} title={<span className="og-h"><input className="inp bare" value={g.label} placeholder={t('Option name, e.g. Size', 'اسم الخيار، مثل Size')} onChange={e => setGroup(gi, { ...g, label: e.target.value })} aria-label={t('Option name (English)', 'اسم الخيار (إنجليزي)')} dir="ltr" />
                   <input className="inp bare ar" dir="rtl" lang="ar" value={g.labelAr ?? ''} placeholder={glossaryAr(g.label) !== g.label ? glossaryAr(g.label) : 'الاسم بالعربي'} onChange={e => setGroup(gi, { ...g, labelAr: e.target.value })} aria-label={t('Option name (Arabic)', 'اسم الخيار (عربي)')} /></span>}
                   action={<span className="og-acts">
                     <button type="button" className="ibtn" disabled={gi === 0} aria-label={t('Move up', 'تحريك لأعلى')} onClick={() => up({ options: p.options.map((x, i) => (i === gi - 1 ? g : i === gi ? p.options[gi - 1] : x)) })}><ArrowUp size={15} /></button>
@@ -605,7 +613,7 @@ export function ProductEditor({ id }: { id: string }) {
               })}
               <Card title={t('Add an option', 'إضافة خيار')}>
                 <div className="presets">{PRESETS.filter(x => !p.options.some(o => o.id === x.id)).map(x => <button key={x.id} type="button" className="chip-btn" onClick={() => up({ options: [...p.options, structuredClone(x)] })}><Plus size={14} />{tx(x.label)}</button>)}
-                  <button type="button" className="chip-btn" onClick={() => up({ options: [...p.options, { id: `g${Date.now()}`, label: '', values: [{ id: 'a', label: '' }] }] })}><Plus size={14} />{t('Custom', 'مخصص')}</button></div>
+                  <button type="button" className="chip-btn" onClick={() => up({ options: [...p.options, { id: `g${Date.now()}`, label: 'Size', values: [{ id: `v${Date.now()}`, label: '' }] }] })}><Plus size={14} />{t('Custom', 'مخصص')}</button></div>
               </Card>
               </>)}
             </div>
