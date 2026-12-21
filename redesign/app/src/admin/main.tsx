@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { BarChart3, Bell, Home, Lock, Menu, Monitor, Moon, Package, Plug, Plus, Search, Settings, ShoppingCart, Sun, Tag, Users, X } from 'lucide-react';
+import { BarChart3, Bell, Home, Lock, Menu, Monitor, Moon, Package, Plug, Plus, Search, Settings, ShoppingCart, Sun, Tag, Users, X, Eye, EyeOff } from 'lucide-react';
 import '../shared/tokens.css';
 import './admin.css';
 import { LangProvider, useLang } from '../shared/i18n';
@@ -28,19 +28,27 @@ function Login() {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
+  const [remember, setRemember] = useState(() => { try { return localStorage.getItem('prime-admin-remember') !== '0'; } catch { return true; } });
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setErr(''); setBusy(true);
-    try { await signIn(email.trim(), password); }
+    try { await signIn(email.trim(), password, remember); try { localStorage.setItem('prime-admin-remember', remember ? '1' : '0'); } catch { /* private mode */ } }
     catch (x) { setErr(x instanceof Error ? x.message : t('Could not sign in', 'تعذّر تسجيل الدخول')); }
     finally { setBusy(false); }
   };
   return (
     <main className="login">
-      <form className="login-card" onSubmit={submit}>
+      <form className="login-card" onSubmit={submit} method="post" action="#" autoComplete="on">
         <img src={img('logo-navy.png')} alt="Prime" className="logo-l" /><img src={img('logo-white.png')} alt="" className="logo-d" />
         <h1>{t('Back office', 'لوحة التحكم')}</h1>
-        <Field label={t('Email', 'البريد الإلكتروني')}><input className="inp" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} dir="ltr" /></Field>
-        <Field label={t('Password', 'كلمة المرور')}><input className="inp" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} dir="ltr" /></Field>
+        <Field label={t('Email', 'البريد الإلكتروني')}><input className="inp" id="username" name="username" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={email} onChange={e => setEmail(e.target.value)} dir="ltr" /></Field>
+        <Field label={t('Password', 'كلمة المرور')}>
+          <div className="pw-wrap">
+            <input className="inp" id="password" name="password" type={show ? 'text' : 'password'} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={password} onChange={e => setPassword(e.target.value)} dir="ltr" />
+            <button type="button" className="pw-eye" onClick={() => setShow(v => !v)} aria-label={show ? t('Hide password', 'إخفاء كلمة المرور') : t('Show password', 'إظهار كلمة المرور')} aria-pressed={show}>{show ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+          </div>
+        </Field>
+        <label className="login-remember"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /><span>{t('Keep me signed in on this device (60 days)', 'أبقني مسجّلاً على هذا الجهاز (60 يوماً)')}</span></label>
         {err && <p className="login-err" role="alert">{err}</p>}
         <button type="submit" className="btn primary block" disabled={busy}>{busy ? t('Signing in…', 'جارٍ الدخول…') : t('Sign in', 'دخول')}</button>
       </form>

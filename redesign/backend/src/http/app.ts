@@ -115,6 +115,8 @@ async function fileThumb(st: FileStore, key: string) {
   } catch { throw new FlowError('NOT_FOUND', 'No preview for this file type'); }
 }
 
+const STAFF_REMEMBER_DAYS = 60;
+
 export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const app = new Hono();
 
@@ -565,7 +567,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   // ───────────── staff ─────────────
   app.post('/staff/login', async c => {
     if (limited(c, 'auth', 10)) return tooMany(c);
-    const { email: mail, password } = z.object({ email, password: z.string().max(200) }).parse(await c.req.json());
+    const { email: mail, password, remember } = z.object({ email, password: z.string().max(200), remember: z.boolean().optional() }).parse(await c.req.json());
     const row = (await pool.query<{ id: number; password_hash: string | null; active: boolean; name: string; role: Role }>('SELECT id, password_hash, active, name, role FROM staff WHERE email = $1', [mail])).rows[0];
     // lockout kept in the database (the in-memory limiter is per serverless instance): 8 misses in 15 minutes per email
     const misses = Number((await pool.query<{ n: string }>("SELECT count(*) AS n FROM staff_login_failures WHERE email = $1 AND at > now() - interval '15 minutes'", [mail])).rows[0]?.n ?? 0);
@@ -577,8 +579,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       throw new AuthError('INVALID_LOGIN', 'Email or password is not right');
     }
     await pool.query('DELETE FROM staff_login_failures WHERE email = $1', [mail]);
-    const token = await withTx(pool, db => createSession(db, { staffId: row.id }, 1, c.req.header('user-agent')));
-    setCookie(c, STAFF_COOKIE, token, { ...cookieOpts, maxAge: 86400 });
+    // "Keep me signed in" (the owner's own phone): 60 days. Otherwise one day. Sign out, a password change or a role change ends it.
+    const days = remember ? STAFF_REMEMBER_DAYS : 1;
+    const token = await withTx(pool, db => createSession(db, { staffId: row.id }, days, c.req.header('user-agent')));
+    setCookie(c, STAFF_COOKIE, token, { ...cookieOpts, maxAge: days * 86400 });
     return c.json({ staff: { name: row.name, role: row.role } });
   });
   app.post('/staff/logout', async c => { const t = getCookie(c, STAFF_COOKIE); if (t) await destroySession(pool, t); deleteCookie(c, STAFF_COOKIE, { path: '/' }); return c.json({ ok: true }); });

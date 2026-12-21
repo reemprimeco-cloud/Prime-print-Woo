@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { cameBack } from '../../shared/router';
 import { AnimatePresence, motion } from 'framer-motion';
 import { SlidersHorizontal, X, Search } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
@@ -25,6 +26,24 @@ export default function ShopPage({ cat }: { cat?: string }) {
 
   const current = categories.find(c => c.id === (cats.length === 1 ? cats[0] : cat));
   const listRef = useRef<HTMLDivElement>(null);
+  // The chosen category lives in the address (#/shop/stationery) without adding a back step,
+  // so Back from a product returns to that category, not to all categories.
+  useEffect(() => {
+    const want = `#/shop${cats.length === 1 ? `/${encodeURIComponent(cats[0])}` : ''}`;
+    if (location.hash.split('?')[0] !== want) history.replaceState(history.state, '', want);
+  }, [cats]);
+  // ...and to the same place on the page: the scroll position is kept per address for this visit
+  useEffect(() => {
+    const key = () => `shop-y:${location.hash.split('?')[0]}`;
+    if (cameBack()) {
+      let y = 0; try { y = Number(sessionStorage.getItem(key())) || 0; } catch { /* private mode */ }
+      if (y > 0) { let n = 0; const tryIt = () => { window.scrollTo({ top: y, behavior: 'instant' as ScrollBehavior }); if (Math.abs(window.scrollY - y) > 4 && n++ < 20) setTimeout(tryIt, 50); }; requestAnimationFrame(tryIt); }
+    }
+    let t = 0;
+    const save = () => { window.clearTimeout(t); t = window.setTimeout(() => { try { sessionStorage.setItem(key(), String(Math.round(window.scrollY))); } catch { /* private mode */ } }, 120); };
+    addEventListener('scroll', save, { passive: true });
+    return () => { removeEventListener('scroll', save); window.clearTimeout(t); };
+  }, []);
   /** From the wheel: show that category and bring its products into view (they sit below the wheel, off screen on a phone). */
   const openCat = (id: string) => { setCats([id]); requestAnimationFrame(() => { const el = listRef.current; if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 84, behavior: 'smooth' }); }); };
   const list = useMemo(() => {

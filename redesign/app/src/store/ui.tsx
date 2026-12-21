@@ -175,7 +175,7 @@ export function Header({ route }: { route: string[] }) {
     <>
       <header className={`hdr ${scrolled ? 'scrolled' : ''}`}>
         <div className="wrap hdr-in">
-          {['', 'shop', 'cart', 'account', 'account/orders', 'about'].includes(cur) ? <button type="button" className="icon-btn only-m" onClick={() => setOpen(true)} aria-label={t('Menu', 'القائمة')} aria-expanded={open}><Menu size={20} /></button>
+          {['', 'shop', 'cart', 'account', 'account/orders', 'about'].includes(cur) || cur.startsWith('shop/') ? <button type="button" className="icon-btn only-m" onClick={() => setOpen(true)} aria-label={t('Menu', 'القائمة')} aria-expanded={open}><Menu size={20} /></button>
             : <button type="button" className="icon-btn only-m hdr-back" onClick={() => { if (window.history.length > 1) window.history.back(); else location.hash = '#/'; }} aria-label={t('Back', 'رجوع')}><ChevronLeft size={26} className="flip" /></button>}
           <A to="" className="hdr-logo" aria-label="Prime Printing Co."><Logo /></A>
           <nav className="hdr-nav only-d" aria-label={t('Main', 'الرئيسية')}>

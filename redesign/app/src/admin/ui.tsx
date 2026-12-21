@@ -31,7 +31,7 @@ type Ctx = {
   live: boolean;
   session: 'loading' | 'out' | 'in';
   staffName: string;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string, remember?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   role: Role;
   setRole: (r: Role) => void;
@@ -235,8 +235,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     const fallback: Customer = { id: 0, name: 'Customer', nameAr: 'عميل', phone: '', email: '', whatsapp: false, orders: 0, spent: 0, since: '', governorate: '', addresses: [{ id: 'a0', label: '', governorate: '', area: '', block: '', street: '', house: '', isDefault: true }] };
     return {
       live: connected, session, staffName, role, setRole, can: (p: Perm) => ROLE_PERMS[role].includes(p),
-      signIn: async (email, password) => {
-        const r = await api.post<{ staff: { name: string; role: Role } }>('/staff/login', { email, password });
+      signIn: async (email, password, remember = true) => {
+        const r = await api.post<{ staff: { name: string; role: Role } }>('/staff/login', { email, password, remember });
         setStaffName(r.staff.name); setRole(r.staff.role); setSession('in'); await refresh();
       },
       signOut: async () => { await dropPushOnThisDevice(); try { await api.post('/staff/logout', {}); } catch { /* the cookie is cleared on the next 401 anyway */ } setOrders([]); setCustomers([]); setSession('out'); },

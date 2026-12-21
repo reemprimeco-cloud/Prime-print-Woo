@@ -14,6 +14,22 @@ export function useRoute(): string[] {
   return r;
 }
 
+/** True when the current page was reached with the browser's back / forward (a page can then put the visitor back where they were).
+ *  Each history entry is tagged the first time it is shown; coming to an entry that already has a tag means coming back to it. */
+let viaHistory = false;
+if (typeof window !== 'undefined') {
+  let seq = 0;
+  const tag = () => {
+    const st = history.state as { navIdx?: number } | null;
+    if (st && typeof st.navIdx === 'number') { viaHistory = true; return; }
+    viaHistory = false;
+    history.replaceState({ ...(st ?? {}), navIdx: ++seq + Date.now() }, '');
+  };
+  tag(); viaHistory = false;
+  addEventListener('hashchange', tag);
+}
+export const cameBack = () => viaHistory;
+
 export function go(path: string) {
   const next = '#/' + path.replace(/^\//, '');
   if (location.hash !== next) location.hash = next;
