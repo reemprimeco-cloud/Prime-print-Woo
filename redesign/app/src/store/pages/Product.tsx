@@ -123,7 +123,7 @@ export default function ProductPage({ slug }: { slug: string }) {
     if (f.type === 'choice' || f.type === 'multi') return ([] as string[]).concat(v).map(k => f.options?.find(o => o.key === k)).filter(Boolean).map(o => ({ en: `${f.label.en}: ${o!.label.en}`, ar: `${f.label.ar}: ${o!.label.ar}` }));
     return [{ en: `${f.label.en}: ${v as string}`, ar: `${f.label.ar}: ${v as string}` }];
   });
-  useEffect(() => { if (p.allowArtwork) setArt('later'); }, [p.id, p.allowArtwork]);   // sending a design is optional for these
+  useEffect(() => { const m = [p.upload !== false && 'upload', p.designer && 'designer', p.later !== false && 'later'].filter(Boolean) as CartLine['artwork']['kind'][]; setArt(p.allowArtwork && m.includes('later') ? 'later' : m[0] ?? 'later'); }, [p.id, p.allowArtwork, p.upload, p.designer, p.later]);   // the first way offered; sending a design is optional for allowArtwork products
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
   const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File; resized?: { from: number; to: number; px: number }; uploadId?: string } | null>(null);
@@ -150,7 +150,9 @@ export default function ProductPage({ slug }: { slug: string }) {
     setFile({ name: f.name, size: f.size, progress: 100, blob: f, resized, uploadId: beginUpload(f) });   // the upload starts now, while they shop   // the file itself is sent with the order, right after checkout
   };
 
-  const noFile = (single && !p.allowArtwork) || !!p.readyMade;   // ready-made designs are bought as they are
+  // the ways to give the design that this product offers (back office › Customer design)
+  const modes = ([p.upload !== false && 'upload', p.designer && 'designer', p.later !== false && 'later'].filter(Boolean)) as CartLine['artwork']['kind'][];
+  const noFile = (single && !p.allowArtwork) || !!p.readyMade || !modes.length;   // ready-made designs are bought as they are
   // the size the designer works at: the sticker / die-cut calculator's width, height (cm) and shape
   const dz = (st?.api?.sticker ?? st?.api?.diecut) as { w?: number; h?: number; shape?: string } | undefined;
   const designSize: DesignSize | null = dz && Number(dz.w) > 0 && Number(dz.h) > 0 ? { template: 'sticker', wMm: Math.round(Number(dz.w) * 100) / 10, hMm: Math.round(Number(dz.h) * 100) / 10, shape: String(dz.shape ?? 'rectangle') } : null;
@@ -320,10 +322,10 @@ export default function ProductPage({ slug }: { slug: string }) {
 
             {!noFile && <div className="opt" id="artwork">
               <div className="opt-h"><span>{t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}</span></div>
-              <div className="art-tabs" role="radiogroup" aria-label={t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}>
-                <button type="button" role="radio" aria-checked={art === 'upload'} className={art === 'upload' ? 'on' : ''} onClick={() => setArt('upload')}><FileUp size={20} /><b>{t('Upload my file', 'ارفع ملفي')}</b><small>{t('PDF, AI or image', 'PDF أو AI أو صورة')}</small></button>
-                <button type="button" role="radio" aria-checked={art === 'designer'} disabled={!p.designer} className={art === 'designer' ? 'on' : ''} onClick={() => setArt('designer')}><PenTool size={20} /><b>{t('Design it online', 'صمّمه أونلاين')}</b><small>{p.designer ? t('No file? Use Prime Designer', 'لا يوجد ملف؟ استخدم Prime Designer') : t('Not available for this product', 'غير متاح لهذا المنتج')}</small></button>
-                <button type="button" role="radio" aria-checked={art === 'later'} className={art === 'later' ? 'on' : ''} onClick={() => setArt('later')}><Clock size={20} /><b>{t('Send it later', 'أرسله لاحقاً')}</b><small>{t('By WhatsApp or email', 'عبر واتساب أو الإيميل')}</small></button>
+              <div className={`art-tabs n${modes.length}`} role="radiogroup" aria-label={t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}>
+                {modes.includes('upload') && <button type="button" role="radio" aria-checked={art === 'upload'} className={art === 'upload' ? 'on' : ''} onClick={() => setArt('upload')}><FileUp size={20} /><b>{t('Upload my file', 'ارفع ملفي')}</b><small>{t('PDF, AI or image', 'PDF أو AI أو صورة')}</small></button>}
+                {modes.includes('designer') && <button type="button" role="radio" aria-checked={art === 'designer'} className={art === 'designer' ? 'on' : ''} onClick={() => setArt('designer')}><PenTool size={20} /><b>{t('Design it online', 'صمّمه أونلاين')}</b><small>{t('No file? Use Prime Designer', 'لا يوجد ملف؟ استخدم Prime Designer')}</small></button>}
+                {modes.includes('later') && <button type="button" role="radio" aria-checked={art === 'later'} className={art === 'later' ? 'on' : ''} onClick={() => setArt('later')}><Clock size={20} /><b>{t('Send it later', 'أرسله لاحقاً')}</b><small>{t('By WhatsApp or email', 'عبر واتساب أو الإيميل')}</small></button>}
               </div>
 
               <AnimatePresence mode="wait" initial={false}>

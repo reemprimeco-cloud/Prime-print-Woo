@@ -4,7 +4,7 @@ import { categories, products, type ExtraField, type OptionGroup, type Product }
 
 type ApiProduct = {
   id: number; slug: string; category: string | null; name: { en: string; ar: string }; short: { en: string; ar: string }; description?: { en: string; ar: string }; badge: { en: string; ar: string } | null;
-  kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; designerEnabled: boolean; readyMade?: boolean; allowArtwork?: boolean; printPrep?: string | null; extras?: ExtraField[]; inStock: boolean; fromPrice: number | null;
+  kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; designerEnabled: boolean; uploadEnabled?: boolean; laterEnabled?: boolean; readyMade?: boolean; allowArtwork?: boolean; printPrep?: string | null; extras?: ExtraField[]; inStock: boolean; fromPrice: number | null;
   tiers: { qty: number; price: number }[]; images: string[];
   oldSlugs?: string[];
   options: { key: string; kind: string; label: { en: string; ar?: string }; values: { key: string; label: { en: string; ar?: string }; mult: number; add: number; image?: string; isDefault?: boolean; tiers?: { qty: number; price: number }[]; details?: { en: string; ar: string }; unit?: number }[] }[];
@@ -30,7 +30,7 @@ export async function hydrateCatalog() {
       noPrice: a.pricingModel === 'tiered' && (!a.tiers.length || a.fromPrice == null),   // no price set yet (a variable product before its choices are priced): quote, never 0.000
       from: a.fromPrice ?? undefined,
       kind: a.kind, price: a.kind && a.kind !== 'variable' ? a.tiers[0]?.price : undefined, digital: a.digital ?? undefined,
-      options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled, readyMade: a.readyMade || undefined, allowArtwork: a.allowArtwork || undefined, printPrep: a.printPrep ?? null, extras: a.extras?.length ? a.extras : undefined, calc: CALC[a.pricingModel], bag: a.pricingModel === 'paper_bag' || undefined,
+      options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled, upload: a.uploadEnabled !== false, later: a.laterEnabled !== false, readyMade: a.readyMade || undefined, allowArtwork: a.allowArtwork || undefined, printPrep: a.printPrep ?? null, extras: a.extras?.length ? a.extras : undefined, calc: CALC[a.pricingModel], bag: a.pricingModel === 'paper_bag' || undefined,
     };
   }));
   categories.splice(0, categories.length, ...cats.map(c => ({ id: c.id, parent: c.parent, name: c.name, img: c.img ?? '', count: c.count })));

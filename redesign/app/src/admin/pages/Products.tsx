@@ -456,7 +456,7 @@ export function ProductEditor({ id }: { id: string }) {
           await api.post(`/staff/products/${made.id}/texts`, { name: saved.name, short: saved.short, description: { en: saved.desc?.en ?? '', ar: saved.desc?.ar ?? '' } });
           const cat = categories.some(c => c.id === saved.cat) ? saved.cat : null;
           const r = await api.post<{ prices: 'saved' | 'calculator' | 'unchanged' }>(`/staff/products/${made.id}/details`, {
-            ...(kind !== 'digital' && !isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [],
+            ...(kind !== 'digital' && !isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, upload: saved.upload !== false, later: saved.later !== false, proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [],
             tiers: saved.tiers.filter(x => x[0] >= 1).map(x => [Math.round(x[0]), Math.max(0, +x[1] || 0)]),
           });
           // choices (attributes): table-priced variable products. Generated ids are not sent, so the server names them from the English label.
@@ -544,10 +544,18 @@ export function ProductEditor({ id }: { id: string }) {
                       {!!p.oldSlugs?.length && <p className="xs muted">{t('Earlier links (redirect here):', 'روابط سابقة (تحوّل إلى هنا):')} {p.oldSlugs.map(x => <code key={x}>{x}</code>)}</p>}
                     </div>
                   )}
-                  {kind !== 'digital' && <Toggle checked={p.designer} onChange={v => up({ designer: v })} label={t('Allow “Design online” (Prime Designer)', 'السماح بـ«صمّم أونلاين» (Prime Designer)')} />}
                   {kind !== 'digital' && <Toggle checked={!!p.proof} onChange={v => up({ proof: v })} label={t('Send a proof for the customer to approve', 'إرسال بروفة لموافقة العميل')} sub={t('Optional. Off: we check the file and print. On: printing waits for the customer’s approval. You can still ask for a proof on any single order.', 'اختياري. إيقاف: نراجع الملف ونطبع. تشغيل: تنتظر الطباعة موافقة العميل. ويمكنك طلب بروفة لأي طلب منفرد.')} />}
                   <Toggle checked={p.stock === 'in'} onChange={v => up({ stock: v ? 'in' : 'out' })} label={t('Available to order', 'متاح للطلب')} sub={t('Turn off to hide the Add to cart button', 'أوقفه لإخفاء زر الإضافة للسلة')} />
                 </Card>
+                {kind !== 'digital' && (
+                  <Card title={t('Customer design', 'تصميم العميل')}>
+                    <p className="muted small">{t('How the customer gives you the design on this product page. Only the ones switched on are shown.', 'كيف يعطيك العميل التصميم في صفحة هذا المنتج. تظهر فقط الطرق المفعّلة.')}</p>
+                    <Toggle checked={p.upload !== false} onChange={v => up({ upload: v })} label={t('Upload my file', 'ارفع ملفي')} sub={t('PDF, AI or image, checked before printing', 'PDF أو AI أو صورة، يُراجع قبل الطباعة')} />
+                    <Toggle checked={!!p.designer} onChange={v => up({ designer: v })} label={t('Design it online (Prime Designer)', 'صمّمه أونلاين (Prime Designer)')} sub={t('Stickers and die-cut cards: the editor opens at the chosen size', 'للملصقات والبطاقات المقصوصة: يفتح المصمم بالمقاس المختار')} />
+                    <Toggle checked={p.later !== false} onChange={v => up({ later: v })} label={t('Send it later', 'أرسله لاحقاً')} sub={t('By WhatsApp or email after ordering', 'عبر واتساب أو الإيميل بعد الطلب')} />
+                    {p.upload === false && !p.designer && p.later === false && <p className="xs warn-t">{t('All off: the product page has no design step (for ready-made items).', 'الكل مغلق: صفحة المنتج بدون خطوة تصميم (للمنتجات الجاهزة).')}</p>}
+                  </Card>
+                )}
                 <Card title={t('Photos', 'الصور')}>
                   {live ? <ProductPhotos productId={existing ? p.id : null} images={p.images} onChange={images => { setP(x => ({ ...x, images })); if (existing) saveProduct({ ...existing, images }); }} /> : (
                   <div className="photos">

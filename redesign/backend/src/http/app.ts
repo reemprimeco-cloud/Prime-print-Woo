@@ -1104,7 +1104,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const actor = await needProducts(c);
     const b = z.object({
       kind: z.enum(['simple', 'variable']).optional(),
-      category: z.string().max(100).nullable().optional(), turnaround: z.number().int().min(0).max(120).optional(), designer: z.boolean().optional(), proof: z.boolean().optional(), inStock: z.boolean().optional(),
+      category: z.string().max(100).nullable().optional(), turnaround: z.number().int().min(0).max(120).optional(), designer: z.boolean().optional(), upload: z.boolean().optional(), later: z.boolean().optional(), proof: z.boolean().optional(), inStock: z.boolean().optional(),
       tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
       tiers: z.array(z.tuple([z.number().int().min(1).max(1_000_000), z.number().min(0).max(100_000)])).min(1).max(40).optional(),
     }).strict().parse(await c.req.json());
@@ -1125,6 +1125,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       }
       if (b.turnaround !== undefined) add('turnaround_days = $#', b.turnaround);
       if (b.designer !== undefined) add('designer_enabled = $#', b.designer);
+      if (b.upload !== undefined) add('upload_enabled = $#', b.upload);
+      if (b.later !== undefined) add('later_enabled = $#', b.later);
       if (b.proof !== undefined) add('requires_proof = $#', b.proof);
       if (b.inStock !== undefined) add('in_stock = $#', b.inStock);
       if (b.tags !== undefined) add('tags = $#::text[]', [...new Set(b.tags)].sort());

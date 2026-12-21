@@ -894,3 +894,7 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .swatches.pics .swc { padding: 6px 6px 8px; inline-size: 92px; }
 .swatches.pics .swc img { inline-size: 78px; block-size: 78px; object-fit: cover; border-radius: 8px; margin-block-end: 4px; background: var(--bg-soft); }
 .swatch-row .cfg-specs { margin-block: 12px 0; }
+
+/* fewer ways switched on: the remaining cards share the row */
+.art-tabs.n1 { grid-template-columns: 1fr; }
+.art-tabs.n2 { grid-template-columns: 1fr 1fr; }

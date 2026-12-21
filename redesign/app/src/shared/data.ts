@@ -53,6 +53,8 @@ export type Product = {
   /** Optional. When on, orders of this product are sent a proof for the customer to approve. Off by default; staff can still ask for a proof on any single order when needed. */
   proof?: boolean;
   designer: boolean; // "Design online" available
+  /** "Upload my file" and "Send it later" offered (missing = on). All three off: no design step. */
+  upload?: boolean; later?: boolean;
   /** Size-and-quantity calculators priced on the server from the live site's own formulas. */
   calc?: 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards';
   /** published: in the store. draft: being prepared. private: finished but hidden (for example a seasonal product). Hidden products cannot be bought. */

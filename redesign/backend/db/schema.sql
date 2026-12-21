@@ -87,6 +87,8 @@ CREATE TABLE products (
   requires_proof  boolean NOT NULL DEFAULT false,       -- optional proof, per product
   print_prep      text CHECK (print_prep IN ('pop_box')),  -- the server prepares production files from the upload: pop_box = print PDF + die-cut EPS + proof
   designer_enabled boolean NOT NULL DEFAULT false,      -- "Design online" available
+  upload_enabled  boolean NOT NULL DEFAULT true,       -- "Upload my file" offered
+  later_enabled   boolean NOT NULL DEFAULT true,       -- "Send it later" offered (all three off: no design step on the product page)
   extras          jsonb NOT NULL DEFAULT '[]'::jsonb,   -- extra fields at checkout (custom text, event date, add-ons with a price): [{key,type,label,required,options}]
   allow_artwork   boolean NOT NULL DEFAULT false,       -- a simple product that still lets the customer send a design
   ready_made      boolean NOT NULL DEFAULT false,       -- the design is ours (cups, themes…): the customer picks options and buys, no file to upload
