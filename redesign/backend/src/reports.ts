@@ -98,3 +98,37 @@ export async function salesOrders(pool: Pool, r: ReportRange) {
     .map(x => ({ number: x.number as string, date: x.date as string, time: x.time as string, customer: x.customer as string, delivery: x.delivery_method as string, stage: x.stage as string,
       items: Number(x.items), products: (x.products as string | null) ?? '', subtotal: n(x.subtotal), discount: n(x.discount), deliveryFee: n(x.delivery_fee), total: n(x.total), method: (x.method as string | null) ?? '' }));
 }
+
+/** One product's sales in the range: totals, a row per day / month / year, and each order line (with the choices the customer made). */
+export async function productSales(pool: Pool, productId: number, r: ReportRange, asked?: ReportUnit) {
+  const days = Math.round((Date.parse(`${r.to}T00:00:00Z`) - Date.parse(`${r.from}T00:00:00Z`)) / 86400_000) + 1;
+  const unit: ReportUnit = asked ?? (days > 92 ? 'month' : 'day');
+  const p = (await pool.query<{ id: number; name_en: string; name_ar: string | null }>('SELECT id, name_en, name_ar FROM products WHERE id = $1', [productId])).rows[0];
+  if (!p) return null;
+  const LINE = `FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.product_id = $3 AND ${PAID} AND ${KDAY} BETWEEN $1::date AND $2::date`;
+  const tot = (await pool.query(`SELECT coalesce(sum(i.qty), 0)::int AS qty, count(DISTINCT o.id)::int AS orders, coalesce(sum(i.line_total), 0) AS revenue ${LINE}`, [r.from, r.to, productId])).rows[0];
+  const all = (await pool.query(`SELECT coalesce(sum(o.total), 0) AS gross FROM orders o WHERE ${PAID} AND ${KDAY} BETWEEN $1::date AND $2::date`, [r.from, r.to])).rows[0];
+  const series = (await pool.query(
+    `WITH buckets AS (SELECT generate_series(date_trunc('${unit}', $1::date), date_trunc('${unit}', $2::date), interval '1 ${unit}')::date AS b),
+          s AS (SELECT date_trunc('${unit}', ${KDAY})::date AS b, sum(i.qty)::int AS qty, count(DISTINCT o.id)::int AS orders, sum(i.line_total) AS revenue ${LINE} GROUP BY 1)
+     SELECT to_char(buckets.b, 'YYYY-MM-DD') AS date, coalesce(s.qty, 0) AS qty, coalesce(s.orders, 0) AS orders, coalesce(s.revenue, 0) AS revenue
+       FROM buckets LEFT JOIN s USING (b) ORDER BY buckets.b`, [r.from, r.to, productId])).rows
+    .map(x => ({ date: x.date as string, qty: Number(x.qty), orders: Number(x.orders), revenue: n(x.revenue) }));
+  const lines = (await pool.query(
+    `SELECT o.number, to_char(${KDAY}, 'YYYY-MM-DD') AS date, o.contact_name AS customer, i.qty, i.unit_price, i.line_total, i.spec ${LINE} ORDER BY o.placed_at DESC LIMIT 5000`, [r.from, r.to, productId])).rows
+    .map(x => ({ number: x.number as string, date: x.date as string, customer: x.customer as string, qty: Number(x.qty), unitPrice: n(x.unit_price), total: n(x.line_total), spec: specText(x.spec) }));
+  const qty = Number(tot.qty), revenue = n(tot.revenue);
+  return {
+    range: r, unit, product: { id: p.id, name: { en: p.name_en, ar: p.name_ar ?? p.name_en } },
+    summary: { qty, orders: Number(tot.orders), revenue, perPiece: qty ? Math.round((revenue / qty) * 1000) / 1000 : 0, share: Number(all.gross) > 0 ? Math.round((revenue / Number(all.gross)) * 1000) / 10 : 0 },
+    series, lines,
+  };
+}
+
+/** The choices of an order line as one readable line: "Size: A4 · Color: Navy". The spec is stored in a few shapes over time. */
+function specText(spec: unknown): string {
+  const one = (v: unknown): string => (v == null ? '' : typeof v === 'string' || typeof v === 'number' ? String(v) : typeof v === 'object' && 'en' in (v as object) ? String((v as { en: unknown }).en) : '');
+  if (Array.isArray(spec)) return spec.map(x => { if (x && typeof x === 'object' && 'value' in x) { const o = x as { group?: unknown; label?: unknown; value: unknown }; const g = one(o.group ?? o.label); return g ? `${g}: ${one(o.value)}` : one(o.value); } return one(x); }).filter(Boolean).join(' · ');
+  if (spec && typeof spec === 'object') return Object.entries(spec as Record<string, unknown>).map(([k, v]) => `${k}: ${one(v)}`).filter(x => !x.endsWith(': ')).join(' · ');
+  return one(spec);
+}

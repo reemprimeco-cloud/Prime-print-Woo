@@ -689,3 +689,11 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 
 .rep-unit { align-items: center; gap: 2px; }
 .rep-unit > span { padding-inline: 6px 4px; }
+
+.prod-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block-end: 12px; }
+.prod-pick .inp { flex: 1 1 220px; min-inline-size: 0; }
+.prod-rep-h { margin: 4px 0 12px; font-size: 1.05rem; }
+.tbl.rep tr.rep-pick { cursor: pointer; }
+.tbl.rep tr.rep-pick:hover td { background: var(--bg-soft); }
+.tbl.rep tr.rep-pick.on td { background: color-mix(in srgb, var(--navy) 6%, transparent); }
+.tbl.rep .rep-name .linkbtn { text-align: start; padding: 0; color: inherit; font: inherit; }

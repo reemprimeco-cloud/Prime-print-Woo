@@ -14,7 +14,7 @@ import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '..
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
-import { salesOrders, salesReport, validRange, validUnit } from '../reports.ts';
+import { productSales, salesOrders, salesReport, validRange, validUnit } from '../reports.ts';
 import { purgeOldViews, recordView, trafficReport } from '../traffic.ts';
 import { announcementStatus, sendAnnouncementBatch, unsubOk } from '../announce.ts';
 import { newSiteMail } from '../mail/templates.ts';
@@ -638,6 +638,15 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const r = validRange(c.req.query('from'), c.req.query('to'));
     if (!r) return c.json({ error: 'BAD_REQUEST', message: 'Give from and to as YYYY-MM-DD (to on or after from, at most three years)' }, 400);
     return c.json(await salesReport(pool, r, validUnit(c.req.query('unit'))));
+  });
+  /** One product's sales in a date range (owner only). */
+  app.get('/staff/reports/product/:id', async c => {
+    await needOwner(c, 'reports');
+    const r = validRange(c.req.query('from'), c.req.query('to'));
+    if (!r) return c.json({ error: 'BAD_REQUEST', message: 'Give from and to as YYYY-MM-DD (to on or after from, at most three years)' }, 400);
+    const out = await productSales(pool, Number(c.req.param('id')) || 0, r, validUnit(c.req.query('unit')));
+    if (!out) throw new FlowError('NOT_FOUND', 'Product not found');
+    return c.json(out);
   });
   /** Every paid order in a date range, for the full sales report file. */
   app.get('/staff/reports/orders', async c => {

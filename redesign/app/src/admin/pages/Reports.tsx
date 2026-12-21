@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download, TrendingDown, TrendingUp } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { connected } from '../../shared/api';
 import { AreaChart } from '../charts';
-import { Card, PageHead } from '../ui';
+import { Card, PageHead, useAdmin } from '../ui';
 import { api } from '../../shared/api';
 import { bucketLabel, change, kuwaitToday, presetRange, useSales, useTraffic, type L, type Preset, type Range, type SalesReport, type TrafficReport, type Unit } from '../sales';
 
@@ -33,7 +33,7 @@ function Delta({ now, before }: { now: number; before: number }) {
 }
 
 /** A ranked table with a share bar: products, categories or payment methods. */
-function RankTable({ rows, total, nameHead, empty, limit }: { rows: { key: string; name: string; qty?: number; orders: number; revenue: number }[]; total: number; nameHead: string; empty: string; limit?: number }) {
+function RankTable({ rows, total, nameHead, empty, limit, onPick, picked }: { rows: { key: string; name: string; qty?: number; orders: number; revenue: number; id?: number | null }[]; total: number; nameHead: string; empty: string; limit?: number; onPick?: (id: number) => void; picked?: number | null }) {
   const { t } = useLang();
   const money = useMoney();
   const [all, setAll] = useState(false);
@@ -49,8 +49,8 @@ function RankTable({ rows, total, nameHead, empty, limit }: { rows: { key: strin
             {shown.map(r => {
               const share = total > 0 ? r.revenue / total : 0;
               return (
-                <tr key={r.key}>
-                  <td className="rep-name">{r.name}</td>
+                <tr key={r.key} className={`${onPick && r.id != null ? 'rep-pick' : ''} ${picked != null && r.id === picked ? 'on' : ''}`} onClick={onPick && r.id != null ? () => onPick(r.id as number) : undefined}>
+                  <td className="rep-name">{onPick && r.id != null ? <button type="button" className="linkbtn" onClick={e => { e.stopPropagation(); onPick(r.id as number); }}>{r.name}</button> : r.name}</td>
                   {hasQty && <td className="end num">{r.qty?.toLocaleString('en-US')}</td>}
                   <td className="end num rep-orders">{r.orders.toLocaleString('en-US')}</td>
                   <td className="end num"><b>{money(r.revenue)}</b></td>
@@ -106,6 +106,7 @@ export default function Reports() {
   const [unit, setUnit] = useState<Unit | 'auto'>('auto');
   const { data, loading, error } = useSales(range, unit === 'auto' ? undefined : unit);
   const [busyFull, setBusyFull] = useState(false);
+  const [pickedProduct, setPickedProduct] = useState<number | null>(null);
   const traffic = useTraffic(range);
   const s = data?.summary, p = data?.previous.summary;
 
@@ -207,9 +208,12 @@ export default function Reports() {
 
           {traffic.data && <Visitors tr={traffic.data} orders={s.orders} />}
 
+          <ProductReport range={data.range} unit={unit === 'auto' ? undefined : unit} id={pickedProduct} onPick={setPickedProduct} />
+
           <Card title={t('Sales by product', 'المبيعات حسب المنتج')} pad={false} action={<button type="button" className="btn ghost sm" disabled={!data.products.length} onClick={csvProducts}><Download size={14} />CSV</button>}>
             <RankTable nameHead={t('Product', 'المنتج')} empty={empty} limit={15} total={data.products.reduce((a, r) => a + r.revenue, 0)}
-              rows={data.products.map((r, i) => ({ key: `${r.id ?? 'x'}-${i}`, name: tx(r.name), qty: r.qty, orders: r.orders, revenue: r.revenue }))} />
+              rows={data.products.map((r, i) => ({ key: `${r.id ?? 'x'}-${i}`, id: r.id, name: tx(r.name), qty: r.qty, orders: r.orders, revenue: r.revenue }))}
+              onPick={id => { setPickedProduct(id); document.getElementById('product-report')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} picked={pickedProduct} />
           </Card>
 
           <div className="g-2">
@@ -225,6 +229,79 @@ export default function Reports() {
         </div>
       )}
     </>
+  );
+}
+
+type ProductSales = {
+  range: Range; unit: Unit; product: { id: number; name: L };
+  summary: { qty: number; orders: number; revenue: number; perPiece: number; share: number };
+  series: { date: string; qty: number; orders: number; revenue: number }[];
+  lines: { number: string; date: string; customer: string; qty: number; unitPrice: number; total: number; spec: string }[];
+};
+
+/** One product's sales for the period: pick it from the list (or click it in Sales by product). */
+function ProductReport({ range, unit, id, onPick }: { range: Range; unit?: Unit; id: number | null; onPick: (id: number | null) => void }) {
+  const { t, tx, lang } = useLang();
+  const money = useMoney();
+  const { products } = useAdmin();
+  const [q, setQ] = useState('');
+  const [data, setData] = useState<ProductSales | null>(null);
+  const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    if (id == null) { setData(null); return; }
+    let live = true; setLoading(true); setErr('');
+    api.get<ProductSales>(`/staff/reports/product/${id}?from=${range.from}&to=${range.to}${unit ? `&unit=${unit}` : ''}`)
+      .then(d => { if (live) setData(d); }).catch(e => { if (live) { setData(null); setErr(e instanceof Error ? e.message : 'Could not load'); } }).finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [id, range.from, range.to, unit]);
+  const list = useMemo(() => [...products].sort((a, b) => a.name.en.localeCompare(b.name.en)).filter(p => !q || p.name.en.toLowerCase().includes(q.toLowerCase()) || p.name.ar.includes(q)), [products, q]);
+  const csv = () => {
+    if (!data) return;
+    const s = data.summary, u = data.unit;
+    saveCsv(`prime-product-${data.product.id}-${data.range.from}-to-${data.range.to}.csv`, [
+      [`Sales of ${data.product.name.en}`, `${data.range.from} to ${data.range.to}`], [],
+      ['Qty sold', s.qty], ['Orders', s.orders], ['Sales (KWD)', s.revenue.toFixed(3)], ['Average per piece (KWD)', s.perPiece.toFixed(3)], ['Share of all sales', `${s.share}%`], [],
+      [u === 'day' ? 'Day' : u === 'year' ? 'Year' : 'Month', 'Qty', 'Orders', 'Sales (KWD)'], ...data.series.map(x => [periodName(x.date, u), x.qty, x.orders, x.revenue.toFixed(3)]), [],
+      ['Order', 'Date', 'Customer', 'Choices', 'Qty', 'Price per piece (KWD)', 'Total (KWD)'], ...data.lines.map(l => [l.number, l.date, l.customer, l.spec, l.qty, l.unitPrice.toFixed(3), l.total.toFixed(3)]),
+    ]);
+  };
+  const s = data?.summary;
+  const lines = data ? (showAll ? data.lines : data.lines.slice(0, 15)) : [];
+  return (
+    <Card title={<span id="product-report">{t('Product sales report', 'تقرير مبيعات منتج')}</span>} action={data ? <button type="button" className="btn ghost sm" onClick={csv}><Download size={14} />CSV</button> : undefined}>
+      <div className="prod-pick">
+        <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Search products', 'ابحثي عن منتج')} aria-label={t('Search products', 'ابحثي عن منتج')} />
+        <select className="inp" value={id ?? ''} onChange={e => { onPick(e.target.value ? Number(e.target.value) : null); setShowAll(false); }} aria-label={t('Product', 'المنتج')}>
+          <option value="">{t(`Choose a product (${list.length})`, `اختاري منتجاً (${list.length})`)}</option>
+          {list.map(p => <option key={p.id} value={p.id}>{tx(p.name)}</option>)}
+        </select>
+        {id != null && <button type="button" className="btn ghost sm" onClick={() => onPick(null)}>{t('Clear', 'إلغاء')}</button>}
+      </div>
+      {id == null && <p className="muted small">{t('Pick a product, or click one in Sales by product below, to see its sales for this period.', 'اختاري منتجاً، أو اضغطي عليه في «المبيعات حسب المنتج» بالأسفل، لعرض مبيعاته في هذه الفترة.')}</p>}
+      {err && <p className="field-err small" role="alert">{err}</p>}
+      {data && s && (
+        <div className={loading ? 'rep-body loading' : ''}>
+          <h3 className="prod-rep-h">{tx(data.product.name)}</h3>
+          <div className="kpis rep-kpis">
+            <div className="kpi static"><span className="kpi-l">{t('Sales', 'المبيعات')}</span><b className="kpi-v num">{money(s.revenue)}</b><small className="muted xs">{t(`${s.share}% of all sales`, `${s.share}% من كل المبيعات`)}</small></div>
+            <div className="kpi static"><span className="kpi-l">{t('Qty sold', 'الكمية المباعة')}</span><b className="kpi-v num">{s.qty.toLocaleString('en-US')}</b></div>
+            <div className="kpi static"><span className="kpi-l">{t('Orders', 'الطلبات')}</span><b className="kpi-v num">{s.orders.toLocaleString('en-US')}</b></div>
+            <div className="kpi static"><span className="kpi-l">{t('Average per piece', 'متوسط سعر الحبة')}</span><b className="kpi-v num">{money(s.perPiece)}</b></div>
+          </div>
+          {s.orders > 0 ? <AreaChart values={data.series.map(x => x.revenue)} labels={data.series.map(x => bucketLabel(x.date, data.unit, lang))} height={200} label={t('Sales in KWD', 'المبيعات بالدينار')} />
+            : <p className="muted small rep-empty">{t('No paid orders of this product in this period.', 'لا توجد طلبات مدفوعة لهذا المنتج في هذه الفترة.')}</p>}
+          {data.lines.length > 0 && (
+            <div className="rep-scroll"><table className="tbl rep">
+              <thead><tr><th>{t('Order', 'الطلب')}</th><th>{t('Date', 'التاريخ')}</th><th>{t('Customer', 'العميل')}</th><th className="rep-orders">{t('Choices', 'الاختيارات')}</th><th className="end">{t('Qty', 'الكمية')}</th><th className="end">{t('Total', 'الإجمالي')}</th></tr></thead>
+              <tbody>{lines.map((l, i) => <tr key={`${l.number}-${i}`}><td className="num">{l.number}</td><td className="num">{l.date}</td><td className="rep-name">{l.customer}</td><td className="muted small rep-orders">{l.spec}</td><td className="end num">{l.qty.toLocaleString('en-US')}</td><td className="end num"><b>{money(l.total)}</b></td></tr>)}</tbody>
+            </table></div>
+          )}
+          {data.lines.length > 15 && <button type="button" className="btn ghost sm rep-more" onClick={() => setShowAll(v => !v)}>{showAll ? t('Show fewer', 'عرض أقل') : t(`Show all ${data.lines.length}`, `عرض الكل (${data.lines.length})`)}</button>}
+        </div>
+      )}
+    </Card>
   );
 }
 

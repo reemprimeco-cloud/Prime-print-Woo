@@ -312,6 +312,13 @@ test('sales report: only paid, real orders count; owner only', { skip }, async (
   const list = (await get(`/staff/reports/orders?from=${day}&to=${day}`, own.cookie)).body;
   assert.ok(list.orders.some((o: { number: string; total: number; products: string }) => o.number === paid.number && o.total === Number(paid.total) && o.products.length > 0));
   assert.ok(!list.orders.some((o: { customer: string }) => /unpaid/.test(o.customer)));
+
+  // one product's report
+  const pid = (await pool!.query<{ product_id: number }>('SELECT i.product_id FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.number = $1 LIMIT 1', [paid.number])).rows[0].product_id;
+  assert.equal((await get(`/staff/reports/product/${pid}?from=${day}&to=${day}`, emp.cookie)).status, 403);
+  const pr = (await get(`/staff/reports/product/${pid}?from=${day}&to=${day}`, own.cookie)).body;
+  assert.equal(pr.product.id, Number(pid)); assert.ok(pr.summary.qty >= 1 && pr.summary.orders >= 1); assert.ok(pr.lines.some((l: { number: string }) => l.number === paid.number));
+  assert.equal((await get(`/staff/reports/product/999999?from=${day}&to=${day}`, own.cookie)).status, 404);
 });
 
 test('visits: counted without cookies, bots ignored, products matched by slug, owner-only report', { skip }, async () => {
