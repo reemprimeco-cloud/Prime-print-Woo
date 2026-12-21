@@ -49,7 +49,7 @@ test('an agenda with two sizes, each with its own price and specs; the link move
   assert.equal((await post(owner, '/staff/products/1/slug', { slug: 'private-agenda-2027' })).status, 409);   // taken
   const pub = await (await app.request('/products')).json() as { products: { id: number; slug: string; oldSlugs?: string[]; fromPrice: number; options: { key: string; label: { ar: string }; values: { key: string; details?: { ar: string }; tiers?: { qty: number; price: number }[] }[] }[] }[] };
   const p = pub.products.find(x => x.id === made.id)!;
-  assert.equal(p.slug, 'private-agenda-2027'); assert.deepEqual(p.oldSlugs, [made.slug]); assert.equal(p.fromPrice, 5);
+  assert.equal(p.slug, 'private-agenda-2027'); assert.deepEqual(p.oldSlugs, [made.slug]); assert.equal(p.fromPrice, 6);   // the cheapest size, not the unused base
   assert.equal(p.options[0].values[0].details?.ar, '160 صفحة\nغلاف مقوّى');
   assert.deepEqual(p.options[0].values[1].tiers, [{ qty: 1, price: 9 }, { qty: 10, price: 80 }]);
   const old = await app.request(`/product/${made.slug}/`);

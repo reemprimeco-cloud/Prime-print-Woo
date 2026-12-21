@@ -1,6 +1,6 @@
 import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
 
-/** price = tier base × Π(option mult) + Σ(option add). Same model as the storefront; stricter inputs: nothing is guessed. */
+/** price = (tier base + qty × Σ(choice price per piece)) × Π(option mult) + Σ(option add). Same model as the storefront; stricter inputs: nothing is guessed. */
 export function priceTiered(p: CatalogProduct, input: LineInput): PricedLine {
   const tier = p.tiers.find(t => t.qty === input.qty);
   if (!tier) throw new PricingError('BAD_QTY', `Quantity ${input.qty} is not offered for this product`, 'qty');
@@ -9,7 +9,7 @@ export function priceTiered(p: CatalogProduct, input: LineInput): PricedLine {
   const known = new Set(p.groups.map(g => g.key));
   for (const k of Object.keys(given)) if (!known.has(k)) throw new PricingError('UNKNOWN_OPTION', `Unknown option "${k}"`, k);
 
-  let mult = 1, add = 0, base = tier.base;
+  let mult = 1, add = 0, unit = 0, base = tier.base;
   const lines: PricedLine['lines'] = [];
   // A choice with its own price per quantity (each agenda size its own price) sets the base; the first such choice wins.
   for (const g of p.groups) {
@@ -28,11 +28,14 @@ export function priceTiered(p: CatalogProduct, input: LineInput): PricedLine {
       if (g.required && !g.values.some(x => x.isDefault) && g.values.length > 1) throw new PricingError('MISSING_OPTION', `Choose a value for "${g.key}"`, g.key);
       v = g.values.find(x => x.isDefault) ?? g.values[0];
     } else if (!v) throw new PricingError('UNKNOWN_VALUE', `"${chosen}" is not a value of "${g.key}"`, g.key);
-    const before = base * mult;
+    const before = (base + input.qty * unit) * mult + add;
+    unit += Number(v!.unit ?? 0);
     mult *= v!.mult;
     add += v!.add;
-    lines.push({ group: g.key, value: v!.key, delta: base * mult - before + v!.add });
+    lines.push({ group: g.key, value: v!.key, delta: (base + input.qty * unit) * mult + add - before });
   }
-  const total = kwd(base * mult + add);
+  const total = kwd((base + input.qty * unit) * mult + add);
+  // a variable product whose choices carry no price yet is not sold at 0
+  if (p.kind === 'variable' && total <= 0) throw new PricingError('NO_PRICE', 'This product has no price for these choices yet. Ask us for a quote.');
   return { productId: p.id, qty: input.qty, base, total, unit: total / input.qty, lines };
 }

@@ -146,6 +146,7 @@ CREATE TABLE option_values (
   is_default  boolean NOT NULL DEFAULT false,
   position    int NOT NULL DEFAULT 0,
   image       text,                         -- a picture of this choice (for example one design of a ready-made cup): a file name under /img or a full URL
+  unit_price  numeric(10,3) NOT NULL DEFAULT 0,  -- this choice's price per piece: × quantity, added (a variable product priced by its choices alone has base 0)
   price_tiers jsonb,                        -- this choice's own price per quantity, [[qty, total], …] (each agenda size its own price); replaces the product's tier for that quantity
   details_en  text,                         -- this choice's own specs, shown under the choice on the product page
   details_ar  text,

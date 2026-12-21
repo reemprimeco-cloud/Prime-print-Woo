@@ -175,7 +175,8 @@ export default function ProductPage({ slug }: { slug: string }) {
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
-  const quoteMode = !!(isBag && bag?.quote) || !!p.noPrice;
+  // no price yet: the product, or this combination of choices (a variable product priced by its choices)
+  const quoteMode = !!(isBag && bag?.quote) || !!p.noPrice || (!single && !calc && !isBag && price.total <= 0);
   const specTxt = price.lines.map(l => tx(l.value)).join(' · ');
   const waAsk = t(`Hi Prime Printing, I have a question about ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}, ${price.qty} pcs, ${money(price.total)}.`, `مرحباً برايم للطباعة، عندي سؤال عن ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}، ${price.qty} قطعة، ${money(price.total)}.`);
   const waQuote = t(`Hi Prime Printing, I'd like a quote for ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}, around ${price.qty} pcs.`, `مرحباً برايم للطباعة، أرغب بعرض سعر لـ ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}، بحدود ${price.qty} قطعة.`);
@@ -235,7 +236,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                 const cur = tx(o.values.find(v => v.id === sel[o.id])?.label ?? '');
                 if (o.values.length < 2) return <div className="cfg-row fixed" role="listitem" key={o.id}><div className="cfg-h static"><span className="cfg-l">{tx(o.label)}</span><span className="cfg-v">{cur}</span></div>{o.values[0]?.details && tx(o.values[0].details) ? <Specs text={tx(o.values[0].details)} /> : null}</div>;
                 const pick = (id: string) => { setSel(s => ({ ...s, [o.id]: id })); setLastPick(o.id); };
-                const hintOf = (v: OptionValue) => { const own = v.tiers?.find(x => String(x[0]) === sel.qty)?.[1]; return own != null ? money(own) : v.add ? `${v.add < 0 ? '−' : '+'}${money(Math.abs(v.add), { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined; };
+                const hintOf = (v: OptionValue) => { const own = v.tiers?.find(x => String(x[0]) === sel.qty)?.[1]; const baseHere = p.tiers.find(x => String(x[0]) === sel.qty)?.[1] ?? 0; if (own == null && v.unit) return baseHere > 0 ? `+${money(v.unit, { bare: true })}` : money(v.unit); return own != null ? money(own) : v.add ? `${v.add < 0 ? '−' : '+'}${money(Math.abs(v.add), { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined; };
                 const chosen = o.values.find(v => v.id === sel[o.id]);
                 const details = chosen?.details ? tx(chosen.details) : '';
                 // up to 12 values: every choice on show, like "Size: A5 | A4 | A6"; pictures become swatches

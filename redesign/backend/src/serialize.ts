@@ -11,6 +11,22 @@ type ProductRow = {
   description_en: string | null; description_ar: string | null; badge_en: string | null; badge_ar: string | null; kind: string; old_slugs: string[]; digital: { downloadLimit?: number; expiryDays?: number } | null; pricing_model: string; turnaround_days: number; ready_made: boolean; extras: unknown[] | null; allow_artwork: boolean; requires_proof: boolean; designer_enabled: boolean; print_prep: string | null;
 };
 
+/** The lowest price a customer can pay: the first quantity with the cheapest choice of each option. Null when that is 0 (no price set yet). */
+function fromPriceOf(t: { qty: number; base_price: number }[], groups: { mult: number; add_price: number; unit_price: number; price_tiers: [number, number][] | null }[][]) {
+  const q = t[0].qty;
+  let base = Number(t[0].base_price), unit = 0, mult = 1, add = 0;
+  const own = groups.find(vs => vs.some(v => v.price_tiers?.length));
+  if (own) base = Math.min(...own.map(v => Number(v.price_tiers?.find(x => Number(x[0]) === q)?.[1] ?? t[0].base_price)));
+  for (const vs of groups) {
+    if (!vs.length) continue;
+    const cost = (v: typeof vs[number]) => (base + q * (unit + Number(v.unit_price))) * mult * Number(v.mult) + add + Number(v.add_price);
+    const v = vs.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+    unit += Number(v.unit_price); mult *= Number(v.mult); add += Number(v.add_price);
+  }
+  const total = Math.round(((base + q * unit) * mult + add) * 1000) / 1000;
+  return total > 0 ? total : null;
+}
+
 export async function publicProducts(db: Db, opts: { slug?: string; category?: string } = {}) {
   const where = ["p.status = 'published'"]; const params: unknown[] = [];
   if (opts.slug) { params.push(opts.slug); where.push(`(p.slug_en = $${params.length} OR $${params.length} = ANY(p.old_slugs))`); }
@@ -23,8 +39,8 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
   const ids = products.map(p => p.id);
   const tiers = (await db.query<{ product_id: number; qty: number; base_price: number }>('SELECT product_id, qty, base_price FROM price_tiers WHERE product_id = ANY($1) ORDER BY qty', [ids])).rows;
   const groups = (await db.query<{ id: number; product_id: number; key: string; kind: string; label_en: string; label_ar: string; required: boolean }>('SELECT id, product_id, key, kind, label_en, label_ar, required FROM option_groups WHERE product_id = ANY($1) ORDER BY position, id', [ids])).rows;
-  const values = (await db.query<{ group_id: number; key: string; label_en: string; label_ar: string; mult: number; add_price: number; is_default: boolean; image: string | null; price_tiers: [number, number][] | null; details_en: string | null; details_ar: string | null }>(
-    'SELECT v.group_id, v.key, v.label_en, v.label_ar, v.mult, v.add_price, v.is_default, v.image, v.price_tiers, v.details_en, v.details_ar FROM option_values v JOIN option_groups g ON g.id = v.group_id WHERE g.product_id = ANY($1) ORDER BY v.position, v.id', [ids])).rows;
+  const values = (await db.query<{ group_id: number; key: string; label_en: string; label_ar: string; mult: number; add_price: number; is_default: boolean; image: string | null; price_tiers: [number, number][] | null; details_en: string | null; details_ar: string | null; unit_price: number }>(
+    'SELECT v.group_id, v.key, v.label_en, v.label_ar, v.mult, v.add_price, v.is_default, v.image, v.price_tiers, v.details_en, v.details_ar, v.unit_price FROM option_values v JOIN option_groups g ON g.id = v.group_id WHERE g.product_id = ANY($1) ORDER BY v.position, v.id', [ids])).rows;
   const images = (await db.query<{ product_id: number; storage_key: string; source_url: string | null }>('SELECT pi.product_id, m.storage_key, m.source_url FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = ANY($1) ORDER BY pi.position', [ids])).rows;
   return products.map(p => {
     const t = tiers.filter(x => x.product_id === p.id);
@@ -33,11 +49,11 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
       name: { en: p.name_en, ar: p.name_ar ?? p.name_en }, short: { en: p.short_en ?? '', ar: p.short_ar ?? p.short_en ?? '' },
       description: { en: p.description_en ?? '', ar: p.description_ar ?? p.description_en ?? '' }, badge: p.badge_en ? { en: p.badge_en, ar: p.badge_ar ?? p.badge_en } : null,
       kind: p.kind, digital: p.kind === 'digital' ? { downloadLimit: p.digital?.downloadLimit ?? 5, expiryDays: p.digital?.expiryDays ?? 30 } : null, pricingModel: p.pricing_model, turnaroundDays: p.turnaround_days, readyMade: p.ready_made, allowArtwork: p.allow_artwork, printPrep: p.print_prep, extras: p.extras ?? [], requiresProof: p.requires_proof, designerEnabled: p.designer_enabled, inStock: p.in_stock,
-      fromPrice: p.pricing_model === 'tiered' && t.length ? Math.min(Number(t[0].base_price), ...values.filter(v => v.price_tiers?.length && groups.some(g => g.id === v.group_id && g.product_id === p.id)).map(v => Math.min(...v.price_tiers!.map(x => Number(x[1]))))) : null,
+      fromPrice: p.pricing_model === 'tiered' && t.length ? fromPriceOf(t, groups.filter(g => g.product_id === p.id && g.kind === 'choice').map(g => values.filter(v => v.group_id === g.id))) : null,
       tiers: t.map(x => ({ qty: x.qty, price: x.base_price })),
       options: groups.filter(g => g.product_id === p.id).map(g => ({
         key: g.key, kind: g.kind, required: g.required, label: { en: g.label_en, ar: g.label_ar },
-        values: values.filter(v => v.group_id === g.id).map(v => ({ key: v.key, label: { en: v.label_en, ar: v.label_ar }, mult: v.mult, add: v.add_price, isDefault: v.is_default, image: v.image ?? undefined,
+        values: values.filter(v => v.group_id === g.id).map(v => ({ key: v.key, label: { en: v.label_en, ar: v.label_ar }, mult: v.mult, add: v.add_price, isDefault: v.is_default, image: v.image ?? undefined, unit: Number(v.unit_price) || undefined,
           tiers: v.price_tiers?.length ? v.price_tiers.map(([qty, price]) => ({ qty: Number(qty), price: Number(price) })) : undefined,
           details: v.details_en || v.details_ar ? { en: v.details_en ?? '', ar: v.details_ar || v.details_en || '' } : undefined })),
       })),

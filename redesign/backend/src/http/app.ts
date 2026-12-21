@@ -1039,7 +1039,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
         key, label: z.object({ en: txt(80).pipe(z.string().min(1)), ar: txt(80) }),
         values: z.array(z.object({
           key, label: z.object({ en: txt(120).pipe(z.string().min(1)), ar: txt(120) }),
-          mult: z.number().min(0.01).max(100).default(1), add: z.number().min(-100_000).max(100_000).default(0), isDefault: z.boolean().default(false),
+          mult: z.number().min(0.01).max(100).default(1), add: z.number().min(-100_000).max(100_000).default(0), unit: z.number().min(0).max(100_000).default(0), isDefault: z.boolean().default(false),
           image: z.string().trim().max(500).nullable().optional(),
           tiers: z.array(z.tuple([z.number().int().min(1).max(1_000_000), z.number().min(0).max(100_000)])).max(40).nullable().optional(),
           details: z.object({ en: txt(2000), ar: txt(2000) }).nullable().optional(),
@@ -1073,8 +1073,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
         const gid = (await db.query<{ id: number }>("INSERT INTO option_groups (product_id, key, kind, label_en, label_ar, required, position) VALUES ($1,$2,'choice',$3,$4,true,$5) RETURNING id", [id, g.key, g.label.en, g.label.ar || g.label.en, gi])).rows[0].id;
         for (const [vi, v] of g.values.entries()) {
           const tiers = v.tiers?.length ? JSON.stringify([...v.tiers].sort((x, y) => x[0] - y[0]).map(([q, p]) => [q, Math.round(p * 1000) / 1000])) : null;
-          await db.query('INSERT INTO option_values (group_id, key, label_en, label_ar, mult, add_price, is_default, position, image, price_tiers, details_en, details_ar) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12)',
-            [gid, v.key, v.label.en, v.label.ar || v.label.en, v.mult, Math.round(v.add * 1000) / 1000, v.isDefault, vi, v.image || null, tiers, v.details?.en || null, v.details?.ar || null]);
+          await db.query('INSERT INTO option_values (group_id, key, label_en, label_ar, mult, add_price, is_default, position, image, price_tiers, details_en, details_ar, unit_price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13)',
+            [gid, v.key, v.label.en, v.label.ar || v.label.en, v.mult, Math.round(v.add * 1000) / 1000, v.isDefault, vi, v.image || null, tiers, v.details?.en || null, v.details?.ar || null, Math.round(v.unit * 1000) / 1000]);
         }
       }
     });

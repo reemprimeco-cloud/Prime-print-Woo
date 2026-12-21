@@ -433,7 +433,7 @@ export function ProductEditor({ id }: { id: string }) {
 
   const setGroup = (gi: number, g: OptionGroup) => up({ options: p.options.map((x, i) => (i === gi ? g : x)) });
   const setKind = (k: ProductKind) => {
-    up({ kind: k, ...(k !== 'variable' && p.price === undefined ? { price: p.tiers[0]?.[1] ?? 0 } : {}), ...(k === 'digital' ? { designer: false, proof: false, digital: p.digital ?? { downloadLimit: 5, expiryDays: 30 } } : {}) });
+    up({ kind: k, ...(k === 'variable' && kind !== 'variable' ? { tiers: p.tiers.map(([q]) => [q, 0] as [number, number]) } : {}), ...(k !== 'variable' && p.price === undefined ? { price: p.tiers[0]?.[1] ?? 0 } : {}), ...(k === 'digital' ? { designer: false, proof: false, digital: p.digital ?? { downloadLimit: 5, expiryDays: 30 } } : {}) });
     if (k !== 'variable' && tab === 'options') setTab('details');
   };
   const save = (publish?: boolean) => {
@@ -467,7 +467,7 @@ export function ProductEditor({ id }: { id: string }) {
             const groups = saved.options.filter(g => g.label.trim() && g.values.some(v => v.label.trim())).map(g => ({
               key: gen(g.id), label: { en: g.label.trim(), ar: (g.labelAr || glossaryAr(g.label)).trim() },
               values: g.values.filter(v => v.label.trim()).map(v => ({
-                key: gen(v.id), label: { en: v.label.trim(), ar: (v.labelAr || glossaryAr(v.label)).trim() }, mult: v.mult ?? 1, add: v.add ?? 0, isDefault: !!v.isDefault, image: v.image ?? null,
+                key: gen(v.id), label: { en: v.label.trim(), ar: (v.labelAr || glossaryAr(v.label)).trim() }, mult: v.mult ?? 1, add: v.add ?? 0, unit: v.unit ?? 0, isDefault: !!v.isDefault, image: v.image ?? null,
                 tiers: v.tiers?.length ? v.tiers.filter(([q, b]) => qtys.has(q) && b > 0) : null,
                 details: v.details && (v.details.en.trim() || v.details.ar.trim()) ? v.details : null,
               })),
@@ -598,7 +598,7 @@ export function ProductEditor({ id }: { id: string }) {
                   <div className="vals">
                     {g.values.map((v, vi) => {
                       const setV = (nv: OptionValue) => setGroup(gi, { ...g, values: g.values.map((x, k) => (k === vi ? nv : x)) });
-                      const eff = v.tiers?.length ? 'own' : v.add ? 'add' : v.mult ? 'mult' : 'none';
+                      const eff = v.tiers?.length ? 'own' : v.unit !== undefined ? 'unit' : v.add ? 'add' : v.mult ? 'mult' : 'none';
                       const key = `${gi}-${vi}`, open = openSpecs.includes(key);
                       return (
                         <div key={vi} className={`val ${eff === 'own' ? 'own' : ''}`}>
@@ -610,13 +610,15 @@ export function ProductEditor({ id }: { id: string }) {
                             <div className="effect">
                               <select className="inp" value={eff} aria-label={t('Price', 'السعر')} onChange={e => {
                                 const k = e.target.value; const base = { id: v.id, label: v.label, labelAr: v.labelAr, isDefault: v.isDefault, image: v.image, details: v.details };
-                                setV(k === 'own' ? { ...base, tiers: p.tiers.map(([q, b]) => [q, b] as [number, number]) } : k === 'add' ? { ...base, add: 1 } : k === 'mult' ? { ...base, mult: 1.1 } : base);
+                                setV(k === 'own' ? { ...base, tiers: p.tiers.map(([q, b]) => [q, b] as [number, number]) } : k === 'unit' ? { ...base, unit: 0 } : k === 'add' ? { ...base, add: 1 } : k === 'mult' ? { ...base, mult: 1.1 } : base);
                               }}>
-                                <option value="none">{t('Same price', 'نفس السعر')}</option>
+                                <option value="unit">{t('Price per piece', 'سعر الحبة')}</option>
+                                <option value="none">{t('No price change', 'بدون سعر')}</option>
                                 <option value="mult">{t('+ % of price', '+ نسبة من السعر')}</option>
-                                <option value="add">{t('+ fixed KWD', '+ مبلغ ثابت')}</option>
+                                <option value="add">{t('+ fixed KWD per order', '+ مبلغ ثابت للطلب')}</option>
                                 {!ownElsewhere && <option value="own">{t('Own price per quantity', 'سعر خاص لكل كمية')}</option>}
                               </select>
+                              {eff === 'unit' && <input className="inp num sm" type="number" min={0} step={0.005} value={v.unit ?? 0} onChange={e => setV({ ...v, unit: Math.max(0, +e.target.value || 0) })} aria-label={t('KWD per piece', 'د.ك للحبة')} />}
                               {eff === 'mult' && <input className="inp num sm" type="number" step={5} value={Math.round(((v.mult ?? 1) - 1) * 100)} onChange={e => setV({ ...v, mult: 1 + +e.target.value / 100 })} aria-label="%" />}
                               {eff === 'add' && <input className="inp num sm" type="number" step={0.5} value={v.add} onChange={e => setV({ ...v, add: +e.target.value })} aria-label="KWD" />}
                             </div>
@@ -650,7 +652,7 @@ export function ProductEditor({ id }: { id: string }) {
                   </div>
                   <QuickValues onAdd={labels => {
                     const have = new Set(g.values.map(v => v.label.trim().toLowerCase()));
-                    const fresh = labels.filter(l => !have.has(l.toLowerCase())).map((l, k) => ({ id: `v${Date.now() + k}`, label: l, ...(ownHere ? { tiers: p.tiers.map(([q, b]) => [q, b] as [number, number]) } : {}) }));
+                    const fresh = labels.filter(l => !have.has(l.toLowerCase())).map((l, k) => ({ id: `v${Date.now() + k}`, label: l, ...(ownHere ? { tiers: p.tiers.map(([q, b]) => [q, b] as [number, number]) } : { unit: 0 }) }));
                     const kept = g.values.filter(v => v.label.trim());   // the empty starter row goes
                     if (fresh.length) setGroup(gi, { ...g, values: [...kept, ...fresh] });
                   }} />
@@ -659,7 +661,7 @@ export function ProductEditor({ id }: { id: string }) {
               })}
               <Card title={t('Add an option', 'إضافة خيار')}>
                 <div className="presets">{PRESETS.filter(x => !p.options.some(o => o.id === x.id)).map(x => <button key={x.id} type="button" className="chip-btn" onClick={() => up({ options: [...p.options, structuredClone(x)] })}><Plus size={14} />{tx(x.label)}</button>)}
-                  <button type="button" className="chip-btn" onClick={() => up({ options: [...p.options, { id: `g${Date.now()}`, label: 'Size', values: [{ id: `v${Date.now()}`, label: '' }] }] })}><Plus size={14} />{t('Custom', 'مخصص')}</button></div>
+                  <button type="button" className="chip-btn" onClick={() => up({ options: [...p.options, { id: `g${Date.now()}`, label: 'Size', values: [{ id: `v${Date.now()}`, label: '', unit: 0 }] }] })}><Plus size={14} />{t('Custom', 'مخصص')}</button></div>
               </Card>
               </>)}
             </div>
@@ -678,11 +680,11 @@ export function ProductEditor({ id }: { id: string }) {
           {tab === 'pricing' && !single && (
             <div className="g-2-1 start">
               <div className="stack-g">
-                <Card title={t('Quantity tiers (price per piece)', 'شرائح الكمية (سعر الحبة)')} action={<button type="button" className="btn ghost sm" onClick={() => up({ tiers: [...p.tiers, [p.tiers[p.tiers.length - 1][0] * 2, Math.round(p.tiers[p.tiers.length - 1][1] * 1.7 * 1000) / 1000]] })}><Plus size={14} />{t('Add tier', 'إضافة شريحة')}</button>}>
+                <Card title={t('Quantities and base price per piece', 'الكميات والسعر الأساسي للحبة')} action={<button type="button" className="btn ghost sm" onClick={() => up({ tiers: [...p.tiers, [p.tiers[p.tiers.length - 1][0] * 2, Math.round(p.tiers[p.tiers.length - 1][1] * 1.7 * 1000) / 1000]] })}><Plus size={14} />{t('Add tier', 'إضافة شريحة')}</button>}>
                   <div className="tiers">{p.tiers.map(([q, b], i) => (
                     <div key={i} className="tier">
                       <Field label={t('Quantity', 'الكمية')}><input className="inp num" type="number" min={1} value={q} onChange={e => { const n = +e.target.value; up({ tiers: p.tiers.map((x, k) => (k === i ? [n, n > 0 && q > 0 ? r3(n * perPiece(q, b)) : x[1]] : x)) }); }} /></Field>
-                      <Field label={t('Price per piece (KWD)', 'سعر الحبة (د.ك)')}><input className="inp num" type="number" min={0} step={0.005} value={perPiece(q, b)} onChange={e => up({ tiers: p.tiers.map((x, k) => (k === i ? [x[0], r3(Math.max(1, x[0]) * (+e.target.value || 0))] : x)) })} /></Field>
+                      <Field label={t('Base per piece (KWD)', 'الأساسي للحبة (د.ك)')} hint={i === 0 ? t('Keep 0 when the options carry the price.', 'اتركيه 0 إذا كانت الخيارات تحدد السعر.') : undefined}><input className="inp num" type="number" min={0} step={0.005} value={perPiece(q, b)} onChange={e => up({ tiers: p.tiers.map((x, k) => (k === i ? [x[0], r3(Math.max(1, x[0]) * (+e.target.value || 0))] : x)) })} /></Field>
                       <div className="tier-total"><small className="muted">{t('Total', 'الإجمالي')}</small><b className="num">{money(b)}</b></div>
                       <button type="button" className="ibtn" aria-label={t('Remove tier', 'حذف الشريحة')} disabled={p.tiers.length < 2} onClick={() => up({ tiers: p.tiers.filter((_, k) => k !== i) })}><Trash2 size={15} /></button>
                     </div>

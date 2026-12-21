@@ -10,7 +10,7 @@ export const img = (f: string) => (/^https?:/.test(f) ? f : `./img/${f}`);
 
 export type ExtraField = { key: string; type: 'note' | 'text' | 'textarea' | 'date' | 'choice' | 'multi'; label: L10n; required?: boolean; minDays?: number; options?: { key: string; label: L10n; price: number }[] };
 /** tiers: this choice's own total per quantity ([qty, total]), which replaces the product's price for that quantity (each agenda size its own price). details: this choice's specs. labelAr: Arabic typed in the back office (otherwise the glossary). */
-export type OptionValue = { id: string; label: string; labelAr?: string; mult?: number; add?: number; image?: string; tiers?: [number, number][]; details?: L10n; isDefault?: boolean };
+export type OptionValue = { id: string; label: string; labelAr?: string; mult?: number; add?: number; image?: string; tiers?: [number, number][]; details?: L10n; isDefault?: boolean; /** price per piece of this choice, × quantity */ unit?: number };
 export type OptionGroup = { id: string; label: string; labelAr?: string; values: OptionValue[] };
 /** simple: one price, no choices. variable: choices (size, paper, finish…) and quantity tiers. digital: a file the customer downloads after paying; nothing is printed or delivered. */
 export type ProductKind = 'simple' | 'variable' | 'digital';
@@ -32,6 +32,8 @@ export type Product = {
   digital?: { fileName?: string; downloadLimit: number; expiryDays: number };
   id: number;
   slug: string;
+  /** The lowest price, worked out by the server (choices included). */
+  from?: number;
   /** Earlier links of this product; they open it and are replaced by the current one. */
   oldSlugs?: string[];
   /** How the server prices it: 'tiered' is the price table with choices; the others are calculators. */
@@ -256,20 +258,21 @@ export function priceOf(p: Product, sel: Selection) {
   const qty = Number(sel.qty);
   const own = ownPriceChoice(p, sel)?.tiers?.find(t => t[0] === qty)?.[1];
   const base = own ?? p.tiers.find(t => t[0] === qty)?.[1] ?? p.tiers[0][1];
-  let mult = 1, add = 0;
+  let mult = 1, add = 0, unit = 0;
   const lines: { label: string; value: string; delta: number }[] = [];
   p.options.forEach(o => {
-    const v = o.values.find(x => x.id === sel[o.id]) ?? o.values[0];
-    const before = base * mult;
+    const v = o.values.find(x => x.id === sel[o.id]) ?? o.values.find(x => x.isDefault) ?? o.values[0];
+    const before = (base + qty * unit) * mult + add;
+    if (v.unit) unit += v.unit;
     if (v.mult) mult *= v.mult;
     if (v.add) add += v.add;
-    lines.push({ label: o.label, value: v.label, delta: base * mult - before + (v.add ?? 0) });
+    lines.push({ label: o.label, value: v.label, delta: (base + qty * unit) * mult + add - before });
   });
-  const total = Math.round((base * mult + add) * 1000) / 1000;
+  const total = Math.round(((base + qty * unit) * mult + add) * 1000) / 1000;
   return { base, total, unit: total / qty, qty, lines };
 }
 
-export const fromPrice = (p: Product) => p.tiers[0][1];
+export const fromPrice = (p: Product) => p.from ?? p.tiers[0][1];
 
 /* ---------------- Kuwait geography ---------------- */
 export const governorates: { id: string; name: L10n; areas: L10n[] }[] = [

@@ -1,5 +1,5 @@
 /** Shapes mirror the database (db/schema.sql). The pricing code never talks to the database itself: callers load the rows and pass them in. */
-export type OptionValueRow = { key: string; mult: number; add: number; isDefault?: boolean; /** this choice's own total per quantity (each size its own price) */ tiers?: PriceTierRow[] };
+export type OptionValueRow = { key: string; mult: number; add: number; isDefault?: boolean; /** this choice's own total per quantity (each size its own price) */ tiers?: PriceTierRow[]; /** this choice's price per piece, added for every piece (a variable product's price can come from its choices alone) */ unit?: number };
 export type OptionGroupRow = { key: string; kind: 'choice' | 'addon_text' | 'addon_file'; required: boolean; values: OptionValueRow[] };
 export type PriceTierRow = { qty: number; base: number };
 export type PricingModel = 'tiered' | 'area_formula' | 'paper_bag' | 'diecut_cards' | 'paper_sticker' | 'pp_sticker' | 'uv_dtf';
@@ -57,7 +57,7 @@ export type PricedLine = {
 };
 
 export type PricingErrorCode =
-  | 'PRODUCT_UNAVAILABLE' | 'BAD_QTY' | 'UNKNOWN_OPTION' | 'UNKNOWN_VALUE' | 'MISSING_OPTION'
+  | 'NO_PRICE' | 'PRODUCT_UNAVAILABLE' | 'BAD_QTY' | 'UNKNOWN_OPTION' | 'UNKNOWN_VALUE' | 'MISSING_OPTION'
   | 'MODEL_NOT_SUPPORTED' | 'BAD_SIZE' | 'QUOTE_ONLY' | 'COUPON_INVALID' | 'EMPTY_CART';
 
 export class PricingError extends Error {
