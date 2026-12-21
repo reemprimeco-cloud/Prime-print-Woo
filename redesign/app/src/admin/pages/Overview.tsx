@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, ArrowRight, Clock, FileImage, Plus, ShoppingCart, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Clock, FileImage, ShoppingCart, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { img, STAGES, stageLabel } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -27,7 +27,7 @@ export default function Overview() {
   return (
     <>
       <PageHead title={live ? t(`Hello, ${staffName}`, `أهلاً ${staffName}`) : t('Good morning, Reem', 'صباح الخير يا ريم')} sub={live ? t('Here is what needs you today', 'هذا ما يحتاجك اليوم') : t('Tuesday 15 December · here is what needs you today', 'الثلاثاء 15 ديسمبر · هذا ما يحتاجك اليوم')}
-        actions={<><button type="button" className="btn ghost" onClick={() => go('orders')}>{t('Open pipeline', 'لوحة الطلبات')}</button>{can('products.edit') && <button type="button" className="btn primary" onClick={() => go('products/new')}><Plus size={16} />{t('Add product', 'إضافة منتج')}</button>}</>} />
+/>
 
       <div className="kpis">
         {kpis.filter(k => can('revenue') || !k.owner).map(k => (

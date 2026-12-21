@@ -697,3 +697,10 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .tbl.rep tr.rep-pick:hover td { background: var(--bg-soft); }
 .tbl.rep tr.rep-pick.on td { background: color-mix(in srgb, var(--navy) 6%, transparent); }
 .tbl.rep .rep-name .linkbtn { text-align: start; padding: 0; color: inherit; font: inherit; }
+
+/* phone: a sales tile stacks its amount under the label, so long amounts never run past the edge */
+@media (max-width: 640px) {
+  .sales-tiles { inline-size: 100%; }
+  .sales-tile-in { grid-template-columns: minmax(0, 1fr); }
+  .sales-tile .kpi-v { white-space: normal; overflow-wrap: anywhere; font-size: 22px; }
+}
