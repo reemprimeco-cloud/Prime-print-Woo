@@ -39,17 +39,24 @@ async function summary(pool: Pool, r: ReportRange) {
   return { orders, gross: n(row.gross), net: n(row.net), discount: n(row.discount), delivery: n(row.delivery), items: Number(row.items), average: orders ? n(Number(row.gross) / orders) : 0 };
 }
 
-export async function salesReport(pool: Pool, r: ReportRange) {
+export type ReportUnit = 'day' | 'month' | 'year';
+export const validUnit = (u: unknown): ReportUnit | undefined => (u === 'day' || u === 'month' || u === 'year' ? u : undefined);
+
+/** asked: group the period by day, month or year (otherwise days up to three months, then months). */
+export async function salesReport(pool: Pool, r: ReportRange, asked?: ReportUnit) {
   const days = Math.round((Date.parse(`${r.to}T00:00:00Z`) - Date.parse(`${r.from}T00:00:00Z`)) / 86400_000) + 1;
-  const unit = days > 92 ? 'month' : 'day';
+  const unit: ReportUnit = asked ?? (days > 92 ? 'month' : 'day');
   // Every day (or month) in the range, with zero where nothing sold, so the chart has no gaps.
   const series = (await pool.query(
     `WITH buckets AS (SELECT generate_series(date_trunc('${unit}', $1::date), date_trunc('${unit}', $2::date), interval '1 ${unit}')::date AS b),
-          sales AS (SELECT date_trunc('${unit}', ${KDAY})::date AS b, count(*)::int AS orders, sum(o.total) AS revenue
+          sales AS (SELECT date_trunc('${unit}', ${KDAY})::date AS b, count(*)::int AS orders, sum(o.total) AS revenue, sum(o.subtotal - o.discount) AS net,
+                           sum(o.discount) AS discount, sum(o.delivery_fee) AS delivery,
+                           sum((SELECT coalesce(sum(i.qty), 0) FROM order_items i WHERE i.order_id = o.id))::int AS items
                       FROM orders o WHERE ${PAID} AND ${KDAY} BETWEEN $1::date AND $2::date GROUP BY 1)
-     SELECT to_char(buckets.b, 'YYYY-MM-DD') AS date, coalesce(sales.orders, 0) AS orders, coalesce(sales.revenue, 0) AS revenue
+     SELECT to_char(buckets.b, 'YYYY-MM-DD') AS date, coalesce(sales.orders, 0) AS orders, coalesce(sales.revenue, 0) AS revenue, coalesce(sales.net, 0) AS net,
+            coalesce(sales.discount, 0) AS discount, coalesce(sales.delivery, 0) AS delivery, coalesce(sales.items, 0) AS items
        FROM buckets LEFT JOIN sales USING (b) ORDER BY buckets.b`, [r.from, r.to])).rows
-    .map(x => ({ date: x.date as string, orders: Number(x.orders), revenue: n(x.revenue) }));
+    .map(x => ({ date: x.date as string, orders: Number(x.orders), revenue: n(x.revenue), net: n(x.net), discount: n(x.discount), delivery: n(x.delivery), items: Number(x.items) }));
 
   const products = (await pool.query(
     `SELECT i.product_id AS id, max(i.product_name_en) AS name_en, max(coalesce(i.product_name_ar, i.product_name_en)) AS name_ar,
@@ -76,4 +83,18 @@ export async function salesReport(pool: Pool, r: ReportRange) {
 
   const prev = previousRange(r);
   return { range: r, unit, summary: await summary(pool, r), previous: { range: prev, summary: await summary(pool, prev) }, series, products, categories, payments };
+}
+
+/** Every paid order in the range, for the full sales report file (the owner's own download). */
+export async function salesOrders(pool: Pool, r: ReportRange) {
+  return (await pool.query(
+    `SELECT o.number, to_char(${KDAY}, 'YYYY-MM-DD') AS date, to_char(o.placed_at AT TIME ZONE 'Asia/Kuwait', 'HH24:MI') AS time, o.contact_name AS customer,
+            o.delivery_method::text AS delivery_method, o.stage::text AS stage,
+            (SELECT coalesce(sum(i.qty), 0) FROM order_items i WHERE i.order_id = o.id)::int AS items,
+            (SELECT string_agg(i.qty || ' × ' || i.product_name_en, '; ' ORDER BY i.position) FROM order_items i WHERE i.order_id = o.id) AS products,
+            o.subtotal, o.discount, o.delivery_fee, o.total,
+            (SELECT method::text FROM payments WHERE order_id = o.id AND status IN ('paid','partially_refunded') ORDER BY paid_at DESC NULLS LAST, id DESC LIMIT 1) AS method
+       FROM orders o WHERE ${PAID} AND ${KDAY} BETWEEN $1::date AND $2::date ORDER BY o.placed_at LIMIT 20000`, [r.from, r.to])).rows
+    .map(x => ({ number: x.number as string, date: x.date as string, time: x.time as string, customer: x.customer as string, delivery: x.delivery_method as string, stage: x.stage as string,
+      items: Number(x.items), products: (x.products as string | null) ?? '', subtotal: n(x.subtotal), discount: n(x.discount), deliveryFee: n(x.delivery_fee), total: n(x.total), method: (x.method as string | null) ?? '' }));
 }

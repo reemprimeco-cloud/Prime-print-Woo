@@ -5,14 +5,15 @@ import { api, connected } from '../shared/api';
 export type SalesSummary = { orders: number; gross: number; net: number; discount: number; delivery: number; items: number; average: number };
 export type L = { en: string; ar: string };
 export type SalesReport = {
-  range: Range; unit: 'day' | 'month';
+  range: Range; unit: Unit;
   summary: SalesSummary; previous: { range: Range; summary: SalesSummary };
-  series: { date: string; orders: number; revenue: number }[];
+  series: { date: string; orders: number; revenue: number; net?: number; discount?: number; delivery?: number; items?: number }[];
   products: { id: number | null; name: L; qty: number; orders: number; revenue: number }[];
   categories: { id: number | null; name: L | null; qty: number; orders: number; revenue: number }[];
   payments: { method: string; orders: number; revenue: number }[];
 };
 export type Range = { from: string; to: string };
+export type Unit = 'day' | 'month' | 'year';
 export type Preset = 'today' | 'week' | 'month' | 'lastMonth' | 'ytd' | 'lastYear' | 'custom';
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -43,14 +44,14 @@ export function change(now: number, before: number): number | null {
 }
 
 /** Loads the sales report for a range. Outside the live store there is no data, and nothing is made up. */
-export function useSales(range: Range | null) {
+export function useSales(range: Range | null, unit?: Unit) {
   const [state, setState] = useState<{ data: SalesReport | null; loading: boolean; error: string | null }>({ data: null, loading: !!range && connected, error: null });
-  const key = range ? `${range.from}|${range.to}` : '';
+  const key = range ? `${range.from}|${range.to}|${unit ?? ''}` : '';
   useEffect(() => {
     if (!range || !connected) { setState({ data: null, loading: false, error: null }); return; }
     let live = true;
     setState(s => ({ ...s, loading: true, error: null }));
-    api.get<SalesReport>(`/staff/reports/sales?from=${range.from}&to=${range.to}`)
+    api.get<SalesReport>(`/staff/reports/sales?from=${range.from}&to=${range.to}${unit ? `&unit=${unit}` : ''}`)
       .then(data => { if (live) setState({ data, loading: false, error: null }); })
       .catch(e => { if (live) setState({ data: null, loading: false, error: e instanceof Error ? e.message : 'Could not load the report' }); });
     return () => { live = false; };
@@ -60,7 +61,8 @@ export function useSales(range: Range | null) {
 }
 
 /** Short axis label for a bucket: "19 Dec" for days, "Dec 26" for months. */
-export function bucketLabel(date: string, unit: 'day' | 'month', lang: 'en' | 'ar') {
+export function bucketLabel(date: string, unit: Unit, lang: 'en' | 'ar') {
+  if (unit === 'year') return date.slice(0, 4);
   return utc(date).toLocaleDateString(lang === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB', unit === 'day' ? { day: 'numeric', month: 'short', timeZone: 'UTC' } : { month: 'short', year: '2-digit', timeZone: 'UTC' });
 }
 

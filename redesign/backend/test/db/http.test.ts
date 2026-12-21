@@ -304,6 +304,14 @@ test('sales report: only paid, real orders count; owner only', { skip }, async (
   assert.equal(after.series.length, 1);
   assert.ok(after.products.length >= 1 && after.categories.length >= 1 && after.payments.length >= 1);
   assert.ok(after.previous.range.to < day);
+
+  // grouped by year, and the full report's order list: the paid order is in it, the unpaid one is not
+  const year = (await get(`/staff/reports/sales?from=${day.slice(0, 4)}-01-01&to=${day}&unit=year`, own.cookie)).body;
+  assert.equal(year.unit, 'year'); assert.equal(year.series.length, 1); assert.ok(year.series[0].items >= 1);
+  assert.equal((await get(`/staff/reports/orders?from=${day}&to=${day}`, emp.cookie)).status, 403);
+  const list = (await get(`/staff/reports/orders?from=${day}&to=${day}`, own.cookie)).body;
+  assert.ok(list.orders.some((o: { number: string; total: number; products: string }) => o.number === paid.number && o.total === Number(paid.total) && o.products.length > 0));
+  assert.ok(!list.orders.some((o: { customer: string }) => /unpaid/.test(o.customer)));
 });
 
 test('visits: counted without cookies, bots ignored, products matched by slug, owner-only report', { skip }, async () => {

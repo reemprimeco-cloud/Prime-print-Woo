@@ -14,7 +14,7 @@ import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '..
 import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
-import { salesReport, validRange } from '../reports.ts';
+import { salesOrders, salesReport, validRange, validUnit } from '../reports.ts';
 import { purgeOldViews, recordView, trafficReport } from '../traffic.ts';
 import { announcementStatus, sendAnnouncementBatch, unsubOk } from '../announce.ts';
 import { newSiteMail } from '../mail/templates.ts';
@@ -637,7 +637,14 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await needOwner(c, 'reports');
     const r = validRange(c.req.query('from'), c.req.query('to'));
     if (!r) return c.json({ error: 'BAD_REQUEST', message: 'Give from and to as YYYY-MM-DD (to on or after from, at most three years)' }, 400);
-    return c.json(await salesReport(pool, r));
+    return c.json(await salesReport(pool, r, validUnit(c.req.query('unit'))));
+  });
+  /** Every paid order in a date range, for the full sales report file. */
+  app.get('/staff/reports/orders', async c => {
+    await needOwner(c, 'reports');
+    const r = validRange(c.req.query('from'), c.req.query('to'));
+    if (!r) return c.json({ error: 'BAD_REQUEST', message: 'Give from and to as YYYY-MM-DD (to on or after from, at most three years)' }, 400);
+    return c.json({ range: r, orders: await salesOrders(pool, r) });
   });
   /** Visits to the storefront in a date range: visitors per day, page views, top pages, most-viewed products, where visitors came from. */
   app.get('/staff/reports/traffic', async c => {

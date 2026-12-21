@@ -686,3 +686,6 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .vph img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .vph.off { opacity: .45; cursor: not-allowed; }
 .vph-x { position: absolute; inset-block-start: -6px; inset-inline-end: -6px; inline-size: 18px; block-size: 18px; border-radius: 50%; border: 1px solid var(--line); background: var(--card, #fff); display: grid; place-items: center; cursor: pointer; padding: 0; }
+
+.rep-unit { align-items: center; gap: 2px; }
+.rep-unit > span { padding-inline: 6px 4px; }

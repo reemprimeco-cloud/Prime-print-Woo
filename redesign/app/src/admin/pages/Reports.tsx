@@ -4,7 +4,8 @@ import { useLang, useMoney } from '../../shared/i18n';
 import { connected } from '../../shared/api';
 import { AreaChart } from '../charts';
 import { Card, PageHead } from '../ui';
-import { bucketLabel, change, kuwaitToday, presetRange, useSales, useTraffic, type L, type Preset, type Range, type SalesReport, type TrafficReport } from '../sales';
+import { api } from '../../shared/api';
+import { bucketLabel, change, kuwaitToday, presetRange, useSales, useTraffic, type L, type Preset, type Range, type SalesReport, type TrafficReport, type Unit } from '../sales';
 
 const PAY: Record<string, L> = {
   knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card / Apple Pay', ar: 'بطاقة / Apple Pay' }, deema: { en: 'Deema', ar: 'ديما' },
@@ -65,6 +66,15 @@ function RankTable({ rows, total, nameHead, empty, limit }: { rows: { key: strin
   );
 }
 
+/** Saves rows as a CSV file Excel opens correctly (Arabic included). */
+function saveCsv(file: string, lines: (string | number)[][]) {
+  const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  const url = URL.createObjectURL(new Blob(['\uFEFF' + lines.map(l => l.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: file });
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const periodName = (date: string, unit: Unit) => (unit === 'year' ? date.slice(0, 4) : unit === 'month' ? date.slice(0, 7) : date);
+
 function toCsv(r: SalesReport, lang: 'en' | 'ar') {
   const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
   const name = (n: L | null) => (n ? (lang === 'ar' ? n.ar : n.en) : lang === 'ar' ? 'بدون فئة' : 'No category');
@@ -80,7 +90,7 @@ function toCsv(r: SalesReport, lang: 'en' | 'ar') {
     [],
     ['Payment method', 'Orders', 'Sales (KWD)'], ...r.payments.map(p => [PAY[p.method]?.en ?? p.method, p.orders, p.revenue.toFixed(3)]),
     [],
-    [r.unit === 'day' ? 'Day' : 'Month', 'Orders', 'Sales (KWD)'], ...r.series.map(s => [s.date, s.orders, s.revenue.toFixed(3)]),
+    [r.unit === 'day' ? 'Day' : r.unit === 'year' ? 'Year' : 'Month', 'Orders', 'Items', 'Sales (KWD)', 'Net (KWD)', 'Discounts (KWD)', 'Delivery (KWD)'], ...r.series.map(s => [periodName(s.date, r.unit), s.orders, s.items ?? '', s.revenue.toFixed(3), (s.net ?? 0).toFixed(3), (s.discount ?? 0).toFixed(3), (s.delivery ?? 0).toFixed(3)]),
   ];
   return '\uFEFF' + lines.map(l => l.map(q).join(',')).join('\r\n');   // the BOM makes Excel read Arabic names correctly
 }
@@ -93,7 +103,9 @@ export default function Reports() {
   const [preset, setPreset] = useState<Preset>('month');
   const [custom, setCustom] = useState<Range>(() => presetRange('month', today));
   const range = preset === 'custom' ? (custom.from && custom.to && custom.from <= custom.to ? custom : null) : presetRange(preset, today);
-  const { data, loading, error } = useSales(range);
+  const [unit, setUnit] = useState<Unit | 'auto'>('auto');
+  const { data, loading, error } = useSales(range, unit === 'auto' ? undefined : unit);
+  const [busyFull, setBusyFull] = useState(false);
   const traffic = useTraffic(range);
   const s = data?.summary, p = data?.previous.summary;
 
@@ -102,11 +114,41 @@ export default function Reports() {
     ['ytd', t('Year to date', 'منذ بداية السنة')], ['lastYear', t('Last year', 'السنة الماضية')], ['custom', t('Custom', 'مخصص')],
   ];
   const chart = useMemo(() => data ? { values: data.series.map(x => x.revenue), labels: data.series.map(x => bucketLabel(x.date, data.unit, lang)) } : null, [data, lang]);
+  const nameOf = (n: L | null) => (n ? (lang === 'ar' ? n.ar : n.en) : lang === 'ar' ? 'بدون فئة' : 'No category');
+  const tag = data ? `${data.range.from}-to-${data.range.to}` : '';
+  const pct = (v: number, total: number) => (total > 0 ? `${Math.round((v / total) * 1000) / 10}%` : '0%');
   const download = () => {
     if (!data) return;
     const url = URL.createObjectURL(new Blob([toCsv(data, lang)], { type: 'text/csv;charset=utf-8' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: `prime-sales-${data.range.from}-to-${data.range.to}.csv` });
+    const a = Object.assign(document.createElement('a'), { href: url, download: `prime-sales-${tag}.csv` });
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const csvProducts = () => { if (!data) return; const tot = data.products.reduce((a, r) => a + r.revenue, 0);
+    saveCsv(`prime-sales-by-product-${tag}.csv`, [['Sales by product', `${data.range.from} to ${data.range.to}`], [], ['Product', 'Qty', 'Orders', 'Sales (KWD)', 'Share'], ...data.products.map(p => [nameOf(p.name), p.qty, p.orders, p.revenue.toFixed(3), pct(p.revenue, tot)]), [], ['Total', data.products.reduce((a, r) => a + r.qty, 0), '', tot.toFixed(3), '100%']]); };
+  const csvCategories = () => { if (!data) return; const tot = data.categories.reduce((a, r) => a + r.revenue, 0);
+    saveCsv(`prime-sales-by-category-${tag}.csv`, [['Sales by category', `${data.range.from} to ${data.range.to}`], [], ['Category', 'Qty', 'Orders', 'Sales (KWD)', 'Share'], ...data.categories.map(c => [nameOf(c.name), c.qty, c.orders, c.revenue.toFixed(3), pct(c.revenue, tot)]), [], ['Total', data.categories.reduce((a, r) => a + r.qty, 0), '', tot.toFixed(3), '100%']]); };
+  const csvPayments = () => { if (!data) return; const tot = data.payments.reduce((a, r) => a + r.revenue, 0);
+    saveCsv(`prime-sales-by-payment-${tag}.csv`, [['Payment methods', `${data.range.from} to ${data.range.to}`], [], ['Method', 'Orders', 'Sales (KWD)', 'Share'], ...data.payments.map(p => [PAY[p.method]?.en ?? p.method, p.orders, p.revenue.toFixed(3), pct(p.revenue, tot)])]); };
+  /** The full report: the summary, a row per day / month / year, and every paid order of the period. */
+  const csvFull = async () => {
+    if (!data || busyFull) return;
+    setBusyFull(true);
+    try {
+      const { orders } = await api.get<{ orders: { number: string; date: string; time: string; customer: string; delivery: string; stage: string; items: number; products: string; subtotal: number; discount: number; deliveryFee: number; total: number; method: string }[] }>(`/staff/reports/orders?from=${data.range.from}&to=${data.range.to}`);
+      const s = data.summary, u = data.unit;
+      saveCsv(`prime-full-sales-report-${tag}.csv`, [
+        ['Prime Printing full sales report', `${data.range.from} to ${data.range.to}`, `by ${u}`], [],
+        ['Total sales (KWD)', s.gross.toFixed(3)], ['Net sales (KWD)', s.net.toFixed(3)], ['Orders', s.orders], ['Items sold', s.items], ['Average order (KWD)', s.average.toFixed(3)], ['Discounts (KWD)', s.discount.toFixed(3)], ['Delivery charges (KWD)', s.delivery.toFixed(3)],
+        [],
+        [u === 'day' ? 'Day' : u === 'year' ? 'Year' : 'Month', 'Orders', 'Items', 'Sales (KWD)', 'Net (KWD)', 'Discounts (KWD)', 'Delivery (KWD)', 'Average order (KWD)'],
+        ...data.series.map(x => [periodName(x.date, u), x.orders, x.items ?? '', x.revenue.toFixed(3), (x.net ?? 0).toFixed(3), (x.discount ?? 0).toFixed(3), (x.delivery ?? 0).toFixed(3), x.orders ? (x.revenue / x.orders).toFixed(3) : '0.000']),
+        [],
+        ['Orders'],
+        ['Order', 'Date', 'Time', 'Customer', 'Products', 'Items', 'Subtotal (KWD)', 'Discount (KWD)', 'Delivery (KWD)', 'Total (KWD)', 'Payment', 'Delivery method', 'Stage'],
+        ...orders.map(o => [o.number, o.date, o.time, o.customer, o.products, o.items, o.subtotal.toFixed(3), o.discount.toFixed(3), o.deliveryFee.toFixed(3), o.total.toFixed(3), PAY[o.method]?.en ?? o.method, o.delivery, o.stage]),
+      ]);
+    } catch (e) { alert(e instanceof Error ? e.message : 'Could not make the report'); }
+    setBusyFull(false);
   };
 
   const kpis = s && p ? [
@@ -123,7 +165,7 @@ export default function Reports() {
   return (
     <>
       <PageHead title={t('Reports', 'التقارير')} sub={t('Real sales from paid orders. Test and cancelled orders are left out. Kuwait time.', 'مبيعات حقيقية من الطلبات المدفوعة، بدون الطلبات التجريبية والملغاة. بتوقيت الكويت.')}
-        actions={<button type="button" className="btn ghost" disabled={!data} onClick={download}><Download size={16} />{t('Download CSV', 'تنزيل CSV')}</button>} />
+        actions={<><button type="button" className="btn ghost" disabled={!data} onClick={download}><Download size={16} />{t('Summary CSV', 'ملخص CSV')}</button><button type="button" className="btn primary" disabled={!data || busyFull} onClick={() => { void csvFull(); }}><Download size={16} />{busyFull ? t('Preparing…', 'جارٍ التجهيز…') : t('Full sales report', 'تقرير المبيعات الكامل')}</button></>} />
 
       <div className="rep-bar">
         <div className="seg-sm rep-presets" role="radiogroup" aria-label={t('Period', 'الفترة')}>
@@ -135,6 +177,10 @@ export default function Reports() {
             <label><span>{t('To', 'إلى')}</span><input type="date" className="inp" value={custom.to} max={today} onChange={e => setCustom(c => ({ ...c, to: e.target.value }))} /></label>
           </div>
         )}
+        <div className="seg-sm rep-unit" role="radiogroup" aria-label={t('Group by', 'التجميع حسب')}>
+          <span className="muted small">{t('Group by', 'التجميع')}</span>
+          {([['auto', t('Auto', 'تلقائي')], ['day', t('Day', 'يوم')], ['month', t('Month', 'شهر')], ['year', t('Year', 'سنة')]] as [Unit | 'auto', string][]).map(([id, l]) => <button key={id} type="button" role="radio" aria-checked={unit === id} className={unit === id ? 'on' : ''} onClick={() => setUnit(id)}>{l}</button>)}
+        </div>
         {range && <p className="muted small rep-range" aria-live="polite">{rangeText(range)}{data && <> · {t('compared with', 'مقارنة بـ')} {rangeText(data.previous.range)}</>}{loading && <> · {t('Loading…', 'جارٍ التحميل…')}</>}</p>}
         {preset === 'custom' && !range && <p className="field-err small">{t('Choose a start date on or before the end date.', 'اختر تاريخ بداية قبل تاريخ النهاية أو مساوياً له.')}</p>}
       </div>
@@ -155,23 +201,23 @@ export default function Reports() {
             ))}
           </div>
 
-          <Card title={data.unit === 'day' ? t('Sales per day', 'المبيعات اليومية') : t('Sales per month', 'المبيعات الشهرية')} action={<span className="muted small num">{money(s.gross)}</span>}>
+          <Card title={data.unit === 'day' ? t('Sales per day', 'المبيعات اليومية') : data.unit === 'year' ? t('Sales per year', 'المبيعات السنوية') : t('Sales per month', 'المبيعات الشهرية')} action={<span className="muted small num">{money(s.gross)}</span>}>
             {s.orders > 0 && chart ? <AreaChart values={chart.values} labels={chart.labels} height={260} label={t('Sales in KWD', 'المبيعات بالدينار')} /> : <p className="muted small rep-empty">{empty}</p>}
           </Card>
 
           {traffic.data && <Visitors tr={traffic.data} orders={s.orders} />}
 
-          <Card title={t('Sales by product', 'المبيعات حسب المنتج')} pad={false}>
+          <Card title={t('Sales by product', 'المبيعات حسب المنتج')} pad={false} action={<button type="button" className="btn ghost sm" disabled={!data.products.length} onClick={csvProducts}><Download size={14} />CSV</button>}>
             <RankTable nameHead={t('Product', 'المنتج')} empty={empty} limit={15} total={data.products.reduce((a, r) => a + r.revenue, 0)}
               rows={data.products.map((r, i) => ({ key: `${r.id ?? 'x'}-${i}`, name: tx(r.name), qty: r.qty, orders: r.orders, revenue: r.revenue }))} />
           </Card>
 
           <div className="g-2">
-            <Card title={t('Sales by category', 'المبيعات حسب الفئة')} pad={false}>
+            <Card title={t('Sales by category', 'المبيعات حسب الفئة')} pad={false} action={<button type="button" className="btn ghost sm" disabled={!data.categories.length} onClick={csvCategories}><Download size={14} />CSV</button>}>
               <RankTable nameHead={t('Category', 'الفئة')} empty={empty} total={data.categories.reduce((a, r) => a + r.revenue, 0)}
                 rows={data.categories.map(r => ({ key: String(r.id ?? 'none'), name: r.name ? tx(r.name) : t('No category', 'بدون فئة'), qty: r.qty, orders: r.orders, revenue: r.revenue }))} />
             </Card>
-            <Card title={t('Payment methods', 'طرق الدفع')} pad={false}>
+            <Card title={t('Payment methods', 'طرق الدفع')} pad={false} action={<button type="button" className="btn ghost sm" disabled={!data.payments.length} onClick={csvPayments}><Download size={14} />CSV</button>}>
               <RankTable nameHead={t('Method', 'الطريقة')} empty={empty} total={data.payments.reduce((a, r) => a + r.revenue, 0)}
                 rows={data.payments.map(r => ({ key: r.method, name: PAY[r.method] ? tx(PAY[r.method]) : r.method, orders: r.orders, revenue: r.revenue }))} />
             </Card>
