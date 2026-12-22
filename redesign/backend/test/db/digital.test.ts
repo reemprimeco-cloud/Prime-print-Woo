@@ -206,12 +206,15 @@ test('digital orders: one email with the link, the file and the invoice; complet
     assert.equal((await viewOf(w)).downloads[0].ready, false);
     assert.ok(!mine('wait@example.com').some(x => x.html.includes('/#/downloads/')));     // only "we received your order"
     await pool!.query("UPDATE downloads SET expires_at = now() + interval '1 day' WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $1)", [w.orderId]);
+    const byHand = await buy('byhand@example.com', [{ productId: 5, qty: 1 }]);
+    await pool!.query("UPDATE orders SET stage = 'delivered' WHERE id = $1", [byHand.orderId]);   // completed by staff before the file was there
     const cookie = (await live.request('/staff/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'owner@example.com', password: 'a-long-password' }) })).headers.get('set-cookie')!.split(';')[0];
     const send = (path: string, body: unknown) => live.request(path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
     const prep = await (await send('/staff/products/5/digital-file/prepare', { fileName: 'late.pdf', size: 4 })).json() as { key: string; upload: { url: string; headers: Record<string, string> } };
     await live.request(prep.upload.url, { method: 'PUT', headers: { ...prep.upload.headers, cookie }, body: 'LATE' });
     const done = await (await send('/staff/products/5/digital-file/commit', { key: prep.key, fileName: 'late.pdf' })).json() as { released: number };
-    assert.equal(done.released, 1);
+    assert.equal(done.released, 2);
+    assert.ok(mine('byhand@example.com').some(x => x.html.includes('/#/downloads/')));
     assert.equal(await stage(w.orderId), 'delivered');
     const v = (await viewOf(w)).downloads[0]; assert.equal(v.ready, true); assert.ok(new Date(v.expiresAt).getTime() > Date.now() + 5 * 864e5);
     const mail = mine('wait@example.com').find(x => x.html.includes('/#/downloads/'))!;

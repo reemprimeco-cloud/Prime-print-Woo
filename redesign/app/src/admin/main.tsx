@@ -1,3 +1,4 @@
+import NewVersion from './NewVersion';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
@@ -60,7 +61,7 @@ function Gate() {
   const { session } = useAdmin();
   if (session === 'loading') return <main className="login"><p className="muted" role="status">…</p></main>;
   if (session === 'out') return <Login />;
-  return <Shell />;
+  return <><Shell /><NewVersion /></>;
 }
 
 function Shell() {

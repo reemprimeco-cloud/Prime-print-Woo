@@ -727,3 +727,5 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .ok-t { color: var(--ok); } .bad-t { color: var(--danger); }
 
 .info-card > svg { flex: none; }
+.new-ver { position: fixed; z-index: 60; inset-inline: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); margin-inline: auto; max-width: 560px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 16px; border-radius: 14px; background: #fff; color: #10254A; border: 1px solid #c9d6e6; box-shadow: 0 10px 30px rgba(16, 37, 74, .18); font-size: 14px; }
+.new-ver .btn { flex: none; background: #10254A; color: #fff; }

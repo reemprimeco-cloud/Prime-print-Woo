@@ -9,7 +9,7 @@ type Digital = NonNullable<Product['digital']>;
 const BASE: Digital = { downloadLimit: 5, expiryDays: 30 };
 
 /** The file behind a digital product. It is uploaded as soon as it is chosen, straight to private storage; paid orders that were waiting for it are emailed at once. */
-export default function DigitalFile({ id, digital, onChange }: { id: number | null; digital?: Digital; onChange: (d: Digital) => void }) {
+export default function DigitalFile({ id, digital, onChange, name }: { id: number | null; digital?: Digital; onChange: (d: Digital) => void; /** shown in the title where the page is not the product's own */ name?: string }) {
   const { t } = useLang();
   const d = { ...BASE, ...digital };
   const [pct, setPct] = useState<number | null>(null);
@@ -47,7 +47,7 @@ export default function DigitalFile({ id, digital, onChange }: { id: number | nu
     if (connected && id !== null) void api.post(`/staff/products/${id}/digital-settings`, { downloadLimit: Math.min(50, n.downloadLimit), expiryDays: Math.min(365, n.expiryDays) }).catch(e => setMsg({ ok: false, text: e instanceof ApiError ? e.message : t('Could not save.', 'تعذّر الحفظ.') }));
   };
   return (
-    <Card title={t('Digital file', 'الملف الرقمي')}>
+    <Card title={name ? `${t('Digital file', 'الملف الرقمي')} · ${name}` : t('Digital file', 'الملف الرقمي')}>
       {id === null ? <p className="muted small">{t('Save the product first, then open it again to upload its file.', 'احفظ المنتج أولاً، ثم افتحه من جديد لرفع الملف.')}</p> : <>
         <div className="form">
           <Field label={t('File the customer downloads', 'الملف الذي يحمّله العميل')} wide>
@@ -63,4 +63,19 @@ export default function DigitalFile({ id, digital, onChange }: { id: number | nu
       </>}
     </Card>
   );
+}
+
+/** On an order: the file of every digital product in it, so it can be uploaded without leaving the order. */
+export function OrderDigitalFiles({ productIds }: { productIds: number[] }) {
+  const { tx } = useLang();
+  const [list, setList] = useState<{ id: number; name: { en: string; ar: string } }[]>([]);
+  const key = [...new Set(productIds)].join();
+  useEffect(() => {
+    if (!connected) return;
+    let on = true;
+    const ids = key.split(',').map(Number);
+    api.get<{ products: { id: number; name: { en: string; ar: string } }[] }>('/staff/digital-products').then(r => { if (on) setList(r.products.filter(p => ids.includes(Number(p.id)))); }).catch(() => undefined);
+    return () => { on = false; };
+  }, [key]);
+  return <>{list.map(p => <DigitalFile key={p.id} id={Number(p.id)} name={tx(p.name)} onChange={() => undefined} />)}</>;
 }

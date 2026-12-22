@@ -197,11 +197,11 @@ async function handOverDownloads(db: Db, o: OrderRow, a: Actor): Promise<boolean
   return true;
 }
 
-/** The file of a digital product was just uploaded: paid orders that were waiting for it get their email now. Returns how many. */
+/** The file of a digital product was just uploaded: paid orders that were waiting for it (also one that staff completed by hand) get their email now. Returns how many. */
 export async function releaseDownloads(db: Db, actor: Actor, productId: number): Promise<number> {
   const ids = (await db.query<{ id: number }>(
     `SELECT DISTINCT o.id FROM orders o JOIN order_items i ON i.order_id = o.id JOIN downloads d ON d.order_item_id = i.id
-      WHERE i.product_id = $1 AND o.stage <> 'cancelled' AND NOT (o.delivery_method = 'digital' AND o.stage = 'delivered') AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.order_id = o.id AND n.template = 'download_ready') ORDER BY o.id LIMIT 200`, [productId])).rows;
+      WHERE i.product_id = $1 AND o.stage <> 'cancelled' AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.order_id = o.id AND n.template = 'download_ready') ORDER BY o.id LIMIT 200`, [productId])).rows;
   let n = 0;
   for (const { id } of ids) {
     // the days to download start now, not on the day it was paid

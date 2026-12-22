@@ -1,4 +1,5 @@
 import { InvoiceDoc } from '../InvoiceDoc';
+import { OrderDigitalFiles } from '../DigitalFile';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, XCircle, Copy, Ruler } from 'lucide-react';
@@ -346,11 +347,12 @@ function OrderView({ o }: { o: Order }) {
             <dl className="sum">
               <div><dt>{t('Subtotal', 'المجموع')}</dt><dd className="num">{money(o.subtotal)}</dd></div>
               {o.discount > 0 && <div><dt>{t('Discount', 'الخصم')}{o.coupon && <> · <span className="num">{o.coupon}</span></>}</dt><dd className="num">−{money(o.discount)}</dd></div>}
-              <div><dt>{o.shipping.method === 'pickup' ? t('Pick up', 'استلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{money(o.delivery)}</dd></div>
+              <div><dt>{o.shipping.method === 'digital' ? t('Download', 'التحميل') : o.shipping.method === 'pickup' ? t('Pick up', 'استلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{money(o.delivery)}</dd></div>
               <div className="tot"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(o.total)}</dd></div>
             </dl>
           </Card>
 
+          {live && can('products.edit') && <OrderDigitalFiles productIds={o.items.map(i => Number(i.productId))} />}
           {live && <OrderFiles orderId={o.id} />}
 
 
