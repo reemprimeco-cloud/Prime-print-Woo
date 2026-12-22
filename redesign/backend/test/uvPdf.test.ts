@@ -67,7 +67,7 @@ test('a PDF painted with a flat background: cut to the design in the transparent
 test('a sticker as wide as the roll gets its print file (59 x 15 cm); above the limit the message says what to do', async () => {
   const { default: sharp } = await import('sharp');
   const icc = Buffer.from(PRESS_ICC_B64, 'base64');
-  const art = await sharp({ create: { width: 1180, height: 300, channels: 4, background: { r: 200, g: 30, b: 60, alpha: 1 } } }).png().toBuffer();
+  const art = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="300"><rect width="1180" height="300" rx="150" fill="#c81e3c"/></svg>')).png().toBuffer();
   const r = await makeUvTiff(art, { widthCm: 59, heightCm: 15, icc });
   assert.deepEqual([r.widthCm.toFixed(1), r.heightCm.toFixed(1)], ['59.0', '15.0']);
   assert.equal(r.widthPx, Math.round(59 / 2.54 * DPI) + 2 * r.marginPx);

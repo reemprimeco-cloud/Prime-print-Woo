@@ -67,7 +67,7 @@ test('other products, other file types and oversize orders are left alone, with 
   const d = await upload(3, { qty: 10, sticker: { w: 5, h: 4 } }, 'not-really.ai');   // an .ai saved without PDF compatibility
   const rd = await prepareUvFile(pool!, store, d.id);
   assert.equal(rd.status, 'failed'); assert.match(rd.status === 'failed' ? rd.reason : '', /PDF compatible/);
-  const c = await upload(3, { qty: 1, sticker: { w: 40, h: 40 } }, 'big.png');
+  const c = await upload(3, { qty: 1, sticker: { w: 60, h: 40 } }, 'big.png');
   const rc = await prepareUvFile(pool!, store, c.id);
   assert.equal(rc.status, 'failed'); assert.match(rc.status === 'failed' ? rc.reason : '', /too large/);
 });
