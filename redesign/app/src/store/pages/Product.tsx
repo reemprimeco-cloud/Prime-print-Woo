@@ -73,7 +73,7 @@ function Specs({ text }: { text: string }) {
   return <ul className="cfg-specs">{lines.map((l, i) => <li key={i}>{l.replace(/^[-•]\s*/, '')}</li>)}</ul>;
 }
 
-export default function ProductPage({ slug }: { slug: string }) {
+export default function ProductPage({ slug, design: wantsDesign }: { slug: string; /** came from "Design online": that way is already chosen */ design?: boolean }) {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = (d: string) => new Date(d).toLocaleDateString(lang === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -125,7 +125,7 @@ export default function ProductPage({ slug }: { slug: string }) {
     if (f.type === 'choice' || f.type === 'multi') return ([] as string[]).concat(v).map(k => f.options?.find(o => o.key === k)).filter(Boolean).map(o => ({ en: `${f.label.en}: ${o!.label.en}`, ar: `${f.label.ar}: ${o!.label.ar}` }));
     return [{ en: `${f.label.en}: ${v as string}`, ar: `${f.label.ar}: ${v as string}` }];
   });
-  useEffect(() => { const m = [p.upload !== false && 'upload', p.designer && 'designer', p.later !== false && 'later'].filter(Boolean) as CartLine['artwork']['kind'][]; setArt(p.allowArtwork && m.includes('later') ? 'later' : m[0] ?? 'later'); }, [p.id, p.allowArtwork, p.upload, p.designer, p.later]);   // the first way offered; sending a design is optional for allowArtwork products
+  useEffect(() => { const m = [p.upload !== false && 'upload', p.designer && 'designer', p.later !== false && 'later'].filter(Boolean) as CartLine['artwork']['kind'][]; setArt(wantsDesign && m.includes('designer') ? 'designer' : p.allowArtwork && m.includes('later') ? 'later' : m[0] ?? 'later'); }, [p.id, wantsDesign, p.allowArtwork, p.upload, p.designer, p.later]);   // the first way offered; sending a design is optional for allowArtwork products
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
   const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File; resized?: { from: number; to: number; px: number }; uploadId?: string } | null>(null);

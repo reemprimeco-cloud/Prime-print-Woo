@@ -1,3 +1,4 @@
+import { PolicyLink } from './Policies';
 import { cleanEmail } from '../../shared/email';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -406,7 +407,7 @@ export function CheckoutPage() {
             </div>
             {errors.pay && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.pay}</p>}
             {f.pay === 'deema' && total >= DEEMA_MIN && <Deema total={total} />}
-            <label className={`check ${errors.terms ? 'has-err' : ''}`}><input id="f-terms" type="checkbox" checked={f.terms} onChange={e => set('terms', e.target.checked)} aria-invalid={!!errors.terms} /><span>{digitalOnly ? t('I agree to the terms.', 'أوافق على الشروط.') : t('I agree to the terms and confirm my artwork is mine to print.', 'أوافق على الشروط وأؤكد أن لدي حق طباعة التصميم.')}</span></label>
+            <label className={`check ${errors.terms ? 'has-err' : ''}`}><input id="f-terms" type="checkbox" checked={f.terms} onChange={e => set('terms', e.target.checked)} aria-invalid={!!errors.terms} /><span>{t('I agree to the', 'أوافق على')} <PolicyLink id="terms">{t('terms and conditions', 'الشروط والأحكام')}</PolicyLink>{digitalOnly ? '.' : t(' and confirm my artwork is mine to print.', ' وأؤكد أن لدي حق طباعة التصميم.')}</span></label>
             {errors.terms && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.terms}</p>}
             {!connected && <label className="demo-toggle"><input type="checkbox" checked={payFail} onChange={e => setPayFail(e.target.checked)} /> {t('Prototype: simulate a declined payment', 'للنموذج: محاكاة رفض الدفع')}</label>}
           </section>

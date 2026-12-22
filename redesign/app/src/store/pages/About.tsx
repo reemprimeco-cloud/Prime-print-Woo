@@ -2,9 +2,9 @@ import { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Clock, Instagram, Mail, MessageCircle, PenTool, Phone } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
-import { SHOP_EMAIL, SHOP_PHONE, waUrl } from '../../shared/contact';
-import { img } from '../../shared/data';
-import { A, Arrow, Reveal } from '../ui';
+import { INSTAGRAM_URL, SHOP_EMAIL, SHOP_INSTAGRAM, SHOP_PHONE, waUrl } from '../../shared/contact';
+import { img, products } from '../../shared/data';
+import { A, Reveal } from '../ui';
 import { ApiError, api, connected } from '../../shared/api';
 
 export default function AboutPage() {
@@ -56,7 +56,7 @@ export default function AboutPage() {
             <li><Phone size={18} /><span><b>{t('Phone', 'الهاتف')}</b><a href={`tel:${SHOP_PHONE.replace(/ /g, '')}`} dir="ltr">{SHOP_PHONE}</a></span></li>
             <li><Mail size={18} /><span><b>{t('Email', 'الإيميل')}</b><a href={`mailto:${SHOP_EMAIL}`} dir="ltr">{SHOP_EMAIL}</a></span></li>
             <li><Clock size={18} /><span><b>{t('Hours', 'ساعات العمل')}</b><span>{t('Saturday to Thursday, 9:00 am to 6:00 pm · Friday closed', 'السبت إلى الخميس، 9:00 صباحاً إلى 6:00 مساءً · الجمعة مغلق')}</span></span></li>
-            <li><Instagram size={18} /><span><b>Instagram</b><a href="https://instagram.com/prime_kw" target="_blank" rel="noreferrer" dir="ltr">@prime_kw</a></span></li>
+            <li><Instagram size={18} /><span><b>Instagram</b><a href={INSTAGRAM_URL} target="_blank" rel="noreferrer" dir="ltr">@{SHOP_INSTAGRAM}</a></span></li>
           </ul>
         </div>
         <form className="contact-form" onSubmit={e => { void submit(e); }} noValidate>
@@ -79,17 +79,26 @@ export default function AboutPage() {
   );
 }
 
+/** "Design online": the products that can be designed here. Each opens its own page with the designer already chosen. */
 export function DesignerPage() {
-  const { t } = useLang();
+  const { t, tx } = useLang();
+  const list = products.filter(p => p.status === 'published' && p.designer);
+  const steps = [
+    t('Choose the product and enter your size', 'اختر المنتج وأدخل المقاس'),
+    t('Design it with text, pictures and colours', 'صمّمه بالنصوص والصور والألوان'),
+    t('Approve it, and we print it', 'اعتمده ونحن نطبعه'),
+  ];
   return (
-    <div className="wrap page narrow">
-      <div className="designer-card">
-        <span className="st-icon"><PenTool size={24} /></span>
-        <h1>Prime Designer</h1>
-        <p className="muted">{t('The existing online designer opens here, unchanged. It saves the design to the cart line and exports a print-ready CMYK PDF with the dieline.', 'يفتح المصمّم الحالي هنا كما هو، ويحفظ التصميم مع المنتج في السلة ويُصدّر ملف PDF جاهزاً للطباعة بألوان CMYK مع خط القص.')}</p>
-        <div className="designer-mock" aria-hidden><div className="dm-side" /><div className="dm-canvas"><span /></div><div className="dm-side r" /></div>
-        <A to="shop" className="btn primary">{t('Choose a product to design', 'اختر منتجاً لتصميمه')}<Arrow /></A>
-      </div>
+    <div className="wrap page dz">
+      <div className="page-h"><h1>{t('Design online', 'صمّم أونلاين')}</h1><p className="muted">{t('No file needed. Choose what you want to design.', 'لا تحتاج إلى ملف. اختر ما تريد تصميمه.')}</p></div>
+      {list.length ? <div className="dz-list">{list.map(p => (
+        <A key={p.id} to={`product/${p.slug}/design`} className="dz-card">
+          <img src={img(p.images[0])} alt="" />
+          <span><b>{tx(p.name)}</b><span className="btn primary"><PenTool size={16} />{t('Start designing', 'ابدأ التصميم')}</span></span>
+        </A>))}</div>
+        : <p className="muted">{t('Online design is not available right now. Send us your idea on WhatsApp.', 'التصميم أونلاين غير متاح حالياً. أرسل لنا فكرتك عبر واتساب.')} <a className="link" href={waUrl()} target="_blank" rel="noreferrer">WhatsApp</a></p>}
+      <ol className="dz-steps">{steps.map((s, i) => <li key={s}><span className="num">{i + 1}</span>{s}</li>)}</ol>
+      <p className="muted small">{t('Another product?', 'منتج آخر؟')} <A to="shop" className="link">{t('Browse the shop and upload your file', 'تصفّح المتجر وارفع ملفك')}</A></p>
     </div>
   );
 }

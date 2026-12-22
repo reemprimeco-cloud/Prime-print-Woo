@@ -2,7 +2,7 @@ import { LEGACY_PRODUCTS } from './legacyProducts.ts';
 
 /** Where an old WordPress address now lives. Everything is a 301 to a hash route of the new storefront. */
 const PAGES: Record<string, string> = {
-  'privacy-policy': '#/about', 'terms-conditions': '#/about', 'terms-conditions-2': '#/about', 'contact-us': '#/about', 'about-us-2': '#/about', 'our-profile': '#/about',
+  'privacy-policy': '#/privacy', 'terms-conditions': '#/terms', 'terms-conditions-2': '#/delivery', 'contact-us': '#/about', 'about-us-2': '#/about', 'our-profile': '#/about',
   shop: '#/shop', cart: '#/cart', checkout: '#/cart', 'my-account': '#/account', 'my-account-2': '#/account',
   'logo-design': '#/designer', 'design-editor': '#/designer', 'image-lab': '#/designer',
   home: '#/', 'home-2': '#/', 'enquiry-cart': '#/', payment: '#/',

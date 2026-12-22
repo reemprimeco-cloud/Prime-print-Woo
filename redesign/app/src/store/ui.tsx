@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
 import { ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package, Search, ShoppingBag, User, X, MessageCircle, Instagram } from 'lucide-react';
-import { SHOP_EMAIL, waUrl } from '../shared/contact';
+import { SHOP_EMAIL, waUrl, INSTAGRAM_URL, SHOP_INSTAGRAM } from '../shared/contact';
 import { getConsent, needsConsent, setConsent, subscribe, track } from '../shared/track';
 import { useLang, useMoney } from '../shared/i18n';
 import { go } from '../shared/router';
@@ -28,7 +28,7 @@ export function Logo({ white = false }: { white?: boolean }) {
 export function Reveal({ children, delay = 0, className }: { children: ReactNode; delay?: number; className?: string }) {
   const reduce = useReducedMotion();
   return (
-    <motion.div className={className} initial={reduce ? false : { opacity: 0, y: 22 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-60px' }} transition={{ duration: .7, ease: [0.22, 1, 0.36, 1], delay }}>
+    <motion.div className={className} initial={reduce ? false : { y: 16 }} whileInView={{ y: 0 }} viewport={{ once: true, margin: '-60px' }} transition={{ duration: .5, ease: [0.22, 1, 0.36, 1], delay }}>
       {children}
     </motion.div>
   );
@@ -270,8 +270,8 @@ export function Footer() {
           <div className="pay-logos"><span className="knet">KNET</span><span>VISA</span><span>Mastercard</span><span>Apple Pay</span><img src={img('deema.png')} alt="Deema" /></div>
         </div>
         <div><h4>{t('Shop', 'المتجر')}</h4>{categories.filter(c => !c.parent).slice(0, 5).map(c => <A key={c.id} to={`shop/${c.id}`}>{t(c.name.en, c.name.ar)}</A>)}</div>
-        <div><h4>{t('Help', 'المساعدة')}</h4><A to="account/orders">{t('Track an order', 'تتبّع طلبك')}</A><A to="about">{t('Contact us', 'تواصل معنا')}</A><a href={waUrl()} target="_blank" rel="noreferrer">{t('WhatsApp', 'واتساب')}</a><a href={`mailto:${SHOP_EMAIL}`}>{SHOP_EMAIL}</a><A to="about">{t('Artwork guidelines', 'إرشادات الملفات')}</A><A to="about">{t('Delivery in Kuwait', 'التوصيل داخل الكويت')}</A></div>
-        <div><h4>{t('Get the app', 'حمّل التطبيق')}</h4><p className="muted-w">{t('Order and track delivery from your phone.', 'اطلب وتابع التوصيل من جوالك.')}</p><a href="https://apps.apple.com/app/id6809028470" target="_blank" rel="noopener" aria-label={t('Download on the App Store', 'حمّل من App Store')} className="appstore-link"><img src={img('app-store-badge.png')} alt="App Store" className="appstore" /></a><a href="https://instagram.com" className="soc"><Instagram size={18} /> @primekw</a></div>
+        <div><h4>{t('Help', 'المساعدة')}</h4><A to="account/orders">{t('Track an order', 'تتبّع طلبك')}</A><A to="about">{t('Contact us', 'تواصل معنا')}</A><a href={waUrl()} target="_blank" rel="noreferrer">{t('WhatsApp', 'واتساب')}</a><a href={`mailto:${SHOP_EMAIL}`}>{SHOP_EMAIL}</a><A to="artwork">{t('Artwork guidelines', 'إرشادات الملفات')}</A><A to="delivery">{t('Delivery and refunds', 'التوصيل والاسترجاع')}</A><A to="terms">{t('Terms and conditions', 'الشروط والأحكام')}</A><A to="privacy">{t('Privacy policy', 'سياسة الخصوصية')}</A></div>
+        <div><h4>{t('Get the app', 'حمّل التطبيق')}</h4><p className="muted-w">{t('Order and track delivery from your phone.', 'اطلب وتابع التوصيل من جوالك.')}</p><a href="https://apps.apple.com/app/id6809028470" target="_blank" rel="noopener" aria-label={t('Download on the App Store', 'حمّل من App Store')} className="appstore-link"><img src={img('app-store-badge.png')} alt="App Store" className="appstore" /></a><a href={INSTAGRAM_URL} target="_blank" rel="noreferrer" className="soc"><Instagram size={18} /> <bdi>@{SHOP_INSTAGRAM}</bdi></a></div>
       </div>
       <div className="wrap ftr-b"><span>© 2026 Prime Printing Co.</span><span>{t('Prices in KWD · Delivery across Kuwait', 'الأسعار بالدينار الكويتي · توصيل لجميع مناطق الكويت')}</span></div>
     </footer>

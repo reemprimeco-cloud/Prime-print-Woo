@@ -13,6 +13,9 @@ type ApiProduct = {
 const learn = (l: { en: string; ar?: string }) => { if (l.ar && l.ar !== l.en && !GLOSSARY[l.en]) GLOSSARY[l.en] = l.ar; };
 const CALC: Record<string, Product['calc']> = { paper_sticker: 'paper_sticker', pp_sticker: 'pp_sticker', uv_dtf: 'uv_dtf', diecut_cards: 'diecut_cards' };
 
+/** Products priced by a calculator have no price list: the starting price the shop shows for them (KWD). */
+const CALC_FROM: Record<string, number> = { paper_sticker: 5, pp_sticker: 5, uv_dtf: 5, diecut_cards: 5 };
+
 /** Replaces the preview's sample catalogue with the real one from the server. Fields the server does not send keep the preview's values. */
 export async function hydrateCatalog() {
   const [{ products: list }, { categories: cats }] = await Promise.all([api.get<{ products: ApiProduct[] }>('/products'), api.get<{ categories: { id: string; parent?: string; name: { en: string; ar: string }; img: string | null; count: number }[] }>('/categories')]);
@@ -28,10 +31,13 @@ export async function hydrateCatalog() {
       name: a.name, short: a.short, desc: a.description && (a.description.en || a.description.ar) ? a.description : undefined, images: a.images.length ? a.images : o?.images ?? [], badge: a.badge ?? undefined,
       tiers: a.tiers.length ? a.tiers.map(t => [t.qty, t.price] as [number, number]) : o?.tiers ?? [[1, 0]],
       noPrice: a.pricingModel === 'tiered' && (!a.tiers.length || a.fromPrice == null),   // no price set yet (a variable product before its choices are priced): quote, never 0.000
-      from: a.fromPrice ?? undefined, sale: a.sale ?? undefined,
+      from: a.fromPrice ?? CALC_FROM[a.pricingModel], sale: a.sale ?? undefined,
       kind: a.kind, price: a.kind && a.kind !== 'variable' ? a.tiers[0]?.price : undefined, digital: a.digital ?? undefined,
-      options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled, upload: a.uploadEnabled !== false, later: a.laterEnabled !== false, readyMade: a.readyMade || undefined, allowArtwork: a.allowArtwork || undefined, printPrep: a.printPrep ?? null, extras: a.extras?.length ? a.extras : undefined, calc: CALC[a.pricingModel], bag: a.pricingModel === 'paper_bag' || undefined,
+      options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled && !!CALC[a.pricingModel],   /* the designer opens at the size entered in a calculator, so only those products can use it */
+      upload: a.uploadEnabled !== false, later: a.laterEnabled !== false, readyMade: a.readyMade || undefined, allowArtwork: a.allowArtwork || undefined, printPrep: a.printPrep ?? null, extras: a.extras?.length ? a.extras : undefined, calc: CALC[a.pricingModel], bag: a.pricingModel === 'paper_bag' || undefined,
     };
   }));
-  categories.splice(0, categories.length, ...cats.map(c => ({ id: c.id, parent: c.parent, name: c.name, img: c.img ?? '', count: c.count })));
+  // a category shows only while something in it (or in one of its sub-categories) is published; it comes back by itself
+  const used = new Set(products.map(p => p.cat)); for (const c of cats) if (used.has(c.id) && c.parent) used.add(c.parent);
+  categories.splice(0, categories.length, ...cats.filter(c => used.has(c.id)).map(c => ({ id: c.id, parent: c.parent, name: c.name, img: c.img ?? '', count: c.count })));
 }

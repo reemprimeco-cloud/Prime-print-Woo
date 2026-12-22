@@ -1,3 +1,4 @@
+import { PolicyLink } from './Policies';
 import { cleanEmail } from '../../shared/email';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -133,7 +134,7 @@ function Auth() {
         </AnimatePresence>
         {err && <p className="field-err" role="alert"><AlertCircle size={15} />{err}</p>}
         <button type="submit" className="btn primary block lg" disabled={busy}>{busy ? <span className="spinner" /> : step === 'create' ? t('Create account', 'إنشاء الحساب') : step === 'email' ? t('Continue', 'متابعة') : t('Sign in', 'تسجيل الدخول')}</button>
-        {step === 'create' && <p className="muted xsmall center">{t('By creating an account you agree to the terms and privacy policy.', 'بإنشاء الحساب فإنك توافق على الشروط وسياسة الخصوصية.')}</p>}
+        {step === 'create' && <p className="muted xsmall center">{t('By creating an account you agree to the', 'بإنشاء الحساب فإنك توافق على')} <PolicyLink id="terms">{t('terms', 'الشروط')}</PolicyLink> {t('and the ', 'و')}<PolicyLink id="privacy">{t('privacy policy', 'سياسة الخصوصية')}</PolicyLink>.</p>}
       </form>
     </div>
   );

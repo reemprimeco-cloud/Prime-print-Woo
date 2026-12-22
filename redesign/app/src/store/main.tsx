@@ -1,6 +1,6 @@
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { MotionConfig } from 'framer-motion';
 import '../shared/tokens.css';
 import './store.css';
 import './ios.css';
@@ -25,6 +25,7 @@ import { connected } from '../shared/api';
 import { hydrateCatalog } from './catalog';
 import PaymentResultPage from './pages/PaymentResult';
 import DownloadsPage from './pages/Downloads';
+import PolicyPage from './pages/Policies';
 import { initTracking, trackPage } from '../shared/track';
 import { ConsentBanner } from './ui';
 import { initApp } from './nativeApp';
@@ -51,7 +52,7 @@ function Router() {
   let page;
   switch (r[0]) {
     case 'shop': page = <ShopPage cat={r[1]} key={r[1] ?? 'all'} />; break;
-    case 'product': page = <ProductPage slug={r[1]} />; break;
+    case 'product': page = <ProductPage slug={r[1]} design={r[2] === 'design'} />; break;
     case 'cart': page = <CartPage />; break;
     case 'checkout': page = <CheckoutPage />; break;
     case 'order-received': page = <ConfirmationPage />; break;
@@ -62,17 +63,15 @@ function Router() {
     case 'account': page = <AccountPage tab={r[1]} id={r[2]} />; break;
     case 'about': page = <AboutPage />; break;
     case 'designer': page = <DesignerPage />; break;
+    case 'terms': case 'delivery': case 'privacy': case 'artwork': page = <PolicyPage id={r[0]} key={r[0]} />; break;
     default: page = <HomePage />;
   }
   return (
     <>
       <a href="#main" className="skip">Skip to content</a>
       <Header route={r} />
-      <AnimatePresence mode="wait">
-        <motion.main id="main" key={key} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: .32, ease: [0.22, 1, 0.36, 1] }}>
-          {page}
-        </motion.main>
-      </AnimatePresence>
+      {/* the next page replaces this one at once: no fade through an empty screen */}
+      <main id="main" key={key}>{page}</main>
       {r[0] !== 'checkout' && <Footer />}
       <ToTop />
       {chrome === 'tabs' && <TabBar route={r} />}
