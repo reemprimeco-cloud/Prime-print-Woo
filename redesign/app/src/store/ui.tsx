@@ -322,7 +322,7 @@ export function ConsentBanner() {
   );
 }
 
-export type DownloadItem = { name: { en: string; ar: string }; file: string | null; url: string; remaining: number; expiresAt: string; expired: boolean };
+export type DownloadItem = { name: { en: string; ar: string }; file: string | null; /** false: the shop has not added the file yet */ ready?: boolean; url: string; remaining: number; expiresAt: string; expired: boolean };
 /** Download links of paid digital products. The link itself is the credential, so it is shown only on the order page of the buyer. */
 export function DownloadList({ items }: { items: DownloadItem[] }) {
   const { t, lang } = useLang();
@@ -334,8 +334,8 @@ export function DownloadList({ items }: { items: DownloadItem[] }) {
         return (
           <div key={d.url} className="dl-row">
             <span><b>{lang === 'ar' ? d.name.ar : d.name.en}</b>
-              <small className="muted">{dead ? t('This link has ended. Contact us on WhatsApp and we will renew it.', 'انتهى هذا الرابط. راسلنا على واتساب لنجدّده.') : t(`${d.remaining} downloads left · until ${new Date(d.expiresAt).toLocaleDateString('en-GB')}`, `متبقي ${d.remaining} تحميلات · حتى ${new Date(d.expiresAt).toLocaleDateString('en-GB')}`)}</small></span>
-            {dead ? null : <a className="btn primary" href={d.url} download>{t('Download', 'تحميل')}</a>}
+              <small className="muted">{d.ready === false ? t('We are preparing your file. We will email it to you as soon as it is ready.', 'نجهّز ملفك الآن، وسنرسله إلى بريدك فور جاهزيته.') : dead ? t('This link has ended. Contact us on WhatsApp and we will renew it.', 'انتهى هذا الرابط. راسلنا على واتساب لنجدّده.') : t(`${d.remaining} downloads left · until ${new Date(d.expiresAt).toLocaleDateString('en-GB')}`, `متبقي ${d.remaining} تحميلات · حتى ${new Date(d.expiresAt).toLocaleDateString('en-GB')}`)}</small></span>
+            {dead || d.ready === false ? null : <a className="btn primary" href={d.url} download>{t('Download', 'تحميل')}</a>}
           </div>
         );
       })}

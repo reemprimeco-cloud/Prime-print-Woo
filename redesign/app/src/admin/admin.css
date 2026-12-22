@@ -724,3 +724,4 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 /* production: film length and sheets on an order */
 .make-line { margin: 0; display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--ink); } .make-line svg { flex: none; margin-top: 3px; }
 .make-sum { background: var(--bg); border-block: 1px solid var(--line); } .make-sum .make-h dt { color: var(--ink); font-weight: 600; } .make-sum dd { font-weight: 600; }
+.ok-t { color: var(--ok); } .bad-t { color: var(--danger); }

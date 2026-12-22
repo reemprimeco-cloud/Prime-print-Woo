@@ -312,7 +312,7 @@ export function CheckoutPage() {
             <div className="fgrid">
               <Field id="f-name" label={t('Full name', 'الاسم الكامل')} error={errors.name}>{inp('name', { autoComplete: 'name' })}</Field>
               <Field id="f-email" label={t('Email', 'الإيميل')} error={errors.email} hint={t('Receipts and order updates are sent here.', 'نرسل الفاتورة وتحديثات الطلب على هذا الإيميل.')}>{inp('email', { type: 'email', autoComplete: 'email', dir: 'ltr' })}</Field>
-              <Field id="f-phone" label={t('Mobile', 'رقم الجوال')} error={errors.phone} hint={t('For the driver and WhatsApp updates.', 'للمندوب وتحديثات واتساب.')}>
+              <Field id="f-phone" label={t('Mobile', 'رقم الجوال')} error={errors.phone} hint={digitalOnly ? t('In case we need to reach you about your order.', 'لنتواصل معك بخصوص طلبك عند الحاجة.') : t('For the driver and WhatsApp updates.', 'للمندوب وتحديثات واتساب.')}>
                 <div className="phone" dir="ltr"><span>+965</span>{inp('phone', { inputMode: 'tel', autoComplete: 'tel-national', placeholder: '5XXX XXXX', maxLength: 9 })}</div>
               </Field>
             </div>
@@ -320,7 +320,11 @@ export function CheckoutPage() {
 
           <section className="co-sec">
             <h2><span className="co-n num">2</span>{digitalOnly ? t('Download', 'التحميل') : t('Delivery', 'التوصيل')}</h2>
-            {digitalOnly && <div className="info-card"><FileDown size={20} /><div><b>{t('No delivery needed', 'لا حاجة للتوصيل')}</b><p className="muted small">{t('Your download link appears on the order page as soon as the payment is confirmed.', 'يظهر رابط التحميل في صفحة الطلب فور تأكيد الدفع.')}</p></div></div>}
+            {digitalOnly && <div className="info-card"><FileDown size={20} /><div>
+              <b>{user ? t('Your file will be in your account', 'ستجد ملفك في حسابك') : t('Log in to download your file', 'سجّل الدخول لتحميل ملفك')}</b>
+              <p className="muted small">{user ? t('Open My orders right after payment to download it. We also email you a copy.', 'افتح «طلباتي» بعد الدفع مباشرة لتحميله، وسنرسل نسخة إلى بريدك أيضاً.') : t('After payment, log in with the same email to download your file at any time. We also email you a copy.', 'بعد الدفع، سجّل الدخول بنفس الإيميل لتحميل ملفك في أي وقت، وسنرسل نسخة إلى بريدك أيضاً.')}</p>
+              {!user && <A to="account" className="link small">{t('Log in now', 'سجّل الدخول الآن')}</A>}
+            </div></div>}
             {!digitalOnly && <div className="ship-opts" role="radiogroup" aria-label={t('Delivery method', 'طريقة الاستلام')}>
               <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Delivery', 'التوصيل')}</b><small className="muted">{t('Anywhere in Kuwait, live tracking', 'لكل مناطق الكويت، مع تتبّع مباشر')}</small></span><b className="num">{money(DELIVERY_FEE)}</b></button>
               <button type="button" role="radio" aria-checked={pickup} className={pickup ? 'on' : ''} onClick={() => setPickup(true)}><Store size={20} /><span><b>{t('Pick up from Prime', 'الاستلام من برايم')}</b><small className="muted">{t('We message you when it is ready', 'نراسلك عندما يجهز الطلب')}</small></span><b>{t('Free', 'مجاناً')}</b></button>
@@ -382,7 +386,7 @@ export function CheckoutPage() {
                 </motion.div>
               )}
             </AnimatePresence>
-            <label className="check wa"><input type="checkbox" checked={f.whatsapp} onChange={e => set('whatsapp', e.target.checked)} /><span><MessageCircle size={16} /> {t('Send my proof and order updates on WhatsApp', 'أرسلوا البروفة وتحديثات الطلب على واتساب')}</span></label>
+            <label className="check wa"><input type="checkbox" checked={f.whatsapp} onChange={e => set('whatsapp', e.target.checked)} /><span><MessageCircle size={16} /> {digitalOnly ? t('Send my order updates on WhatsApp', 'أرسلوا تحديثات الطلب على واتساب') : t('Send my proof and order updates on WhatsApp', 'أرسلوا البروفة وتحديثات الطلب على واتساب')}</span></label>
           </section>
 
           <section className="co-sec">
@@ -414,7 +418,7 @@ export function CheckoutPage() {
           <dl className="totals">
             <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(subtotal)}</dd></div>
             {discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(discount)}</dd></div>}
-            <div><dt>{digitalOnly ? t('Download', 'التحميل') : pickup ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{delivery ? money(delivery) : t('Free', 'مجاناً')}</dd></div>
+            {!digitalOnly && <div><dt>{pickup ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{delivery ? money(delivery) : t('Free', 'مجاناً')}</dd></div>}
             <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(total)}</dd></div>
           </dl>
           <button type="submit" className="btn primary block lg" disabled={busy}>
@@ -456,7 +460,7 @@ export function ConfirmationPage() {
   const needsProof = o.lines.some(l => productById(l.productId).proof);
   const steps = useMemo(() => digitalOrder ? [
     { h: t('Order received', 'استلمنا طلبك'), p: connected && !paid ? t('Waiting for payment (test site).', 'بانتظار الدفع (موقع تجريبي).') : t('Paid and confirmed.', 'تم الدفع والتأكيد.') },
-    { h: t('Download', 'التحميل'), p: t('Your link appears here and on the order page right after payment.', 'يظهر الرابط هنا وفي صفحة الطلب فور الدفع.') },
+    { h: t('Download', 'التحميل'), p: t('Right after payment: here, in your account, and a copy by email.', 'فور الدفع: هنا، وفي حسابك، ونسخة على بريدك.') },
   ] : [
 
     { h: t('Order received', 'استلمنا طلبك'), p: connected && !paid ? t('Waiting for payment (test site).', 'بانتظار الدفع (موقع تجريبي).') : t('Paid and confirmed.', 'تم الدفع والتأكيد.'), done: true },

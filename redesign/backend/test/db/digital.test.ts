@@ -172,3 +172,50 @@ test('order again: lines come back priced today; hidden products are reported; s
   assert.match(part.skipped[0].reason, /not available/);
   await pool!.query("UPDATE products SET status = 'published' WHERE id = 6");
 });
+
+test('digital orders: one email with the link, the file and the invoice; completed when paid; without a file they wait, and the upload sends them', { skip }, async () => {
+  const { createMailer } = await import('../../src/mail/mailer.ts'); const { createSettings } = await import('../../src/settings.ts'); const { createSealer } = await import('../../src/secrets.ts'); const { localStore } = await import('../../src/storage.ts');
+  const settings = createSettings(pool!, createSealer('digital-mail-secret-1')); await settings.save('resend', 1, { api_key: 're_test_key_9999' }, []);
+  const out: { to: string[]; subject: string; html: string; attachments: { filename: string; content: string }[] }[] = [];
+  const mailer = createMailer({ settings, siteUrl: 'https://shop.test', pool: pool!, digitalFiles: localStore(dir), fetchImpl: (async (_u: string, i: { body: string }) => { out.push(JSON.parse(i.body)); return { ok: true, status: 200, json: async () => ({ id: 'x' }) }; }) as never });
+  const mine = (email: string) => out.filter(m => m.to.includes(email));
+  const live = buildApp({ pool: pool!, mailer: { sendLoginCode: async () => {} }, apple: { verify: async () => { throw new Error('no'); } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'p', sessionDays: 30, rateLimit: false, trustProxy: false, digitalDir: dir, mail: mailer } });
+  await pool!.query("UPDATE notifications SET status = 'sent' WHERE status = 'queued'");
+  const buy = async (email: string, lines: unknown[], method = 'digital') => { const o = await tx(db => createOrder(db, { contact: { ...contact, email }, paymentMethod: 'knet', lines, delivery: { method } } as never)); await tx(db => simulatePaid(db, o.orderId)); await mailer.flush(); return o; };
+  const stage = async (id: number) => (await pool!.query('SELECT stage FROM orders WHERE id = $1', [id])).rows[0].stage;
+  const name = (await pool!.query("SELECT digital->>'fileName' AS f FROM products WHERE id = 5")).rows[0].f;
+
+  const a = await buy('one@example.com', [{ productId: 5, qty: 1 }]);
+  assert.equal(await stage(a.orderId), 'delivered');
+  assert.equal(mine('one@example.com').length, 1);
+  const m = mine('one@example.com')[0];
+  assert.ok(m.html.includes(`https://shop.test/#/downloads/${a.number}/${a.accessToken}`));
+  assert.deepEqual(m.attachments.map(x => x.filename).slice(1), [`invoice-${a.number}.pdf`, name]);
+
+  const b = await buy('mixed@example.com', [{ productId: 5, qty: 1 }, { productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }], 'pickup');
+  assert.equal(await stage(b.orderId), 'new');                                            // the printed part is still to be made
+  assert.equal(mine('mixed@example.com').length, 2);
+  assert.equal(mine('mixed@example.com').filter(x => x.attachments.some(f => f.filename === name)).length, 1);
+  assert.equal(mine('mixed@example.com').filter(x => x.attachments.some(f => f.filename.startsWith('invoice-'))).length, 1);
+
+  const keep = (await pool!.query('SELECT digital FROM products WHERE id = 5')).rows[0].digital;
+  await pool!.query("UPDATE products SET digital = digital - 'storageKey' WHERE id = 5");
+  try {
+    const w = await buy('wait@example.com', [{ productId: 5, qty: 1 }]);
+    assert.equal(await stage(w.orderId), 'new');
+    assert.equal((await viewOf(w)).downloads[0].ready, false);
+    assert.ok(!mine('wait@example.com').some(x => x.html.includes('/#/downloads/')));     // only "we received your order"
+    await pool!.query("UPDATE downloads SET expires_at = now() + interval '1 day' WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = $1)", [w.orderId]);
+    const cookie = (await live.request('/staff/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'owner@example.com', password: 'a-long-password' }) })).headers.get('set-cookie')!.split(';')[0];
+    const send = (path: string, body: unknown) => live.request(path, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
+    const prep = await (await send('/staff/products/5/digital-file/prepare', { fileName: 'late.pdf', size: 4 })).json() as { key: string; upload: { url: string; headers: Record<string, string> } };
+    await live.request(prep.upload.url, { method: 'PUT', headers: { ...prep.upload.headers, cookie }, body: 'LATE' });
+    const done = await (await send('/staff/products/5/digital-file/commit', { key: prep.key, fileName: 'late.pdf' })).json() as { released: number };
+    assert.equal(done.released, 1);
+    assert.equal(await stage(w.orderId), 'delivered');
+    const v = (await viewOf(w)).downloads[0]; assert.equal(v.ready, true); assert.ok(new Date(v.expiresAt).getTime() > Date.now() + 5 * 864e5);
+    const mail = mine('wait@example.com').find(x => x.html.includes('/#/downloads/'))!;
+    assert.equal(Buffer.from(mail.attachments.find(f => f.filename === 'late.pdf')!.content, 'base64').toString(), 'LATE');
+    assert.equal((await (await send('/staff/products/5/digital-file/commit', { key: prep.key, fileName: 'late.pdf' })).json() as { released: number }).released, 0);   // nobody is emailed twice
+  } finally { await pool!.query('UPDATE products SET digital = $1 WHERE id = 5', [JSON.stringify(keep)]); }
+});

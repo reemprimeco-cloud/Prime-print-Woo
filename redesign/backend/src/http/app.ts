@@ -11,7 +11,7 @@ import { loadCatalog } from '../catalog.ts';
 import { createOrder, OrderError } from '../orders.ts';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '../storage.ts';
-import { advance, assignDriver, cancelOrder, completeFromPrimeFlow, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
+import { advance, assignDriver, cancelOrder, completeFromPrimeFlow, decideProof, FlowError, markPaid, releaseDownloads, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
 import { productSales, salesOrders, salesReport, validRange, validUnit } from '../reports.ts';
@@ -1174,7 +1174,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.post('/staff/products/:id/details', async c => {
     const actor = await needProducts(c);
     const b = z.object({
-      kind: z.enum(['simple', 'variable']).optional(),
+      kind: z.enum(['simple', 'variable', 'digital']).optional(),
       category: z.string().max(100).nullable().optional(), turnaround: z.number().int().min(0).max(120).optional(), designer: z.boolean().optional(), upload: z.boolean().optional(), later: z.boolean().optional(), allowArtwork: z.boolean().optional(), proof: z.boolean().optional(), inStock: z.boolean().optional(),
       tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
       tiers: z.array(z.tuple([z.number().int().min(1).max(1_000_000), z.number().min(0).max(100_000)])).min(1).max(40).optional(),
@@ -1192,6 +1192,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       }
       if (b.kind && b.kind !== cur.kind) {
         if (cur.kind === 'digital') throw new FlowError('BAD_TRANSITION', 'A digital product cannot become a printed one; make a new product');
+        if (b.kind === 'digital' && cur.pricing_model !== 'tiered') throw new FlowError('BAD_TRANSITION', 'A product with a size calculator cannot become a digital one');
         add('kind = $#::product_kind', b.kind); cur.kind = b.kind;   // the tiers below follow the new type
       }
       if (b.turnaround !== undefined) add('turnaround_days = $#', b.turnaround);
@@ -1280,7 +1281,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json({ ok: true, size: n });
   });
   app.post('/staff/products/:id/digital-file/commit', async c => {
-    await needProducts(c);
+    const who = await needProducts(c);
     if (!store) throw new FlowError('BAD_TRANSITION', 'File storage is not set up on this server');
     const id = Number(c.req.param('id')); const p = await digitalProduct(id);
     const b = z.object({ key: z.string().min(1).max(300), fileName: z.string().min(1).max(200) }).parse(await c.req.json());
@@ -1290,7 +1291,9 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const next = { ...(p.digital ?? {}), storageKey: b.key, fileName: safeName(b.fileName), size: info.size };
     await pool.query('UPDATE products SET digital = $2 WHERE id = $1', [id, JSON.stringify(next)]);
     if (p.digital?.storageKey && p.digital.storageKey !== b.key) await store.remove(p.digital.storageKey);   // the replaced file is deleted; links already sold now serve the new file
-    return c.json({ ok: true, fileName: next.fileName, size: info.size });
+    const released = await withTx(pool, db => releaseDownloads(db, { kind: 'staff', id: who.id, role: who.role }, id));
+    if (released) { await flushMail(); await flushPhones(); }
+    return c.json({ ok: true, fileName: next.fileName, size: info.size, released });
   });
   app.post('/staff/products/:id/digital-settings', async c => {
     await needProducts(c);

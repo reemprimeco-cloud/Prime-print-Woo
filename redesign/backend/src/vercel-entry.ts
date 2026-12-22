@@ -36,7 +36,7 @@ const apple: AppleVerifier = { verify: async () => { throw new Error('Sign in wi
 const settings = createSettings(pool as never, createSealer(process.env.SETTINGS_KEY || need('CODE_PEPPER')));
 const siteUrl = (process.env.SITE_URL ?? '').replace(/\/+$/, '');
 const payments = siteUrl ? { publicUrl: siteUrl, apiUrl: siteUrl, fetch: (u: string, i?: object) => fetch(u, { ...i, signal: AbortSignal.timeout(15000) }) as never } : undefined;
-const emailer = createMailer({ settings, siteUrl, pool: pool as never, logCodes: logMail, orderFiles: orderFileStore });
+const emailer = createMailer({ settings, siteUrl, pool: pool as never, logCodes: logMail, orderFiles: orderFileStore, digitalFiles: fileStore });
 const mailer: Mailer = { sendLoginCode: (email, code, lang) => emailer.sendLoginCode(email, code, lang) };
 const app = buildApp({
   pool: pool as never, mailer, apple,

@@ -169,17 +169,46 @@ async function settle(db: Db, o: OrderRow, a: Actor, kind: string, note: string 
   const r = await db.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1 AND status = 'pending'", [o.id]);
   if (!r.rowCount) throw new FlowError('BAD_TRANSITION', 'There is no pending payment on this order');
   await event(db, o, a, kind, { note: note ?? undefined });
-  await notify(db, o, 'payment_received');
   // Paid downloads get their links now. An order of downloads only is complete as soon as it is paid.
   await db.query(
     `INSERT INTO downloads (order_item_id, max_downloads, expires_at)
      SELECT i.id, coalesce((p.digital->>'downloadLimit')::int, 5), now() + make_interval(days => coalesce((p.digital->>'expiryDays')::int, 30))
        FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND p.kind = 'digital'
      ON CONFLICT (order_item_id) DO NOTHING`, [o.id]);
+  const sent = await handOverDownloads(db, o, a);
+  // an order of downloads only gets one email: its file (with the invoice). Everything else starts with "we received your order".
+  if (!(sent && o.delivery_method === 'digital')) await notify(db, o, 'payment_received');
+}
+
+/**
+ * The buyer's files: queues the email that carries them (link and copy) and completes an order of downloads only.
+ * Waits while a bought file has not been uploaded in the back office yet: the order stays in Received, and `releaseDownloads` finishes it later.
+ */
+async function handOverDownloads(db: Db, o: OrderRow, a: Actor): Promise<boolean> {
+  const n = (await db.query<{ all: number; ready: number; told: boolean }>(
+    `SELECT count(*)::int AS all, count(p.digital->>'storageKey')::int AS ready, EXISTS (SELECT 1 FROM notifications WHERE order_id = $1 AND template = 'download_ready') AS told
+       FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND p.kind = 'digital'`, [o.id])).rows[0];
+  if (!n || !n.all || n.ready < n.all) return false;
+  if (!n.told) await notify(db, o, 'download_ready');
   if (o.delivery_method === 'digital' && o.stage === 'new') {
     await db.query("UPDATE orders SET stage = 'delivered' WHERE id = $1", [o.id]);
     await event(db, o, a, 'stage_changed', { from: o.stage, to: 'delivered', note: 'Download links issued' });
   }
+  return true;
+}
+
+/** The file of a digital product was just uploaded: paid orders that were waiting for it get their email now. Returns how many. */
+export async function releaseDownloads(db: Db, actor: Actor, productId: number): Promise<number> {
+  const ids = (await db.query<{ id: number }>(
+    `SELECT DISTINCT o.id FROM orders o JOIN order_items i ON i.order_id = o.id JOIN downloads d ON d.order_item_id = i.id
+      WHERE i.product_id = $1 AND o.stage <> 'cancelled' AND NOT (o.delivery_method = 'digital' AND o.stage = 'delivered') AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.order_id = o.id AND n.template = 'download_ready') ORDER BY o.id LIMIT 200`, [productId])).rows;
+  let n = 0;
+  for (const { id } of ids) {
+    // the days to download start now, not on the day it was paid
+    await db.query(`UPDATE downloads d SET expires_at = now() + make_interval(days => coalesce((p.digital->>'expiryDays')::int, 30)) FROM order_items i JOIN products p ON p.id = i.product_id WHERE d.order_item_id = i.id AND i.order_id = $1`, [id]);
+    if (await handOverDownloads(db, await lock(db, id), actor)) n++;
+  }
+  return n;
 }
 
 /** The owner records a payment received outside the gateway (cash, bank transfer, or a gateway fix). A reason is required. */

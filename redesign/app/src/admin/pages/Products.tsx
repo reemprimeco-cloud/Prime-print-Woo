@@ -1,3 +1,4 @@
+import DigitalFile from '../DigitalFile';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowUp, Check, Info, LayoutGrid, List as ListIcon, Copy, ImagePlus, Languages, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
@@ -456,7 +457,7 @@ export function ProductEditor({ id }: { id: string }) {
           await api.post(`/staff/products/${made.id}/texts`, { name: saved.name, short: saved.short, description: { en: saved.desc?.en ?? '', ar: saved.desc?.ar ?? '' } });
           const cat = categories.some(c => c.id === saved.cat) ? saved.cat : null;
           const r = await api.post<{ prices: 'saved' | 'calculator' | 'unchanged' }>(`/staff/products/${made.id}/details`, {
-            ...(kind !== 'digital' && !isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, upload: saved.upload !== false, later: saved.later !== false, ...(kind === 'simple' ? { allowArtwork: !!saved.allowArtwork } : {}), proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [],
+            ...(!isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, upload: saved.upload !== false, later: saved.later !== false, ...(kind === 'simple' ? { allowArtwork: !!saved.allowArtwork } : {}), proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [],
             tiers: saved.tiers.filter(x => x[0] >= 1).map(x => [Math.round(x[0]), Math.max(0, +x[1] || 0)]),
           });
           // choices (attributes): table-priced variable products. Generated ids are not sent, so the server names them from the English label.
@@ -576,16 +577,7 @@ export function ProductEditor({ id }: { id: string }) {
                   )}
                 </Card>
                 {kind === 'digital' && (
-                  <Card title={t('Digital file', 'الملف الرقمي')}>
-                    <div className="form">
-                      <Field label={t('File the customer downloads', 'الملف الذي يحمّله العميل')} wide>
-                        <label className="btn ghost"><Download size={16} />{p.digital?.fileName ?? t('Choose a file', 'اختر ملفاً')}<input type="file" hidden onChange={e => { const f = e.target.files?.[0]; if (f) up({ digital: { downloadLimit: 5, expiryDays: 30, ...p.digital, fileName: f.name } }); }} /></label>
-                      </Field>
-                      <Field label={t('Downloads allowed', 'عدد مرات التحميل')}><input className="inp num" type="number" min={1} max={50} value={p.digital?.downloadLimit ?? 5} onChange={e => up({ digital: { expiryDays: 30, ...p.digital, downloadLimit: Math.max(1, +e.target.value || 1) } })} /></Field>
-                      <Field label={t('Link valid for (days)', 'صلاحية الرابط (أيام)')}><input className="inp num" type="number" min={1} max={365} value={p.digital?.expiryDays ?? 30} onChange={e => up({ digital: { downloadLimit: 5, ...p.digital, expiryDays: Math.max(1, +e.target.value || 1) } })} /></Field>
-                    </div>
-                    <p className="muted xs">{t('The download link is emailed right after payment. There is no artwork check, proof, printing or delivery for this product.', 'يصل رابط التحميل بالإيميل مباشرة بعد الدفع، ولا توجد مراجعة تصميم أو بروفة أو طباعة أو توصيل لهذا المنتج.')}</p>
-                  </Card>
+                  <DigitalFile id={p.slug === 'new' || (existing && existing.kind !== 'digital') ? null : p.id} digital={p.digital} onChange={digital => setP(x => ({ ...x, digital }))} />
                 )}
               </div>
               <ArabicPanel en={{ name: p.name.en, short: p.short.en }} ar={{ name: p.name.ar, short: p.short.ar }} status={p.arStatus}

@@ -42,6 +42,7 @@ const ORDER: Record<string, { en: [string, string]; ar: [string, string] }> = {
   payment_received: { en: ['We received your order', 'Thank you for your order. We are working on it now.'], ar: ['استلمنا طلبك', 'شكراً لطلبك. جاري العمل عليه الآن.'] },
   proof_ready: { en: ['Your proof is ready', 'Please check it and approve it so we can start printing, or tell us what to change.'], ar: ['بروفتك جاهزة', 'يرجى مراجعتها واعتمادها لنبدأ الطباعة، أو أخبرنا بما يجب تعديله.'] },
   order_ready: { en: ['Your order is ready', 'It is ready for pick up or on its way out. We will keep you posted.'], ar: ['طلبك جاهز', 'طلبك جاهز للاستلام أو في طريقه للتوصيل. سنوافيك بأي جديد.'] },
+  download_ready: { en: ['Your file is ready to download', 'Thank you for your purchase. Tap the button to download your file.'], ar: ['ملفك جاهز للتحميل', 'شكراً لشرائك. اضغط الزر لتحميل ملفك.'] },
   order_ready_pickup: { en: ['Your order is ready for pickup', 'Your order is printed and waiting for you at Prime Printing.'], ar: ['طلبك جاهز للاستلام', 'طلبك مطبوع وبانتظارك في برايم للطباعة.'] },
   order_ready_delivery: { en: ['Your order is ready for delivery', 'Your order is printed and will be on its way to you. Please keep your phone close.'], ar: ['طلبك جاهز للتوصيل', 'طلبك مطبوع وسيصلك قريباً. يرجى إبقاء هاتفك قريباً.'] },
   order_out_for_delivery: { en: ['Your order is out for delivery', 'Our driver is on the way. Please keep your phone close.'], ar: ['طلبك خرج للتوصيل', 'المندوب في الطريق إليك. يرجى إبقاء هاتفك قريباً.'] },
@@ -51,18 +52,22 @@ const ORDER: Record<string, { en: [string, string]; ar: [string, string] }> = {
 const SHOP_WA = '96565068000';
 export const ORDER_TEMPLATES = Object.keys(ORDER);
 
-export function orderMail(template: string, lang: Lang, siteUrl: string, o: { number: string; token: string; name: string }): Mail | null {
+export function orderMail(template: string, lang: Lang, siteUrl: string, o: { number: string; token: string; name: string; /** download_ready: the names of the files attached to this email */ copies?: string[] }): Mail | null {
   const t = ORDER[template]; if (!t) return null;
   const [title, line] = t[lang]; const ar = lang === 'ar';
-  const url = `${siteUrl}/#/track/${encodeURIComponent(o.number)}/${encodeURIComponent(o.token)}`;
+  const file = template === 'download_ready';
+  const url = `${siteUrl}/#/${file ? 'downloads' : 'track'}/${encodeURIComponent(o.number)}/${encodeURIComponent(o.token)}`;
   const card = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 4px;background:${PAPER};border-radius:14px"><tr><td style="padding:14px 18px;text-align:${ar ? 'right' : 'left'}"><span style="color:${MUTED};font-size:12.5px;letter-spacing:.4px">${ar ? 'رقم الطلب' : 'ORDER NUMBER'}</span><br><b dir="ltr" style="font-size:19px;letter-spacing:.5px">${esc(o.number)}</b></td></tr></table>`;
   const done = template === 'order_completed';
   const feedback = `https://wa.me/${SHOP_WA}?text=${encodeURIComponent(ar ? `رأيي في الطلب ${o.number}: ` : `My feedback on order ${o.number}: `)}`;
-  const track = done
+  const copy = o.copies?.length ? (ar ? 'أرفقنا نسخة من الملف بهذا البريد أيضاً. ' : 'A copy is attached to this email too. ') : '';
+  const track = file
+    ? p(ar ? `${copy}يمكنك كذلك تسجيل الدخول إلى حسابك بنفس البريد لتجد ملفك ضمن طلباتك.` : `${copy}You can also log in to your account with this email to find your file under your orders.`)
+    : done
     ? p(ar ? 'اضغط الزر أدناه وأرسل لنا رأيك على واتساب. يمكنك أيضاً الرد على هذا البريد.' : 'Tap the button below to send us your feedback on WhatsApp, or simply reply to this email.')
     : p(ar ? 'لمتابعة طلبك في أي وقت اضغط الزر أدناه.' : 'To follow your order at any time, tap the button below.');
   const body = (ar ? `<p style="margin:0 0 12px">مرحباً ${esc(o.name || '')}،</p>` : `<p style="margin:0 0 12px">Hello ${esc(o.name || '')},</p>`) + p(esc(line)) + card + `<div style="height:8px"></div>` + track;
-  return { subject: `${title} · ${o.number}`, html: shell(lang, siteUrl, title, body, done ? { label: ar ? 'شاركنا رأيك' : 'Share your feedback', url: feedback } : { label: ar ? 'تتبّع طلبك' : 'Track your order', url }, { app: true }), text: `${title}\n${line}\n${ar ? 'رقم الطلب' : 'Order'}: ${o.number}\n${done ? `${ar ? 'شاركنا رأيك' : 'Share your feedback'}: ${feedback}` : `${ar ? 'لمتابعة الطلب' : 'Track your order'}: ${url}`}\n${ar ? 'حمّل التطبيق' : 'Get the app'}: ${APP_URL}` };
+  return { subject: `${title} · ${o.number}`, html: shell(lang, siteUrl, title, body, done ? { label: ar ? 'شاركنا رأيك' : 'Share your feedback', url: feedback } : { label: file ? (ar ? 'تحميل الملف' : 'Download your file') : ar ? 'تتبّع طلبك' : 'Track your order', url }, { app: true }), text: `${title}\n${line}\n${ar ? 'رقم الطلب' : 'Order'}: ${o.number}\n${done ? `${ar ? 'شاركنا رأيك' : 'Share your feedback'}: ${feedback}` : `${file ? (ar ? 'تحميل الملف' : 'Download your file') : ar ? 'لمتابعة الطلب' : 'Track your order'}: ${url}`}\n${ar ? 'حمّل التطبيق' : 'Get the app'}: ${APP_URL}` };
 }
 
 /** The "new order" email for the shop owner: who ordered, what, how much, how it was paid, and a link to manage it. English first, Arabic labels beside. */

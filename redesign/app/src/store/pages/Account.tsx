@@ -1,7 +1,7 @@
 import { cleanEmail } from '../../shared/email';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertCircle, Apple, RefreshCw, ArrowLeft, Bell, Check, ChevronRight, Eye, EyeOff, LogOut, Mail, MapPin, Package, Pencil, Plus, Star, Trash2, Truck, User as UserIcon, X } from 'lucide-react';
+import { AlertCircle, Apple, RefreshCw, ArrowLeft, Bell, Check, ChevronRight, Eye, EyeOff, LogOut, Mail, MapPin, Package, Pencil, Plus, Star, Trash2, Truck, User as UserIcon, X, Download } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { governorates, img, orders as allOrders, products, type Address, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -247,7 +247,7 @@ function OrderDetail({ o, onBack, onCancel, onApprove }: { o: Order; onBack: () 
   );
 }
 
-type LiveOrder = { number: string; stage: string; total: number; placedAt: string; items: { name: { en: string; ar: string }; qty: number; image: string | null }[] };
+type LiveOrder = { deliveryMethod?: string; number: string; stage: string; total: number; placedAt: string; items: { name: { en: string; ar: string }; qty: number; image: string | null }[] };
 
 /** The signed-in customer's real orders, each with "Order again". */
 function LiveOrders() {
@@ -273,6 +273,7 @@ function LiveOrders() {
             </div>
             <ChevronRight size={18} className="flip muted" />
           </A>
+          {o.deliveryMethod === 'digital' && o.stage === 'delivered' && <button type="button" className="btn primary sm" onClick={() => go(`downloads/${o.number}/-`)}><Download size={15} />{t('Download', 'تحميل')}</button>}
           <button type="button" className="btn ghost sm" onClick={() => go(`reorder/${o.number}/-`)}><RefreshCw size={15} />{t('Order again', 'أعد الطلب')}</button>
         </div>
       ))}
