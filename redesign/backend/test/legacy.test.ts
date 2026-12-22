@@ -9,7 +9,7 @@ const gold = JSON.parse(readFileSync(new URL('./fixtures/legacy-calculators.json
 const prod = (model: CatalogProduct['pricingModel']): CatalogProduct => ({ id: 1, status: 'published', inStock: true, pricingModel: model, pricingConfig: {}, tiers: [], groups: [] });
 type Row = { w: number; h: number; qty: number; lam?: boolean; cut?: boolean; r: Record<string, number> };
 
-function run(model: CatalogProduct['pricingModel'], rows: Row[], flag: 'lam' | 'cut', fits: (r: Row) => boolean) {
+function run(model: CatalogProduct['pricingModel'], rows: Row[], flag: 'lam' | 'cut', fits: (r: Row) => boolean, min = 0) {
   let priced = 0, refused = 0;
   for (const x of rows) {
     const input = { productId: 1, qty: x.qty, sticker: { w: x.w, h: x.h, lamination: flag === 'lam' ? x[flag] : undefined, cutting: flag === 'cut' ? x[flag] : undefined } };
@@ -18,14 +18,16 @@ function run(model: CatalogProduct['pricingModel'], rows: Row[], flag: 'lam' | '
       refused++; continue;
     }
     const got = priceLine(prod(model), input);
-    assert.equal(got.total, x.r.total, `${model} ${x.w}x${x.h} qty ${x.qty} ${flag}=${x[flag]}`);
+    assert.equal(got.total, Math.max(x.r.total, min), `${model} ${x.w}x${x.h} qty ${x.qty} ${flag}=${x[flag]}`);
     priced++;
   }
   return { priced, refused };
 }
 
-test('paper stickers match the live calculator (size × quantity × lamination)', () => {
-  const r = run('paper_sticker', gold.paper, 'lam', x => x.r.pieces_per_sheet >= 1);
+test('paper stickers match the old calculator (size × quantity × lamination), with the 5 KWD minimum added since', () => {
+  const r = run('paper_sticker', gold.paper, 'lam', x => x.r.pieces_per_sheet >= 1, 5);
+  const at = (qty: number, lamination = false) => priceLine(prod('paper_sticker'), { productId: 1, qty, sticker: { w: 4, h: 4, lamination } }).total;
+  assert.deepEqual([at(1), at(50, true), at(85), at(85, true)], [5, 5, 6, 6.1]);   // one sheet: the minimum; two sheets: the sheet price
   assert.ok(r.priced > 250 && r.refused > 0, JSON.stringify(r));
 });
 test('PP stickers match the live calculator', () => {

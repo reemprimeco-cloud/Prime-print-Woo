@@ -131,10 +131,14 @@ export default function StickerCalculator({ model, onChange, initial }: { model:
   ] : die ? [
     { l: t(`${d.sheets} sheet(s)`, `${d.sheets} شيت`), v: money(res.total) },
     ...(d.minApplied ? [{ l: t('Minimum order applies', 'يُطبَّق الحد الأدنى للطلب'), v: money(5) }] : []),
+  ] : d.minApplied ? [
+    // below the minimum: the sheet price would not add up to the total, so only what is charged is shown
+    { l: t(`${d.sheets} sheet(s)`, `${d.sheets} شيت`), v: money(res.total) },
+    { l: t('Minimum order applies', 'يُطبَّق الحد الأدنى للطلب'), v: money(5) },
   ] : [
     { l: t(`${d.sheets} sheet(s) × ${money(perSheet)}`, `${d.sheets} شيت × ${money(perSheet)}`), v: money(Number(d.sheetSum ?? d.baseCost)) },
     ...(Number(d.discount) > 0 ? [{ l: t('Bulk discount', 'خصم الكمية'), v: `−${money(Number(d.discount))}` }] : []),
-    ...(i.extra ? [{ l: t('Lamination', 'التغليف'), v: money(Number(d.lamination)) }] : []),
+    ...(i.extra && !d.minApplied ? [{ l: t('Lamination', 'التغليف'), v: money(Number(d.lamination)) }] : []),
   ]) : [];
   const spec = [`${num(i.w)} × ${num(i.h)} cm`, ...(uv ? [] : [shapeEn]), ...(die ? [i.sides === 'double' ? 'Both sides' : 'One side', ...(i.lamination ? [`${i.lamination === 'matt' ? 'Matt' : 'Gloss'} lamination`] : [])] : i.extra ? [uv ? 'Cut each piece' : 'Lamination'] : [])];
 

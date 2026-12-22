@@ -24,7 +24,8 @@ export const SELL = {
       }
     ],
     "above": 0.8,
-    "lamination": 0.05
+    "lamination": 0.05,
+    "minOrder": 5
   },
   "pp": {
     "perSheet": 5,

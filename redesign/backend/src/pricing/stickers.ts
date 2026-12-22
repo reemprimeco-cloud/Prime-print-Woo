@@ -12,11 +12,11 @@ import { PAPER_SHEET, PP_SHEET, UV_ROLL } from './geometry.ts';
  * the browser may only receive prices. Public geometry (sheet sizes, spacing) lives in geometry.ts.
  */
 export type PaperStickerConfig = {
-  sheetW: number; sheetH: number; spacing: number; lamination: number;
+  sheetW: number; sheetH: number; spacing: number; lamination: number; minOrder: number;
   tiers: { min: number; max: number; price: number }[]; tierAbove: number;
 };
 export const PAPER_STICKER: PaperStickerConfig = {
-  sheetW: PAPER_SHEET.w, sheetH: PAPER_SHEET.h, spacing: PAPER_SHEET.spacing, lamination: 0.05,
+  sheetW: PAPER_SHEET.w, sheetH: PAPER_SHEET.h, spacing: PAPER_SHEET.spacing, lamination: 0.05, minOrder: 5,   // Reem, December 2026: one order is never below 5 KWD (the old site had no minimum)
   tiers: [{ min: 1, max: 5, price: 3 }, { min: 6, max: 10, price: 2 }, { min: 11, max: 20, price: 1.5 }, { min: 21, max: 50, price: 1 }],
   tierAbove: 0.8,
 };
@@ -59,8 +59,9 @@ export function pricePaperSticker(p: CatalogProduct, input: LineInput): PricedLi
   const sheetPrice = c.tiers.find(t => sheets >= t.min && sheets <= t.max)?.price ?? c.tierAbove;
   const sheetCost = sheets * sheetPrice;
   const lamination = i.lamination ? sheets * c.lamination : 0;
-  const total = kwd(sheetCost + lamination);
-  return { productId: p.id, qty: i.qty, total, unit: total / i.qty, lines: [], detail: { piecesPerSheet: pieces, sheets, sheetPrice, sheetCost: kwd(sheetCost), laminationCost: kwd(lamination), shape: i.shape } };
+  const raw = sheetCost + lamination;
+  const total = kwd(Math.max(raw, c.minOrder));
+  return { productId: p.id, qty: i.qty, total, unit: total / i.qty, lines: [], detail: { piecesPerSheet: pieces, sheets, sheetPrice, sheetCost: kwd(sheetCost), laminationCost: kwd(lamination), minApplied: raw < c.minOrder, shape: i.shape } };
 }
 
 export function pricePpSticker(p: CatalogProduct, input: LineInput): PricedLine {

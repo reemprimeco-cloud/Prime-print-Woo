@@ -41,8 +41,9 @@ export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
   if (model === 'paper_sticker') {
     const price = SELL.paper.tiers.find(t => n.sheets >= t.min && n.sheets <= t.max)?.price ?? SELL.paper.above;
     const lam = i.extra ? n.sheets * SELL.paper.lamination : 0;
-    const total = kwd(n.sheets * price + lam);
-    return { ok: true, total, unit: total / i.qty, d: { sheets: n.sheets, sheetPrice: price, sheetSum: kwd(n.sheets * price), lamination: kwd(lam) } };
+    const raw = n.sheets * price + lam;
+    const total = kwd(Math.max(raw, SELL.paper.minOrder));
+    return { ok: true, total, unit: total / i.qty, d: { minApplied: raw < SELL.paper.minOrder, sheets: n.sheets, sheetPrice: price, sheetSum: kwd(n.sheets * price), lamination: kwd(lam) } };
   }
   const base = n.sheets * SELL.pp.perSheet;
   const disc = n.sheets >= SELL.pp.bulkQty ? base * SELL.pp.bulkPct : 0;
