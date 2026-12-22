@@ -9,9 +9,10 @@ import { DesignerModal, sizeKey, type DesignDone, type DesignSize } from '../des
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload, Tag } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { categories, defaultSelection, img, priceOf, products, type OptionValue, type Selection, onSale } from '../../shared/data';
+import Faq from '../Faq';
+import { QuoteButton, type QuoteLine } from './Quote';
 import { DEEMA_MIN } from '../../shared/config';
-import { A, Carousel, Deema, Price, ProductCard, Segmented, WaLink, SaleBubble } from '../ui';
-import { waUrl } from '../../shared/contact';
+import { A, Carousel, Deema, Price, ProductCard, Segmented, SaleBubble } from '../ui';
 import BagCalculator, { type BagResult } from '../BagCalculator';
 import StickerCalculator, { type StickerResult } from '../StickerCalculator';
 import { useStore, type CartLine } from '../state';
@@ -182,8 +183,10 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   // no price yet: the product, or this combination of choices (a variable product priced by its choices)
   const quoteMode = !!(isBag && bag?.quote) || !!p.noPrice || (!single && !calc && !isBag && price.total <= 0);
   const specTxt = price.lines.map(l => tx(l.value)).join(' · ');
-  const waAsk = t(`Hi Prime Printing, I have a question about ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}, ${price.qty} pcs, ${money(price.total)}.`, `مرحباً برايم للطباعة، عندي سؤال عن ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}، ${price.qty} قطعة، ${money(price.total)}.`);
-  const waQuote = t(`Hi Prime Printing, I'd like a quote for ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}, around ${price.qty} pcs.`, `مرحباً برايم للطباعة، أرغب بعرض سعر لـ ${tx(p.name)}${specTxt ? ` (${specTxt})` : ''}، بحدود ${price.qty} قطعة.`);
+  // a quote asked for on the site: the choices made here go with it, the price comes back with a link to pay
+  const { qty: _q, ...picks } = sel as Record<string, string>;
+  const quoteLine: QuoteLine = { productId: p.id, qty: Math.max(1, price.qty || 1), ...(calc ? (st?.api ?? {}) : isBag && bag ? { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } : single ? {} : { options: picks }), ...(Object.keys(exClean).length ? { extras: exClean } : {}) };
+  const bigJob = !quoteMode && kind !== 'digital' && price.total >= 100;   // nobody pays this much without asking first
 
   // ready-made designs: one picture per design, shown as cards and in the gallery
   const designGroup = p.readyMade ? p.options.find(o => o.values.length >= 2 && o.values.some(v => v.image)) : undefined;
@@ -195,6 +198,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
 
   const cat = categories.find(c => c.id === p.cat), top = cat?.parent ? categories.find(c => c.id === cat.parent) : undefined;
   const trail = [top, cat].filter((c): c is NonNullable<typeof c> => !!c);
+  const deemaHint = price.total >= DEEMA_MIN ? t(`Or 4 payments of ${money(price.total / 4)} with Deema, without interest.`, `أو 4 دفعات بقيمة ${money(price.total / 4)} مع ديما بدون فوائد.`) : t(`Orders of ${money(DEEMA_MIN)} or more can be split into 4 payments with Deema, without interest.`, `الطلبات من ${money(DEEMA_MIN)} فأكثر يمكن تقسيمها على 4 دفعات مع ديما بدون فوائد.`);
   const saleNote = price.total < price.was && <p className="sale-end"><Tag size={14} />{p.sale?.endsOn ? t(`Sale ends ${date(`${p.sale.endsOn}T12:00:00Z`)}`, `ينتهي العرض ${date(`${p.sale.endsOn}T12:00:00Z`)}`) : t('On sale now', 'عرض خاص الآن')}</p>;
 
   return (
@@ -330,7 +334,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               <div className={`art-tabs n${modes.length}`} role="radiogroup" aria-label={t('Do you have a design ready?', 'هل لديك تصميم جاهز؟')}>
                 {modes.includes('upload') && <button type="button" role="radio" aria-checked={art === 'upload'} className={art === 'upload' ? 'on' : ''} onClick={() => setArt('upload')}><FileUp size={20} /><b>{t('Upload my file', 'ارفع ملفي')}</b><small>{t('PDF, AI or image', 'PDF أو AI أو صورة')}</small></button>}
                 {modes.includes('designer') && <button type="button" role="radio" aria-checked={art === 'designer'} className={art === 'designer' ? 'on' : ''} onClick={() => setArt('designer')}><PenTool size={20} /><b>{t('Design it online', 'صمّمه أونلاين')}</b><small>{t('No file? Use Prime Designer', 'لا يوجد ملف؟ استخدم Prime Designer')}</small></button>}
-                {modes.includes('later') && <button type="button" role="radio" aria-checked={art === 'later'} className={art === 'later' ? 'on' : ''} onClick={() => setArt('later')}><Clock size={20} /><b>{t('Send it later', 'أرسله لاحقاً')}</b><small>{t('By WhatsApp or email', 'عبر واتساب أو الإيميل')}</small></button>}
+                {modes.includes('later') && <button type="button" role="radio" aria-checked={art === 'later'} className={art === 'later' ? 'on' : ''} onClick={() => setArt('later')}><Clock size={20} /><b>{t('Upload it later', 'أرفعه لاحقاً')}</b><small>{t('From your order page', 'من صفحة طلبك')}</small></button>}
               </div>
 
               <AnimatePresence mode="wait" initial={false}>
@@ -382,12 +386,12 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
                   onClose={() => setDesigning(false)} />}
                 {art === 'later' && bigFile && (
                   <motion.div key="big" className="info-card warn" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                    <Clock size={20} /><div><b>{t(`${bigFile.name} is ${sizeLabel(bigFile.size)}, above the ${limitLabel()} upload limit`, `حجم ${bigFile.name} ${sizeLabel(bigFile.size)}، أكبر من حد الرفع ${limitLabel()}`)}</b><p className="muted small">{t('No problem: add to cart and order as usual. After ordering you get buttons to send it by email or WhatsApp with your order number.', 'لا مشكلة: أضفه للسلة واطلب كالمعتاد. بعد الطلب تظهر لك أزرار لإرساله بالإيميل أو واتساب مع رقم الطلب.')}</p></div>
+                    <Clock size={20} /><div><b>{t(`${bigFile.name} is ${sizeLabel(bigFile.size)}, above the ${limitLabel()} upload limit`, `حجم ${bigFile.name} ${sizeLabel(bigFile.size)}، أكبر من حد الرفع ${limitLabel()}`)}</b><p className="muted small">{t('No problem: add to cart and order as usual. After ordering you can send it by email with your order number.', 'لا مشكلة: أضفه للسلة واطلب كالمعتاد. بعد الطلب تظهر لك أزرار لإرساله بالإيميل أو واتساب مع رقم الطلب.')}</p></div>
                   </motion.div>
                 )}
                 {art === 'later' && !bigFile && (
                   <motion.div key="lt" className="info-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                    <Clock size={20} /><div><b>{t('We’ll message you for the file', 'سنراسلك لاستلام الملف')}</b><p className="muted small">{p.proof ? t('Printing starts once your file arrives and you approve the proof.', 'تبدأ الطباعة بعد وصول ملفك وموافقتك على البروفة.') : t('Printing starts once your file arrives and we’ve checked it.', 'تبدأ الطباعة بعد وصول ملفك ومراجعتنا له.')}</p></div>
+                    <Clock size={20} /><div><b>{t('Upload it after you order', 'ارفعه بعد إتمام الطلب')}</b><p className="muted small">{t('The upload link is on your order page and in your email. ', 'رابط الرفع في صفحة طلبك وفي الإيميل. ')}{p.proof ? t('Printing starts once your file arrives and you approve the proof.', 'تبدأ الطباعة بعد وصول ملفك وموافقتك على البروفة.') : t('Printing starts once your file arrives and we’ve checked it.', 'تبدأ الطباعة بعد وصول ملفك ومراجعتنا له.')}</p></div>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -395,6 +399,11 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             </div>}
           </div>
 
+          {kind !== 'digital' && <div className="pdp-help">
+            {!quoteMode && <p className="small muted only-m">{deemaHint}</p>}
+            {!quoteMode && <div className="quote-row"><span><b>{bigJob ? t('Want to talk numbers first?', 'تريد التأكد من السعر أولاً؟') : t('Another size or a large quantity?', 'مقاس آخر أو كمية كبيرة؟')}</b><small className="muted">{t('We email you a price with a link to pay here.', 'نرسل لك السعر على الإيميل مع رابط للدفع هنا.')}</small></span><QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn ghost sm">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton></div>}
+            <Faq show={['ready', 'file', 'proof', 'pay']} />
+          </div>}
         </div>
 
         <aside className="pdp-buy">
@@ -414,14 +423,12 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             </ul>
             <Deema total={price.total} />
             {quoteMode
-              ? <a className="btn primary block lg" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote on WhatsApp', 'اطلب عرض سعر عبر واتساب')}</a>
+              ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary block lg">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
               : <>
                 <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design and approve first', 'صمّم واعتمد أولاً') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
               </>}
-            <div className="help-row">
-              <WaLink text={waAsk} className="btn quiet block" />
-              {!quoteMode && !single && <a className="linkbtn" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Large run or custom size? Request a quote', 'كمية كبيرة أو مقاس خاص؟ اطلب عرض سعر')}</a>}
-            </div>
+            {bigJob && <QuoteButton p={p} line={quoteLine} spec={specTxt}>{t('Ask for a quote first', 'اطلب عرض سعر أولاً')}</QuoteButton>}
+            {!quoteMode && kind !== 'digital' && price.total < DEEMA_MIN && <p className="xsmall muted">{deemaHint}</p>}
             <ul className="trust"><li><ShieldCheck size={16} />{single ? (kind === 'digital' ? t('Secure payment, instant access', 'دفع آمن ووصول فوري') : t('Ready to ship, delivered in Kuwait', 'جاهز للشحن ويصل داخل الكويت')) : p.proof ? t('Proof for your approval before printing', 'بروفة لموافقتك قبل الطباعة') : t('We check your file before printing', 'نراجع ملفك قبل الطباعة')}</li><li><Check size={16} />{t('KNET, cards, Apple Pay or Deema', 'كي نت أو البطاقات أو Apple Pay أو ديما')}</li></ul>
           </div>
         </aside>
@@ -437,7 +444,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
       <div className="buybar only-m">
         <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <>{price.total < price.was && <s className="num was">{money(price.was, { bare: true })}</s>}<Price value={price.total} className="bb-price" /></>}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         {quoteMode
-          ? <a className="btn primary" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote', 'اطلب عرض سعر')}</a>
+          ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
           : <button type="button" className="btn primary" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : t('Upload file', 'ارفع الملف')}</button>}
       </div>
 

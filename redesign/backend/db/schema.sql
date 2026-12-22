@@ -565,7 +565,7 @@ CREATE TABLE invoices (
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 
--- Large paper-bag runs and custom sizes asked for over WhatsApp or the form.
+-- Quotes asked for on the site: staff answer with one price, the customer pays it through the normal checkout.
 CREATE TABLE quote_requests (
   id          bigserial PRIMARY KEY,
   customer_id bigint REFERENCES customers(id) ON DELETE SET NULL,
@@ -576,7 +576,18 @@ CREATE TABLE quote_requests (
   status      text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'quoted', 'won', 'lost')),
   quoted_total numeric(10,3),
   converted_order_id bigint REFERENCES orders(id) ON DELETE SET NULL,
-  created_at  timestamptz NOT NULL DEFAULT now()
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  token       text UNIQUE,                                  -- the customer's link; also what the cart line carries
+  name        text,
+  email       text,
+  phone       text,
+  language    text NOT NULL DEFAULT 'ar' CHECK (language IN ('ar', 'en')),
+  qty         int CHECK (qty > 0),
+  spec        jsonb NOT NULL DEFAULT '[]'::jsonb,           -- the choices, as shown to people
+  staff_note  text,
+  quoted_at   timestamptz,
+  quoted_by   bigint REFERENCES staff(id) ON DELETE SET NULL,
+  valid_until date
 );
 
 -- ───────────── system ─────────────

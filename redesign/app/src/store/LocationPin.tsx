@@ -151,7 +151,7 @@ export default function LocationPin({ value, onChange }: { value?: Pin; onChange
   return (
     <div className="pin">
       <div className="pin-h">
-        <span className="pin-t"><MapPin size={17} />{t('Pin your location', 'حدّد موقعك على الخريطة')} <small className="muted">{t('optional, helps the driver', 'اختياري، يساعد المندوب')}</small></span>
+        <span className="pin-t"><MapPin size={17} />{t('Pin your location', 'حدّد موقعك على الخريطة')} <small className="muted">{t('fills in the address for you', 'ويُعبّئ العنوان عنك')}</small></span>
         <button type="button" className="btn ghost sm" onClick={locate} disabled={locating}><Crosshair size={15} />{locating ? t('Finding you…', 'جارٍ تحديد موقعك…') : t('Use my location', 'استخدم موقعي')}</button>
       </div>
       {value && <p className="pin-hint">{t('You can continue with this location, or drag the pin for a more exact spot.', 'يمكنك المتابعة بهذا الموقع، أو اسحب الدبوس لتحديد المكان بدقة أكبر.')}</p>}

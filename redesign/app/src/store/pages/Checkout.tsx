@@ -1,13 +1,14 @@
 import { PolicyLink } from './Policies';
+import Faq from '../Faq';
 import { cleanEmail } from '../../shared/email';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { AlertCircle, Building2, Check, CheckCircle2, FileDown, FileText, FlaskConical, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck } from 'lucide-react';
+import { AlertCircle, Building2, Check, CheckCircle2, FileDown, FileText, FlaskConical, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck, Mail, Plus } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { governorates, img, type Address, takesFile } from '../../shared/data';
 import { go } from '../../shared/router';
 import { plural } from '../../shared/plural';
-import { A, Arrow, Deema, Empty, WaLink } from '../ui';
+import { A, Arrow, Deema, Empty } from '../ui';
 import LocationPin, { type Pin } from '../LocationPin';
 import { haptic, linkOrderToPhone } from '../nativeApp';
 import { COUPONS, lineView, productById, useStore } from '../state';
@@ -105,7 +106,7 @@ export function CartPage() {
           <Deema total={total} compact />
           <A to="checkout" className="btn primary block lg">{t('Checkout', 'إتمام الطلب')}<Arrow /></A>
           <p className="muted xsmall center"><Lock size={12} /> {t('Secure payment by UPayments and Deema', 'دفع آمن عبر UPayments وديما')}</p>
-          <WaLink className="btn quiet block" text={t(`Hi Prime Printing, I have a question about my cart (${money(total)}).`, `مرحباً برايم للطباعة، عندي سؤال عن سلتي (${money(total)}).`)} />
+          <Faq show={['ready', 'file', 'pay', 'cancel']} />
         </aside>
       </div>
     </div>
@@ -117,7 +118,7 @@ type Form = {
   name: string; email: string; phone: string;
   gov: string; area: string; block: string; street: string; avenue: string; house: string; floor: string; apt: string; notes: string;
   pin?: Pin;
-  remember: boolean; company: boolean; companyName: string; crn: string; whatsapp: boolean; pay: '' | 'upayments' | 'deema'; terms: boolean;
+  remember: boolean; company: boolean; companyName: string; crn: string; pay: '' | 'upayments' | 'deema'; terms: boolean;
 };
 type Errors = Partial<Record<keyof Form, string>>;
 
@@ -149,8 +150,32 @@ export function CheckoutPage() {
   const [f, setF] = useState<Form>({
     name: user?.name ?? '', email: user?.email ?? '', phone: user?.phone ?? '',
     gov: '', area: '', block: '', street: '', avenue: '', house: '', floor: '', apt: '', notes: '',
-    remember: true, company: false, companyName: '', crn: '', whatsapp: true, pay: '', terms: false,
+    remember: true, company: false, companyName: '', crn: '', pay: '', terms: false,
   });
+  /** The pin fills the address. It only writes into fields that are empty or that an earlier pin filled, never over what the customer typed. */
+  const [moreAddr, setMoreAddr] = useState(false);
+  const [pinNote, setPinNote] = useState<'' | 'busy' | 'ok' | 'none'>('');
+  const auto = useRef<Partial<Record<'gov' | 'area' | 'block' | 'street' | 'house', string>>>({}), pinTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(pinTimer.current), []);
+  const pinned = (p: Pin | undefined) => {
+    window.clearTimeout(pinTimer.current); setPinNote('');
+    if (!p || !connected) return;
+    pinTimer.current = window.setTimeout(async () => {
+      setPinNote('busy');
+      const a = await api.get<{ address: { areaId?: number; block?: string; street?: string; house?: string } }>(`/geo/reverse?lat=${p.lat}&lng=${p.lng}`).then(r => r.address, () => ({} as { areaId?: number; block?: string; street?: string; house?: string }));
+      const g = a.areaId ? governorates[Math.floor(a.areaId / 100) - 1] : undefined, area = g?.areas[(a.areaId! % 100) - 1];
+      const found: typeof auto.current = { ...(g && area ? { gov: g.id, area: area.en } : {}), ...(a.block ? { block: a.block } : {}), ...(a.street ? { street: a.street } : {}), ...(a.house ? { house: a.house } : {}) };
+      const before = auto.current; auto.current = found;
+      setF(x => {
+        const free = (k: keyof typeof found) => !x[k] || x[k] === before[k], n = { ...x };
+        const place = free('gov') && free('area');
+        for (const k of ['gov', 'area'] as const) if (place && found.area) n[k] = found[k]!;
+        for (const k of ['block', 'street', 'house'] as const) if (free(k)) n[k] = found[k] ?? '';
+        return n;
+      });
+      setPinNote(Object.keys(found).length ? 'ok' : 'none');
+    }, 500);
+  };
   const [errors, setErrors] = useState<Errors>({});
   const [submitted, setSubmitted] = useState(false);
   const [payFail, setPayFail] = useState(false);
@@ -181,7 +206,7 @@ export function CheckoutPage() {
         contact: { email: cleanEmail(f.email), name: f.name.trim(), phone },
         lines: cart.map(toOrderLine),
         delivery: digitalOnly ? { method: 'digital' } : pickup || !address ? { method: 'pickup' } : { method: 'delivery', address: { governorateId: gi + 1, areaId: (gi + 1) * 100 + ai + 1, block: address.block, street: address.street, avenue: address.avenue || undefined, house: address.house || undefined, floor: address.floor || undefined, apartment: address.apartment || undefined, notes: address.notes || undefined, recipient: f.name.trim(), phone, ...(Number.isFinite(address.lat) && Number.isFinite(address.lng) ? { lat: address.lat, lng: address.lng } : {}) } },
-        couponCode: testCode ? undefined : coupon ?? undefined, paymentMethod: !testCode && f.pay === 'deema' ? 'deema' : 'knet', whatsappOptin: f.whatsapp, testCode: testCode ?? undefined,
+        couponCode: testCode ? undefined : coupon ?? undefined, paymentMethod: !testCode && f.pay === 'deema' ? 'deema' : 'knet', whatsappOptin: false, testCode: testCode ?? undefined,
         company: f.company ? { name: f.companyName.trim(), taxNumber: f.crn.trim() || undefined } : undefined,
         tracking: testCode ? undefined : trackingForOrder(),
       }, { 'Idempotency-Key': attempt.current });
@@ -313,7 +338,7 @@ export function CheckoutPage() {
             <div className="fgrid">
               <Field id="f-name" label={t('Full name', 'الاسم الكامل')} error={errors.name}>{inp('name', { autoComplete: 'name' })}</Field>
               <Field id="f-email" label={t('Email', 'الإيميل')} error={errors.email} hint={t('Receipts and order updates are sent here.', 'نرسل الفاتورة وتحديثات الطلب على هذا الإيميل.')}>{inp('email', { type: 'email', autoComplete: 'email', dir: 'ltr' })}</Field>
-              <Field id="f-phone" label={t('Mobile', 'رقم الجوال')} error={errors.phone} hint={digitalOnly ? t('In case we need to reach you about your order.', 'لنتواصل معك بخصوص طلبك عند الحاجة.') : t('For the driver and WhatsApp updates.', 'للمندوب وتحديثات واتساب.')}>
+              <Field id="f-phone" label={t('Mobile', 'رقم الجوال')} error={errors.phone} hint={digitalOnly ? t('In case we need to reach you about your order.', 'لنتواصل معك بخصوص طلبك عند الحاجة.') : t('For the driver.', 'للمندوب.')}>
                 <div className="phone" dir="ltr"><span>+965</span>{inp('phone', { inputMode: 'tel', autoComplete: 'tel-national', placeholder: '5XXX XXXX', maxLength: 9 })}</div>
               </Field>
             </div>
@@ -346,6 +371,8 @@ export function CheckoutPage() {
                 <AnimatePresence initial={false}>
                   {useSaved === 'new' && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} style={{ overflow: 'hidden' }}>
+                      <LocationPin value={f.pin} onChange={p => { setF(x => ({ ...x, pin: p })); pinned(p); }} />
+                      {pinNote && <p className={`small ${pinNote === 'ok' ? 'ok-t' : 'muted'}`} role="status">{pinNote === 'busy' ? t('Reading the address from the pin…', 'نقرأ العنوان من الموقع…') : pinNote === 'ok' ? t('We filled in what the map knows. Check it and complete the rest.', 'عبّأنا ما تعرفه الخريطة. راجعه وأكمل الباقي.') : t('The map does not know this address. Please fill it in below.', 'الخريطة لا تعرف هذا العنوان. يرجى تعبئته أدناه.')}</p>}
                       <div className="fgrid addr">
                         <Field id="f-gov" label={t('Governorate', 'المحافظة')} error={errors.gov}>
                           <select id="f-gov" value={f.gov} onChange={e => { set('gov', e.target.value); set('area', ''); }} aria-invalid={!!errors.gov}>
@@ -361,13 +388,14 @@ export function CheckoutPage() {
                         </Field>
                         <Field id="f-block" label={t('Block', 'القطعة')} error={errors.block}>{inp('block', { inputMode: 'numeric' })}</Field>
                         <Field id="f-street" label={t('Street', 'الشارع')} error={errors.street}>{inp('street')}</Field>
-                        <Field id="f-avenue" label={t('Avenue', 'الجادة')} optional>{inp('avenue')}</Field>
                         <Field id="f-house" label={t('House / building', 'المنزل / المبنى')} error={errors.house}>{inp('house')}</Field>
+                        {moreAddr || f.avenue || f.floor || f.apt || f.notes ? <>
+                        <Field id="f-avenue" label={t('Avenue', 'الجادة')} optional>{inp('avenue')}</Field>
                         <Field id="f-floor" label={t('Floor', 'الدور')} optional>{inp('floor', { inputMode: 'numeric' })}</Field>
                         <Field id="f-apt" label={t('Apartment', 'الشقة')} optional>{inp('apt')}</Field>
                         <div className="span2"><Field id="f-notes" label={t('Directions for the driver', 'إرشادات للمندوب')} optional>{inp('notes', { placeholder: t('e.g. white gate next to the mosque', 'مثال: البوابة البيضاء بجانب المسجد') })}</Field></div>
+                        </> : <button type="button" className="linkbtn span2" onClick={() => setMoreAddr(true)}><Plus size={15} />{t('Add avenue, floor, apartment or directions', 'أضف الجادة أو الدور أو الشقة أو إرشادات')}</button>}
                       </div>
-                      <LocationPin value={f.pin} onChange={p => setF(x => ({ ...x, pin: p }))} />
                       {(!connected || user) && <label className="check"><input type="checkbox" checked={f.remember} onChange={e => set('remember', e.target.checked)} /><span>{t('Remember this address for next time', 'احفظ هذا العنوان للمرة القادمة')}</span></label>}
                     </motion.div>
                   )}
@@ -387,7 +415,7 @@ export function CheckoutPage() {
                 </motion.div>
               )}
             </AnimatePresence>
-            <label className="check wa"><input type="checkbox" checked={f.whatsapp} onChange={e => set('whatsapp', e.target.checked)} /><span><MessageCircle size={16} /> {digitalOnly ? t('Send my order updates on WhatsApp', 'أرسلوا تحديثات الطلب على واتساب') : t('Send my proof and order updates on WhatsApp', 'أرسلوا البروفة وتحديثات الطلب على واتساب')}</span></label>
+            <p className="info-line"><Mail size={16} />{digitalOnly ? t('Updates come to your email.', 'تصلك التحديثات على الإيميل.') : t('Your proof and every update are on your order page. We email you the link.', 'البروفة وكل التحديثات في صفحة طلبك، ونرسل لك الرابط على الإيميل.')}</p>
           </section>
 
           <section className="co-sec">
@@ -434,7 +462,7 @@ export function CheckoutPage() {
           )}
           {step && <p className="muted xsmall center" role="status">{step}</p>}
           <p className="muted xsmall center">{testCode ? t('Test order: no payment page. It goes straight to the order board marked TEST.', 'طلب تجريبي: بدون صفحة دفع. يصل مباشرة إلى لوحة الطلبات بعلامة «تجريبي».') : lang === 'ar' ? 'سيتم تحويلك إلى صفحة الدفع الآمنة.' : 'You will be taken to the secure payment page.'}</p>
-          <WaLink className="btn quiet block" text={t(`Hi Prime Printing, I need help with checkout (${money(total)}).`, `مرحباً برايم للطباعة، أحتاج مساعدة في إتمام الطلب (${money(total)}).`)}>{t('Need help? Ask on WhatsApp', 'تحتاج مساعدة؟ اسألنا عبر واتساب')}</WaLink>
+          <Faq show={['proof', 'ready', 'pay', 'cancel']} />
         </aside>
       </div>
     </form>
@@ -465,7 +493,7 @@ export function ConfirmationPage() {
   ] : [
 
     { h: t('Order received', 'استلمنا طلبك'), p: connected && !paid ? t('Waiting for payment (test site).', 'بانتظار الدفع (موقع تجريبي).') : t('Paid and confirmed.', 'تم الدفع والتأكيد.'), done: true },
-    ...(needsProof ? [{ h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('Sent to your email and WhatsApp, usually the same day.', 'تصلك على الإيميل وواتساب، غالباً في نفس اليوم.') }] : []),
+    ...(needsProof ? [{ h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('On your order page, usually the same day. We email you when it is there.', 'في صفحة طلبك، غالباً في نفس اليوم، ونرسل لك إيميلاً عند جاهزيتها.') }] : []),
     { h: t('In production', 'قيد الإنتاج'), p: o.pickup ? t('We print your order and message you when it is ready to collect.', 'نطبع طلبك ونراسلك عندما يصبح جاهزاً للاستلام.') : t('We print your order, then our driver brings it to you. We message you when it is on the way.', 'نطبع طلبك ثم يوصله مندوبنا إليك، ونراسلك عندما يكون في الطريق.') },
     { h: t('Completed', 'مكتمل'), p: t('We email you once you have it, and we would love your feedback.', 'نراسلك بالبريد بعد استلامك له، ويسعدنا سماع رأيك.') },
   ], [t, o.pickup, needsProof, paid, digitalOrder]);
@@ -525,7 +553,6 @@ export function ConfirmationPage() {
       <div className="btns center">
         <A to="account/orders" className="btn primary">{t('Track my order', 'تتبّع طلبي')}</A>
         <A to="shop" className="btn ghost">{t('Keep shopping', 'متابعة التسوّق')}</A>
-        <WaLink className="btn quiet" text={t(`Hi Prime Printing, about my order ${o.number}.`, `مرحباً برايم للطباعة، بخصوص طلبي ${o.number}.`)}>{t('WhatsApp about this order', 'واتساب بخصوص الطلب')}</WaLink>
       </div>
     </div>
   );

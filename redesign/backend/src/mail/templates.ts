@@ -52,7 +52,7 @@ const ORDER: Record<string, { en: [string, string]; ar: [string, string] }> = {
 const SHOP_WA = '96565068000';
 export const ORDER_TEMPLATES = Object.keys(ORDER);
 
-export function orderMail(template: string, lang: Lang, siteUrl: string, o: { number: string; token: string; name: string; /** download_ready: the names of the files attached to this email */ copies?: string[] }): Mail | null {
+export function orderMail(template: string, lang: Lang, siteUrl: string, o: { number: string; token: string; name: string; /** download_ready: the names of the files attached to this email */ copies?: string[]; /** the shop still waits for the design file */ needsFile?: boolean }): Mail | null {
   const t = ORDER[template]; if (!t) return null;
   const [title, line] = t[lang]; const ar = lang === 'ar';
   const file = template === 'download_ready';
@@ -65,9 +65,30 @@ export function orderMail(template: string, lang: Lang, siteUrl: string, o: { nu
     ? p(ar ? `${copy}يمكنك كذلك تسجيل الدخول إلى حسابك بنفس البريد لتجد ملفك ضمن طلباتك.` : `${copy}You can also log in to your account with this email to find your file under your orders.`)
     : done
     ? p(ar ? 'اضغط الزر أدناه وأرسل لنا رأيك على واتساب. يمكنك أيضاً الرد على هذا البريد.' : 'Tap the button below to send us your feedback on WhatsApp, or simply reply to this email.')
+    : o.needsFile
+    ? p(ar ? '<b>بقي ملف التصميم:</b> ارفعه من صفحة طلبك بالزر أدناه، وتبدأ الطباعة بعد وصوله.' : '<b>We still need your design file:</b> upload it on your order page with the button below. Printing starts once it arrives.')
     : p(ar ? 'لمتابعة طلبك في أي وقت اضغط الزر أدناه.' : 'To follow your order at any time, tap the button below.');
   const body = (ar ? `<p style="margin:0 0 12px">مرحباً ${esc(o.name || '')}،</p>` : `<p style="margin:0 0 12px">Hello ${esc(o.name || '')},</p>`) + p(esc(line)) + card + `<div style="height:8px"></div>` + track;
   return { subject: `${title} · ${o.number}`, html: shell(lang, siteUrl, title, body, done ? { label: ar ? 'شاركنا رأيك' : 'Share your feedback', url: feedback } : { label: file ? (ar ? 'تحميل الملف' : 'Download your file') : ar ? 'تتبّع طلبك' : 'Track your order', url }, { app: true }), text: `${title}\n${line}\n${ar ? 'رقم الطلب' : 'Order'}: ${o.number}\n${done ? `${ar ? 'شاركنا رأيك' : 'Share your feedback'}: ${feedback}` : `${file ? (ar ? 'تحميل الملف' : 'Download your file') : ar ? 'لمتابعة الطلب' : 'Track your order'}: ${url}`}\n${ar ? 'حمّل التطبيق' : 'Get the app'}: ${APP_URL}` };
+}
+
+/** Quotes: "we got your request" and "your price is ready". */
+type QuoteMail = { number: string; token: string; name: string; product: { en: string; ar: string }; qty: number; spec: { value: { en: string; ar: string } }[]; total: number | null; note: string | null; validUntil: string | null; message: string | null };
+export function quoteMail(kind: 'received' | 'ready', lang: Lang, siteUrl: string, q: QuoteMail): Mail {
+  const ar = lang === 'ar', ready = kind === 'ready';
+  const title = ready ? (ar ? 'عرض السعر جاهز' : 'Your quote is ready') : (ar ? 'استلمنا طلب عرض السعر' : 'We received your quote request');
+  const url = `${siteUrl}/#/quote/${encodeURIComponent(q.token)}`;
+  const day = q.validUntil ? new Date(`${q.validUntil}T12:00:00Z`).toLocaleDateString(ar ? 'ar-KW-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const rows = [`<b>${esc(ar ? q.product.ar : q.product.en)}</b> × <span dir="ltr">${q.qty.toLocaleString('en-US')}</span>`, esc(q.spec.map(s => (ar ? s.value.ar : s.value.en)).join(' · ')), ready && q.total != null ? `<span style="font-size:22px;font-weight:700"><span dir="ltr">${q.total.toFixed(3)}</span> ${ar ? 'د.ك' : 'KWD'}</span>` : ''].filter(Boolean);
+  const card = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 14px;background:${PAPER};border-radius:14px"><tr><td style="padding:14px 18px;text-align:${ar ? 'right' : 'left'};line-height:1.8">${rows.join('<br>')}</td></tr></table>`;
+  const body = p(ar ? `مرحباً ${esc(q.name)}،` : `Hello ${esc(q.name)},`) + card
+    + (ready ? (q.note ? p(esc(q.note).replace(/\n/g, '<br>')) : '') + p(ar ? `افتح العرض لقبوله والدفع من الموقع مباشرة.${day ? ` السعر صالح حتى ${day}.` : ''}` : `Open the quote to accept it and pay on the site.${day ? ` The price is valid until ${day}.` : ''}`)
+      : p(ar ? 'نراجع التفاصيل ونرسل لك السعر على هذا البريد. يمكنك متابعة الطلب من الزر أدناه.' : 'We are checking the details and will send the price to this email. You can follow the request with the button below.'));
+  return { subject: `${title} · ${q.number}`, html: shell(lang, siteUrl, title, body, { label: ready ? (ar ? 'افتح العرض وادفع' : 'Open the quote and pay') : (ar ? 'متابعة الطلب' : 'Follow the request'), url }), text: `${title} (${q.number})\n${ar ? q.product.ar : q.product.en} × ${q.qty}${ready && q.total != null ? `\n${q.total.toFixed(3)} KWD` : ''}\n${url}` };
+}
+export function staffQuoteMail(siteUrl: string, q: QuoteMail & { email: string; phone: string }): Mail {
+  const body = p(`<b>${esc(q.product.en)}</b> × ${q.qty.toLocaleString('en-US')}`) + (q.spec.length ? p(esc(q.spec.map(s => s.value.en).join(' · '))) : '') + (q.message ? `<div dir="auto" style="white-space:pre-wrap;margin:0 0 12px;padding:12px 16px;background:${PAPER};border-radius:12px">${esc(q.message)}</div>` : '') + p(`${esc(q.name)} · <span dir="ltr">${esc(q.phone)}</span> · ${esc(q.email)}`);
+  return { subject: `Quote request ${q.number}: ${q.product.en} × ${q.qty}`.replace(/[\r\n]+/g, ' ').slice(0, 180), html: shell('en', siteUrl, `Quote request ${q.number}`, body, { label: 'Answer with a price', url: `${siteUrl}/admin/#/quotes` }), text: `Quote request ${q.number}\n${q.product.en} × ${q.qty}\n${q.message ?? ''}\n${q.name} ${q.phone} ${q.email}\n${siteUrl}/admin/#/quotes`, replyTo: q.email };
 }
 
 /** The "new order" email for the shop owner: who ordered, what, how much, how it was paid, and a link to manage it. English first, Arabic labels beside. */

@@ -1,0 +1,106 @@
+// Quotes asked for on the site, and proofs on the customer's order page (npm run test:db).
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createPool, withTx } from '../../src/db/pool.ts';
+import { buildApp } from '../../src/http/app.ts';
+import { hashPassword } from '../../src/auth/password.ts';
+import { localStore } from '../../src/storage.ts';
+import { advance, simulatePaid } from '../../src/orderFlow.ts';
+import type { Mail } from '../../src/mail/templates.ts';
+import { ensureSeed } from './seed.ts';
+
+const url = process.env.DATABASE_URL, pool = url ? createPool(url) : null, skip = !url && 'DATABASE_URL not set (run npm run test:db)';
+const dir = mkdtempSync(join(tmpdir(), 'prime-quotes-'));
+const sent: { to: string | string[]; mail: Mail }[] = [];
+let app: ReturnType<typeof buildApp>, owner = '', worker = '';
+const call = async (method: string, path: string, body?: unknown, cookie?: string) => { const r = await app.request(path, { method, headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) as any }; };   // eslint-disable-line @typescript-eslint/no-explicit-any
+const contact = { email: 'quote-buyer@example.com', name: 'Quote Buyer', phone: '+96555501234' };
+const ask = (over: object = {}) => call('POST', '/quotes', { ...contact, language: 'en', message: 'Gold foil on the lid', line: { productId: 1, qty: 5000, options: { sides: 's1', finish: 'none' } }, ...over });
+const order = (lines: unknown[], over: object = {}) => call('POST', '/orders', { contact, paymentMethod: 'knet', lines, delivery: { method: 'pickup' }, ...over });
+
+before(async () => {
+  if (!pool) return;
+  await ensureSeed(pool);
+  for (const [e, role] of [['q-owner@example.com', 'owner'], ['q-staff@example.com', 'employee']]) await pool.query('INSERT INTO staff (id, email, name, role, password_hash) VALUES ($5,$1,$2,$3,$4) ON CONFLICT (email) DO NOTHING', [e, 'Q', role, await hashPassword('a-long-password'), role === 'owner' ? 9001 : 9002]);
+  const mail = { flush: async () => 0, send: async (to: string | string[], m: Mail) => { sent.push({ to, mail: m }); return 'x'; } };
+  app = buildApp({ pool, mailer: { sendLoginCode: async () => {} }, apple: { verify: async () => { throw new Error('no'); } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'p', sessionDays: 30, rateLimit: false, trustProxy: false, orderFileStore: localStore(dir), mail: mail as never, marketing: { siteUrl: 'https://shop.test' } } } as never);
+  const login = async (email: string) => (await app.request('/staff/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'a-long-password' }) })).headers.get('set-cookie')!.split(';')[0];
+  owner = await login('q-owner@example.com'); worker = await login('q-staff@example.com');
+});
+after(async () => { await pool?.query("DELETE FROM staff WHERE email LIKE 'q-%@example.com'").catch(() => undefined); await pool?.end(); rmSync(dir, { recursive: true, force: true }); });
+
+test('a quote: asked, answered, paid through the normal checkout at the quoted price, once', { skip }, async () => {
+  const r = await ask(); assert.equal(r.status, 201);
+  const token = r.body.quote.token as string;
+  assert.ok(sent.some(s => s.to === contact.email && s.mail.html.includes(`https://shop.test/#/quote/${token}`)));
+  assert.ok(sent.some(s => Array.isArray(s.to) && s.mail.subject.includes('Quote request') && s.mail.html.includes('Gold foil on the lid')));
+  assert.deepEqual([(await call('GET', `/quotes/${token}`)).body.quote.state, (await call('GET', `/quotes/${token}`)).body.quote.total], ['open', null]);
+  assert.equal((await order([{ productId: 1, qty: 5000, quote: token }])).status >= 400, true);           // no price yet
+
+  assert.equal((await call('GET', '/staff/quotes', undefined, worker)).status, 403);
+  const row = (await call('GET', '/staff/quotes', undefined, owner)).body.quotes.find((q: { token: string }) => q.token === token);
+  assert.equal(row.message, 'Gold foil on the lid');
+  sent.length = 0;
+  assert.equal((await call('POST', `/staff/quotes/${row.id}/answer`, { total: 180.5, note: 'Includes foil', days: 7 }, owner)).body.mailed, true);
+  assert.ok(sent[0].mail.html.includes('180.500') && sent[0].mail.html.includes('Includes foil'));
+
+  // the browser cannot change the product, the quantity or the price; discount codes do not touch it
+  const price = await call('POST', '/price', { lines: [{ productId: 1, qty: 1, quote: token }], delivery: 'pickup' });
+  assert.equal(price.body.totals.total, 180.5);
+  const o = await order([{ productId: 1, qty: 1, artwork: 'later', quote: token }]); assert.equal(o.status, 201);
+  assert.equal(o.body.order.total, 180.5);
+  const item = (await pool!.query('SELECT qty, line_total::float8 AS t, spec FROM order_items WHERE order_id = $1', [o.body.order.orderId])).rows[0];
+  assert.deepEqual([item.qty, item.t], [5000, 180.5]);
+  assert.ok(JSON.stringify(item.spec).includes(row.number) && JSON.stringify(item.spec).includes('Gold foil'));
+  assert.equal((await order([{ productId: 1, qty: 1, quote: token }, { productId: 1, qty: 1, quote: token }])).status >= 400, true);   // not twice in one cart
+
+  await withTx(pool!, db => simulatePaid(db, o.body.order.orderId));
+  assert.equal((await call('GET', `/quotes/${token}`)).body.quote.state, 'paid');
+  assert.equal((await order([{ productId: 1, qty: 1, quote: token }])).status >= 400, true);
+});
+
+test('an expired or declined quote cannot be bought; a wrong token or a bad phone is refused', { skip }, async () => {
+  const token = (await ask()).body.quote.token as string;
+  const id = (await call('GET', '/staff/quotes', undefined, owner)).body.quotes.find((q: { token: string }) => q.token === token).id;
+  await call('POST', `/staff/quotes/${id}/answer`, { total: 90, days: 1 }, owner);
+  await pool!.query("UPDATE quote_requests SET valid_until = current_date - 3 WHERE id = $1", [id]);
+  assert.equal((await call('GET', `/quotes/${token}`)).body.quote.state, 'expired');
+  assert.ok((await order([{ productId: 1, qty: 1, quote: token }])).status >= 400);
+  assert.equal((await call('POST', `/staff/quotes/${id}/decline`, {}, owner)).body.ok, true);
+  assert.equal((await call('GET', `/quotes/${token}`)).body.quote.state, 'declined');
+  assert.equal((await call('GET', '/quotes/nope')).status, 404);
+  assert.ok((await order([{ productId: 1, qty: 1, quote: 'nope' }])).status >= 400);
+  assert.equal((await ask({ phone: '123' })).status, 400);
+});
+
+test('a proof: sent from the back office, seen on the order page, changes asked, approved; printing waits for the answer', { skip }, async () => {
+  const o = (await order([{ productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }])).body.order, t = `?token=${o.accessToken}`;
+  await withTx(pool!, db => simulatePaid(db, o.orderId));
+  const { default: sharp } = await import('sharp');
+  const png = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#123456' } }).png().toBuffer();
+  const send = async () => {
+    const p = await call('POST', `/staff/orders/${o.orderId}/proof/prepare`, { fileName: 'proof.png', size: png.length, contentType: 'image/png' }, worker); assert.equal(p.status, 200);
+    assert.equal((await app.request(p.body.upload.url, { method: 'PUT', headers: { ...p.body.upload.headers, cookie: worker }, body: new Uint8Array(png) })).status, 200);
+    return call('POST', `/staff/orders/${o.orderId}/proof`, { storageKey: p.body.key }, worker);
+  };
+  assert.equal((await call('GET', `/orders/${o.number}/proof/image${t}`)).status, 404);
+  assert.equal((await send()).body.version, 1);
+  const view = async () => (await call('GET', `/orders/${o.number}${t}`)).body.order;
+  assert.deepEqual([(await view()).stage, (await view()).proof.status], ['new', 'sent']);                   // still in Received, so it stays on the board
+  assert.equal((await app.request(`/orders/${o.number}/proof/image${t}`)).headers.get('content-type'), 'image/jpeg');
+  assert.equal((await app.request(`/orders/${o.number}/proof/image?token=wrong`)).status, 404);
+  const who = { kind: 'staff', id: 1, role: 'owner' } as never;
+  await assert.rejects(withTx(pool!, db => advance(db, who, o.orderId, { expectedStage: 'new' })), /has not approved/);
+  assert.ok((await call('POST', `/orders/${o.number}/proof${t}`, { decision: 'changes' })).status >= 400);  // say what to change
+  assert.equal((await call('POST', `/orders/${o.number}/proof${t}`, { decision: 'changes', comment: 'Bigger logo' })).status, 200);
+  assert.equal((await call('GET', `/staff/orders/${o.orderId}/proofs`, undefined, worker)).body.proofs[0].comment, 'Bigger logo');
+  assert.equal((await send()).body.version, 2);
+  assert.equal((await call('POST', `/orders/${o.number}/proof${t}`, { decision: 'approved' })).status, 200);
+  assert.equal((await view()).proof.status, 'approved');
+  assert.ok((await call('POST', `/orders/${o.number}/proof${t}`, { decision: 'approved' })).status >= 400); // answered already
+  await withTx(pool!, db => advance(db, who, o.orderId, { expectedStage: 'new' }));
+  assert.ok((await call('POST', `/staff/orders/${o.orderId}/proof`, { storageKey: 'orders/999/proof/x.png' }, worker)).status >= 400);
+});

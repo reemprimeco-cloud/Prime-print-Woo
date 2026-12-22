@@ -1,5 +1,6 @@
 import type { Db } from './db/types.ts';
 import { loadCatalog } from './catalog.ts';
+import { applyQuotes } from './quotes.ts';
 import { PricingError, kwd, priceCart, type CouponRow, type OrderLineInput } from './pricing/index.ts';
 
 export type OrderErrorCode = 'BAD_CONTACT' | 'BAD_ADDRESS' | 'BAD_DELIVERY' | 'BAD_PAYMENT' | 'NO_DELIVERY_RATE';
@@ -70,10 +71,12 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
   } else if (input.delivery.method !== 'pickup' && input.delivery.method !== 'digital') throw new OrderError('BAD_DELIVERY', 'Choose delivery or pickup', 'delivery');
 
   // 2. catalogue and price, from the database, never from the browser
+  const quoted = await applyQuotes(db, input.lines);   // accepted quotes: product, choices and price come from the quote
+  input = { ...input, lines: quoted.lines };
   const catalog = await loadCatalog(db, [...new Set(input.lines.map(l => l.productId))]);
   const rate = input.delivery.method === 'pickup' || input.delivery.method === 'digital' ? 'pickup' as const : await deliveryRate(db);
   const coupon = await loadCoupon(db, clean(input.couponCode), input.customerId ?? null, email);
-  const priced = priceCart(catalog, input.lines, { coupon, delivery: rate, now });
+  const priced = priceCart(catalog, input.lines, { coupon, delivery: rate, now, fixed: quoted.fixed });
 
   // 3. proof is optional: required by the product, by the customer's request, or by a store-wide setting
   const setting = (await db.query<{ value: { proof_on_every_order?: boolean } }>("SELECT value FROM settings WHERE key = 'orders'")).rows[0]?.value;
@@ -94,7 +97,7 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
 
   for (let i = 0; i < input.lines.length; i++) {
     const l = input.lines[i], p = catalog.get(l.productId)!, pl = priced.lines[i];
-    const spec = await specOf(db, l);
+    const spec: Awaited<ReturnType<typeof specOf>> = quoted.specs[i] ?? await specOf(db, l);
     for (const x of pl.lines.filter(x => (p.extras ?? []).some(f => (f.label.en || f.label.ar) === x.group))) {   // what the customer filled in for the extra fields
       const f = (p.extras ?? []).find(f => (f.label.en || f.label.ar) === x.group)!; const opt = f.options?.find(o => (o.label.en || o.label.ar) === x.value);
       spec.push({ group: { en: f.label.en || f.label.ar, ar: f.label.ar || f.label.en }, value: opt ? { en: opt.label.en || opt.label.ar, ar: opt.label.ar || opt.label.en } : { en: x.value, ar: x.value } });
@@ -106,6 +109,7 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
   }
   await db.query(`INSERT INTO payments (order_id, method, gateway, status, amount, amount_kwd) VALUES ($1,$2,$3,'pending',$4,$4)`,
     [o.id, input.paymentMethod, input.paymentMethod === 'deema' ? 'deema' : 'upayments', priced.total]);
+  for (const l of input.lines) if (l.quote) await db.query("UPDATE quote_requests SET converted_order_id = $2, status = 'quoted' WHERE token = $1", [l.quote, o.id]);
   await db.query(`INSERT INTO order_events (order_id, actor_customer, kind, to_stage, note) VALUES ($1,$2,'created','new',NULL)`, [o.id, input.customerId ?? null]);
 
   return { orderId: o.id, number: o.number, accessToken: o.access_token, subtotal: priced.subtotal, discount: priced.discount, delivery: priced.delivery, total: priced.total, proofRequired, duplicate: false };

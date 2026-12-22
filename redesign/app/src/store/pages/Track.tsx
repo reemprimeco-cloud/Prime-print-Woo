@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, Check } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, FileUp } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { ApiError, api } from '../../shared/api';
 import { go } from '../../shared/router';
@@ -9,10 +9,10 @@ import { SendLaterBox } from '../SendLater';
 import { A, DownloadList, type DownloadItem } from '../ui';
 
 type View = {
-  number: string; stage: string; flow: string[]; deliveryMethod: 'delivery' | 'pickup' | 'digital'; proof: { required: boolean; status: string };
+  number: string; stage: string; flow: string[]; deliveryMethod: 'delivery' | 'pickup' | 'digital'; proof: { required: boolean; status: string; version: number | null; comment: string | null; pdf: boolean };
   totals: { subtotal: number; discount: number; delivery: number; total: number }; payment: { method: string; status: string } | null;
   downloads?: DownloadItem[];
-  items: { id: number; canUpload: boolean; files: { name: string; expired: boolean; expiresAt: string }[]; name: { en: string; ar: string }; qty: number; total: number; spec: { group: { en: string; ar: string }; value: { en: string; ar: string } }[] }[];
+  items: { id: number; canUpload: boolean; takesFile?: boolean; files: { name: string; expired: boolean; expiresAt: string }[]; name: { en: string; ar: string }; qty: number; total: number; spec: { group: { en: string; ar: string }; value: { en: string; ar: string } }[] }[];
 };
 const LABEL: Record<string, { en: string; ar: string }> = {
   new: { en: 'Order received', ar: 'استلمنا الطلب' }, artwork: { en: 'Artwork check', ar: 'مراجعة الملف' }, proof: { en: 'Proof for your approval', ar: 'بروفة لموافقتك' },
@@ -56,6 +56,34 @@ function ArtworkBox({ number, token, item, onDone }: { number: string; token: st
   );
 }
 
+/** The proof, on the order page itself: look at it, approve it or say what to change. */
+function ProofBox({ number, token, proof, busy, onDecide }: { number: string; token: string; proof: View['proof']; busy: boolean; onDecide: (b: { decision: 'approved' | 'changes'; comment?: string }) => Promise<void> }) {
+  const { t } = useLang();
+  const [edit, setEdit] = useState(false);
+  const [text, setText] = useState('');
+  const base = `/orders/${encodeURIComponent(number)}/proof`, q = `?token=${encodeURIComponent(token)}&v=${proof.version}`;
+  const waiting = proof.status === 'sent';
+  return (
+    <section className="co-sec proof" aria-label={t('Your proof', 'البروفة')}>
+      <h2>{waiting ? t('Your proof is ready', 'بروفتك جاهزة') : t('Your proof', 'البروفة')}</h2>
+      <a href={`${base}/file${q}`} className="proof-img" aria-label={t('Open the proof', 'افتح البروفة')}><img src={`${base}/image${q}`} alt={t('Proof of your design', 'بروفة تصميمك')} /></a>
+      <a href={`${base}/file${q}`} className="link small">{proof.pdf ? t('Download the PDF', 'تحميل ملف PDF') : t('Download full size', 'تحميل بالحجم الكامل')}</a>
+      {waiting ? <>
+        <p className="muted small">{t('Check the text, colours and size. We print after you approve.', 'راجع النصوص والألوان والمقاس. نطبع بعد موافقتك.')}</p>
+        {!edit ? <div className="btns">
+          <button type="button" className="btn primary" disabled={busy} onClick={() => { void onDecide({ decision: 'approved' }); }}><Check size={16} />{t('Approve', 'أوافق')}</button>
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => setEdit(true)}>{t('I want a change', 'أريد تعديلاً')}</button>
+        </div> : <form className="field" onSubmit={e => { e.preventDefault(); if (text.trim()) void onDecide({ decision: 'changes', comment: text.trim() }); }}>
+          <label htmlFor="pf-c">{t('What should we change?', 'ما الذي تريد تعديله؟')}</label>
+          <textarea id="pf-c" rows={3} maxLength={1000} value={text} onChange={e => setText(e.target.value)} autoFocus />
+          <div className="btns"><button type="submit" className="btn primary" disabled={busy || !text.trim()}>{t('Send', 'إرسال')}</button><button type="button" className="btn ghost" onClick={() => setEdit(false)}>{t('Back', 'رجوع')}</button></div>
+        </form>}
+      </> : proof.status === 'approved' ? <p className="ok-note"><CheckCircle2 size={16} />{t('You approved this proof.', 'اعتمدت هذه البروفة.')}</p>
+        : <p className="muted small">{t('You asked for a change. The new proof will appear here.', 'طلبت تعديلاً، وستظهر البروفة الجديدة هنا.')}{proof.comment && <> <bdi>«{proof.comment}»</bdi></>}</p>}
+    </section>
+  );
+}
+
 /** Follow an order with the link from the confirmation: no account needed. */
 export default function TrackPage({ number, token }: { number: string; token: string }) {
   const { t, lang } = useLang();
@@ -78,12 +106,8 @@ export default function TrackPage({ number, token }: { number: string; token: st
           {v.flow.map((s, i) => <li key={s} className={i < idx ? 'done' : i === idx ? 'now' : ''} aria-current={i === idx ? 'step' : undefined}><span>{i < idx ? <Check size={14} /> : i + 1}</span>{lang === 'ar' ? LABEL[s]?.ar : LABEL[s]?.en}</li>)}
         </ol>
       )}
-      {v.stage === 'proof' && (
-        <div className="test-box"><b>{t('Your proof is ready', 'بروفتك جاهزة')}</b>
-          <p>{t('Approve it so we can start printing, or tell us what to change.', 'اعتمدها لنبدأ الطباعة، أو أخبرنا بما يجب تعديله.')}</p>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => act('proof', { decision: 'approved' })}>{t('Approve proof', 'اعتماد البروفة')}</button>
-        </div>
-      )}
+      {v.proof.version && v.stage !== 'cancelled' && <ProofBox number={number} token={token} proof={v.proof} busy={busy} onDecide={body => act('proof', body)} />}
+      {v.payment?.status === 'paid' && v.items.some(i => i.canUpload && i.takesFile && !i.files.length) && <div className="info-card" role="status"><FileUp size={20} /><div><b>{t('Your design file is still needed', 'بقي ملف التصميم')}</b><p className="muted small">{t('Upload it below, next to the product. Printing starts once it arrives.', 'ارفعه أدناه بجانب المنتج. تبدأ الطباعة بعد وصوله.')}</p></div></div>}
       {v.downloads && v.downloads.length > 0 && <DownloadList items={v.downloads} />}
       <section className="co-sec">
         {v.items.map((i, k) => (

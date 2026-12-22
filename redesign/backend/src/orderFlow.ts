@@ -127,11 +127,11 @@ export async function sendProof(db: Db, actor: Actor, orderId: number, storageKe
   const a = staff(actor);
   if (!can(a.role, 'orders.update')) throw new FlowError('FORBIDDEN', 'You cannot change orders');
   const o = await lock(db, orderId);
-  if (!['new', 'artwork', 'proof'].includes(o.stage)) throw new FlowError('BAD_TRANSITION', 'A proof is sent before production starts');
+  if (!['new', 'artwork', 'proof', 'approved'].includes(o.stage)) throw new FlowError('BAD_TRANSITION', 'A proof is sent before production starts');
   const v = (await db.query<{ v: number }>('SELECT coalesce(max(version), 0) + 1 AS v FROM proofs WHERE order_id = $1', [o.id])).rows[0].v;
   await db.query("INSERT INTO proofs (order_id, version, storage_key, status) VALUES ($1,$2,$3,'sent')", [o.id, v, storageKey]);
-  await db.query("UPDATE orders SET proof_required = true, proof_status = 'sent', stage = 'proof' WHERE id = $1", [o.id]);
-  await event(db, o, a, 'proof_sent', { from: o.stage, to: 'proof', data: { version: v } });
+  await db.query("UPDATE orders SET proof_required = true, proof_status = 'sent', stage = 'new' WHERE id = $1", [o.id]);
+  await event(db, o, a, 'proof_sent', { from: o.stage, to: 'new', data: { version: v } });   // the order stays in Received; printing is held until the customer answers
   await notify(db, o, 'proof_ready');
   return { version: v };
 }
@@ -140,12 +140,12 @@ export async function sendProof(db: Db, actor: Actor, orderId: number, storageKe
 export async function decideProof(db: Db, actor: Actor, orderId: number, decision: 'approved' | 'changes', comment?: string) {
   const o = await lock(db, orderId);
   if (actor.kind === 'customer' ? !owns(actor, o) : !can(actor.role, 'orders.update')) throw new FlowError('FORBIDDEN', 'You cannot decide this proof');
-  if (o.stage !== 'proof') throw new FlowError('BAD_TRANSITION', 'There is no proof waiting for a decision');
+  if (o.proof_status !== 'sent' || !['new', 'artwork', 'proof'].includes(o.stage)) throw new FlowError('BAD_TRANSITION', 'There is no proof waiting for a decision');
   if (decision === 'changes' && !comment?.trim()) throw new FlowError('NOTE_REQUIRED', 'Say what should change');
   await db.query("UPDATE proofs SET status = $2, customer_comment = $3, decided_at = now() WHERE order_id = $1 AND version = (SELECT max(version) FROM proofs WHERE order_id = $1)", [o.id, decision, comment ?? null]);
-  const to: Stage = decision === 'approved' ? 'approved' : 'new';   // changes asked: back to Received until the next proof
+  const to: Stage = 'new';
   await db.query('UPDATE orders SET proof_status = $2, stage = $3 WHERE id = $1', [o.id, decision, to]);
-  await event(db, o, actor, decision === 'approved' ? 'proof_approved' : 'proof_changes', { from: 'proof', to, note: comment, data: actor.kind === 'staff' ? { onBehalfOfCustomer: true } : undefined });
+  await event(db, o, actor, decision === 'approved' ? 'proof_approved' : 'proof_changes', { from: o.stage, to, note: comment, data: actor.kind === 'staff' ? { onBehalfOfCustomer: true } : undefined });
 }
 
 /** Owner cancels any open order. A customer can cancel their own order only while it is still Received. */

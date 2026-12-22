@@ -82,12 +82,13 @@ export async function customerOrderView(db: Db, o: OrderRow) {
     `SELECT i.product_name_en AS name_en, i.product_name_ar AS name_ar, d.token, d.max_downloads - d.used AS left, d.expires_at, p.digital->>'fileName' AS file, p.digital->>'storageKey' IS NOT NULL AS ready
        FROM downloads d JOIN order_items i ON i.id = d.order_item_id JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY i.position`, [o.id])).rows : [];
   const events = (await db.query<{ at: Date; kind: string; to_stage: string | null }>('SELECT at, kind, to_stage FROM order_events WHERE order_id = $1 AND kind = ANY($2) ORDER BY at, id', [o.id, CUSTOMER_EVENTS])).rows;
+  const proof = (await db.query<{ version: number; status: string; customer_comment: string | null; storage_key: string }>('SELECT version, status, customer_comment, storage_key FROM proofs WHERE order_id = $1 ORDER BY version DESC LIMIT 1', [o.id])).rows[0];
   return {
     number: o.number, stage: o.stage, flow: flowFor({ proofRequired: o.proof_required, deliveryMethod: o.delivery_method }),
-    deliveryMethod: o.delivery_method, address: o.address_snapshot, proof: { required: o.proof_required, status: o.proof_status },
+    deliveryMethod: o.delivery_method, address: o.address_snapshot, proof: { required: o.proof_required, status: o.proof_status, version: proof?.version ?? null, comment: proof?.customer_comment ?? null, pdf: /\.pdf$/i.test(proof?.storage_key ?? '') },
     totals: { subtotal: o.subtotal, discount: o.discount, delivery: o.delivery_fee, total: o.total }, placedAt: o.placed_at, eta: o.eta,
     payment: pay ? { method: pay.method, status: pay.status } : null,
-    items: items.map(i => ({ id: i.id, canUpload: i.kind !== 'digital' && i.takes_file && UPLOAD_STAGES.includes(o.stage), files: files.filter(f => f.order_item_id === i.id).map(f => ({ name: f.original_name, expired: !!f.purged_at, expiresAt: f.expires_at })), name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, unitPrice: i.unit_price, total: i.line_total, spec: i.spec, artwork: i.artwork_kind })),
+    items: items.map(i => ({ id: i.id, canUpload: i.kind !== 'digital' && i.takes_file && UPLOAD_STAGES.includes(o.stage), takesFile: i.artwork_kind === 'later', files: files.filter(f => f.order_item_id === i.id).map(f => ({ name: f.original_name, expired: !!f.purged_at, expiresAt: f.expires_at })), name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, unitPrice: i.unit_price, total: i.line_total, spec: i.spec, artwork: i.artwork_kind })),
     downloads: dl.map(d => ({ name: { en: d.name_en, ar: d.name_ar ?? d.name_en }, file: d.file, ready: d.ready, url: `/downloads/${d.token}`, remaining: Math.max(0, d.left), expiresAt: d.expires_at, expired: d.expires_at.getTime() < Date.now() })),
     timeline: events.map(e => ({ at: e.at, kind: e.kind, stage: e.to_stage })),
   };

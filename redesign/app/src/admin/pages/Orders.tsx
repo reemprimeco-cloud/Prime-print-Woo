@@ -1,5 +1,6 @@
 import { InvoiceDoc } from '../InvoiceDoc';
 import { OrderDigitalFiles } from '../DigitalFile';
+import ProofCard from '../ProofCard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, XCircle, Copy, Ruler } from 'lucide-react';
@@ -258,7 +259,7 @@ function OrderView({ o }: { o: Order }) {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { moveOrder, queueMoves, addNote, cancelOrder, removeOrder, markPaid, notify, can, customerOf, live } = useAdmin();
+  const { moveOrder, queueMoves, addNote, cancelOrder, removeOrder, markPaid, notify, can, customerOf, live, refresh } = useAdmin();
   const [cancelReason, setCancelReason] = useState('');
   const [payNote, setPayNote] = useState('');
   const c = customerOf(o);
@@ -278,7 +279,7 @@ function OrderView({ o }: { o: Order }) {
   const timeline = [
     { at: o.created, l: t('Order placed and paid', 'تم الطلب والدفع') + ` · ${tx(PAY[o.payment.method])}` },
     ...(idx >= 1 ? [{ at: o.created, l: t('Artwork received', 'استلام ملف التصميم') }] : []),
-    ...(o.proof !== 'none' ? [{ at: o.created, l: t('Proof sent on WhatsApp and email', 'أُرسلت البروفة على واتساب والإيميل') }] : []),
+    ...(o.proof !== 'none' ? [{ at: o.created, l: t('Proof sent to the customer', 'أُرسلت البروفة للعميل') }] : []),
     ...(o.proof === 'changes' ? [{ at: o.created, l: t('Customer asked for changes', 'طلب العميل تعديلاً') }] : []),
     ...(o.proof === 'approved' ? [{ at: o.created, l: t('Customer approved the proof', 'وافق العميل على البروفة') }] : []),
     ...o.notes.map(n => ({ at: n.at, l: `${n.by}: ${n.text}` })),
@@ -353,6 +354,7 @@ function OrderView({ o }: { o: Order }) {
           </Card>
 
           {live && can('products.edit') && <OrderDigitalFiles productIds={o.items.map(i => Number(i.productId))} />}
+          {live && o.shipping.method !== 'digital' && <ProofCard orderId={o.id} canSend={can('orders.update') && o.stage === 'new'} onChange={() => { void refresh(); }} />}
           {live && <OrderFiles orderId={o.id} />}
 
 

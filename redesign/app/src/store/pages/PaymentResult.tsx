@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Clock } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, FileUp } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { ApiError, api } from '../../shared/api';
 import { go } from '../../shared/router';
@@ -7,7 +7,7 @@ import { payOnline } from '../../shared/config';
 import { track } from '../../shared/track';
 import { A } from '../ui';
 
-type View = { number: string; stage: string; deliveryMethod: string; totals: { total: number }; payment: { status: string } | null; items: { name: { en: string; ar: string }; qty: number }[] };
+type View = { number: string; stage: string; deliveryMethod: string; totals: { total: number }; payment: { status: string } | null; items: { name: { en: string; ar: string }; qty: number; canUpload?: boolean; takesFile?: boolean; files?: unknown[] }[] };
 
 /** Where the gateway sends the customer back. The server has already asked the gateway; this page shows what it found and keeps checking while it is unclear. */
 export default function PaymentResultPage({ number, token, result }: { number: string; token: string; result?: string }) {
@@ -46,7 +46,9 @@ export default function PaymentResultPage({ number, token, result }: { number: s
       {paid ? <>
         <p className="ok-note"><CheckCircle2 size={16} />{t('Thank you. We have your payment and your order is moving.', 'شكراً لك. استلمنا الدفع وبدأنا العمل على طلبك.')}</p>
         <ul className="muted small">{v.items.map((i, k) => <li key={k}>{tx(i.name)} × {i.qty}</li>)}</ul>
-        <A to={`track/${v.number}/${token}`} className="btn primary lg">{t('Track this order', 'تتبّع هذا الطلب')}</A>
+        {v.items.some(i => i.canUpload && i.takesFile && !i.files?.length)
+          ? <div className="info-card"><FileUp size={20} /><div><b>{t('One thing left: your design file', 'بقي شيء واحد: ملف التصميم')}</b><p className="muted small">{t('Upload it now or later from your order page. The link is in your email too.', 'ارفعه الآن أو لاحقاً من صفحة طلبك. الرابط في إيميلك أيضاً.')}</p><A to={`track/${v.number}/${token}`} className="btn primary">{t('Upload my file', 'ارفع ملفي')}</A></div></div>
+          : <A to={`track/${v.number}/${token}`} className="btn primary lg">{t('Track this order', 'تتبّع هذا الطلب')}</A>}
       </> : result === 'failed' ? <>
         <p className="field-err" role="alert"><AlertCircle size={14} />{t('The payment was cancelled or declined. Nothing was charged. Your order is saved, so you can try again.', 'أُلغي الدفع أو رُفض ولم يُخصم أي مبلغ. طلبك محفوظ ويمكنك المحاولة مرة أخرى.')}</p>
         <div className="btns"><button type="button" className="btn primary" onClick={retry}>{t('Try paying again', 'حاول الدفع مرة أخرى')}</button><A to={`track/${v.number}/${token}`} className="btn ghost">{t('Track this order', 'تتبّع هذا الطلب')}</A></div>

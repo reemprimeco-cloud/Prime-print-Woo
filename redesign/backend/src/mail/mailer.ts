@@ -4,6 +4,7 @@ import { LOGO_CID, LOGO_PNG_BASE64 } from './logo.ts';
 import { loginCodeMail, orderMail, staffOrderMail, type Lang, type Mail } from './templates.ts';
 import { buildInvoicePdf, loadInvoiceData } from '../invoice/pdf.ts';
 import type { FileStore } from '../storage.ts';
+import { ARTWORK_STATE } from '../artworkNeed.ts';
 
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;   // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -110,7 +111,8 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
       let sent = 0, failed = 0;
       for (const r of rows) {
         const copies = r.template === 'download_ready' ? await digitalCopies(r.order_id) : [];
-        const mail = r.email ? orderMail(r.template, r.language, o.siteUrl, { number: r.number, token: r.token, name: r.name, copies: copies.map(x => x.filename) }) : null;
+        const needsFile = r.template === 'payment_received' && !!(await o.pool.query(`SELECT 1 FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND (${ARTWORK_STATE}) = 'later' LIMIT 1`, [r.order_id])).rowCount;
+        const mail = r.email ? orderMail(r.template, r.language, o.siteUrl, { number: r.number, token: r.token, name: r.name, copies: copies.map(x => x.filename), needsFile }) : null;
         const inv = r.first ? await invoice(r.number) : null;   // the invoice goes to the customer and to the owners
         if (mail) mail.attachments = [...(inv ? [{ filename: `invoice-${r.number}.pdf`, content: inv.pdf.toString('base64') }] : []), ...copies];
         if (!mail || !r.email) { await o.pool.query("UPDATE notifications SET status = 'failed', error = $2 WHERE id = $1", [r.id, r.email ? 'unknown template' : 'no email address']); failed++; continue; }

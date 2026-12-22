@@ -1,3 +1,6 @@
+import { answerQuote, applyQuotes, createQuote, declineQuote, quoteByToken, staffQuotes } from '../quotes.ts';
+import { reverseGeocode } from '../geo.ts';
+import { quoteMail, staffQuoteMail, type Mail } from '../mail/templates.ts';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z, ZodError } from 'zod';
@@ -85,6 +88,8 @@ const line = z.object({
   sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional() }).optional(),
   diecut: z.object({ w: z.number(), h: z.number(), lamination: z.enum(['', 'matt', 'gloss']).optional(), sides: z.enum(['single', 'double']).optional(), shape: z.string().max(30).optional() }).optional(),
   artwork: z.enum(['uploaded', 'designer', 'later']).optional(),
+  /** The secret of an answered quote: the server takes the product, choices and price from it. */
+  quote: z.string().max(60).optional(),
 }).strict();
 const address = z.object({
   governorateId: z.number().int(), areaId: z.number().int(), block: z.string().max(20), street: z.string().max(100), avenue: z.string().max(50).optional(), house: z.string().max(30).optional(),
@@ -107,13 +112,13 @@ const orderBody = z.object({
 }).strict();
 
 /** A small preview of a stored file: a picture, or page 1 of a PDF / PDF-compatible .ai, as a JPEG at most 480 px. Made on request, never kept. */
-async function fileThumb(st: FileStore, key: string) {
+async function fileThumb(st: FileStore, key: string, max = 480) {
   const data = await st.read(key, 60 * 1024 * 1024);
   if (!data) throw new FlowError('NOT_FOUND', 'The file is missing or too large to preview');
   try {
     const { default: sharp } = await import('sharp');
-    const src = data.subarray(0, 1024).indexOf('%PDF') >= 0 ? await (await import('../pdfRaster.ts')).pdfFirstPagePng(data, 640) : data;
-    const out = await sharp(src, { limitInputPixels: 200_000_000 }).rotate().resize(480, 480, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 78 }).toBuffer();
+    const src = data.subarray(0, 1024).indexOf('%PDF') >= 0 ? await (await import('../pdfRaster.ts')).pdfFirstPagePng(data, Math.max(640, max)) : data;
+    const out = await sharp(src, { limitInputPixels: 200_000_000 }).rotate().resize(max, max, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 78 }).toBuffer();
     return new Response(new Uint8Array(out), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=3600' } });
   } catch { throw new FlowError('NOT_FOUND', 'No preview for this file type'); }
 }
@@ -136,7 +141,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       const sameOrigin = (() => { try { return !!origin && new URL(origin).host === c.req.header('host'); } catch { return false; } })();   // site and API served together
       if (origin && !sameOrigin && !config.allowedOrigins.includes(origin)) return c.json({ error: 'BAD_ORIGIN', message: 'Request not allowed from this origin' }, 403);
       const ct = c.req.header('content-type') ?? '';
-      const rawUpload = c.req.method === 'PUT' && (/^\/staff\/products\/\d+\/digital-file\/content$/.test(c.req.path) || /^\/orders\/[\w-]+\/items\/\d+\/files\/content$/.test(c.req.path) || c.req.path === '/uploads/content') && c.req.header('x-prime-upload') === '1';   // a custom header cannot be sent cross-site without a CORS preflight, so this is as safe as JSON-only
+      const rawUpload = c.req.method === 'PUT' && (/^\/staff\/products\/\d+\/digital-file\/content$/.test(c.req.path) || /^\/staff\/orders\/\d+\/proof\/content$/.test(c.req.path) || /^\/orders\/[\w-]+\/items\/\d+\/files\/content$/.test(c.req.path) || c.req.path === '/uploads/content') && c.req.header('x-prime-upload') === '1';   // a custom header cannot be sent cross-site without a CORS preflight, so this is as safe as JSON-only
       const unsubPost = c.req.method === 'POST' && c.req.path === '/unsubscribe';   // signed link, no cookies: mail apps post it as a form
       if (!rawUpload && !unsubPost && !ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
     }
@@ -300,7 +305,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const h = (s: string) => createHash('sha256').update(s.trim().toUpperCase()).digest();
     return timingSafeEqual(h(saved), h(code));
   };
+  const ofStore: FileStore | null = config.orderFileStore ?? (config.digitalDir ? localStore(config.digitalDir) : null);
   const pushDeps = () => (config.settings ? { pool, settings: config.settings, subject: config.payments?.publicUrl ?? config.marketing?.siteUrl ?? 'https://primekw.net' } : null);
+  /** Any other alert to staff phones. Never in the way of the request. */
+  const tellStaff = async (build: Parameters<typeof pushToStaff>[1]) => { const d = pushDeps(); if (!d) return; try { await Promise.race([pushToStaff(d, build), new Promise(r => setTimeout(r, 6_000))]); } catch (e) { console.error('staff alert failed', e instanceof Error ? e.message : e); } };
   /** Tells staff phones about a new paid order (once per order). Never in the way of the payment. */
   const alertStaff = async (orderId: number) => { const d = pushDeps(); if (!d) return; try { await Promise.race([alertNewOrder(d, orderId), new Promise(r => setTimeout(r, 9_000))]); } catch (e) { console.error('order alert failed', e instanceof Error ? e.message : e); } };
   const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await flushPhones(); await Promise.all([toQuickBooks(), toPrimeFlow(), alertStaff(orderId)]); };
@@ -483,22 +491,23 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.post('/price', async c => {
     if (limited(c, 'price', 120)) return tooMany(c);
     const b = z.object({ lines: z.array(line).min(1).max(50), couponCode: z.string().max(40).optional(), delivery: z.enum(['delivery', 'pickup', 'digital']).default('delivery') }).parse(await c.req.json());
-    const catalog = await loadCatalog(pool, [...new Set(b.lines.map(l => l.productId))]);
-    const lines = b.lines.map(l => { try { const { productId: _p, ...r } = priceLine(catalog.get(l.productId), l); return { ok: true as const, ...r }; } catch (e) { if (e instanceof PricingError) return { ok: false as const, error: { code: e.code, message: e.message, field: e.field } }; throw e; } });
+    const quoted = await applyQuotes(pool, b.lines as OrderLineInput[]), qLines = quoted.lines, fixed = quoted.fixed;
+    const catalog = await loadCatalog(pool, [...new Set(qLines.map(l => l.productId))]);
+    const lines = qLines.map((l, k) => { try { const { productId: _p, ...r } = fixed[k] ?? priceLine(catalog.get(l.productId), l); return { ok: true as const, ...r }; } catch (e) { if (e instanceof PricingError) return { ok: false as const, error: { code: e.code, message: e.message, field: e.field } }; throw e; } });
     if (lines.some(l => !l.ok || l.quote)) return c.json({ lines, totals: null });
     const rate = b.delivery === 'pickup' || b.delivery === 'digital' ? ('pickup' as const) : await pool.query<{ flat_price: number; free_over: number | null }>(
       `SELECT r.flat_price, r.free_over FROM shipping_rates r JOIN carriers c ON c.id = r.carrier_id JOIN shipping_zone_countries z ON z.zone_id = r.zone_id
         WHERE z.country_code = 'KW' AND c.key = 'own_drivers' AND c.enabled AND r.enabled AND r.mode = 'flat' LIMIT 1`).then(r => r.rows[0] ? { flat: r.rows[0].flat_price, freeOver: r.rows[0].free_over } : undefined);
     let coupon;
     if (b.couponCode && limited(c, 'code', 20)) return tooMany(c);   // codes are short: guessing is capped per visitor
-    if (b.couponCode && await isTestCode(b.couponCode)) return c.json({ lines, totals: priceCart(catalog, b.lines as OrderLineInput[], { delivery: rate }), testOrder: true });
+    if (b.couponCode && await isTestCode(b.couponCode)) return c.json({ lines, totals: priceCart(catalog, qLines, { delivery: rate, fixed }), testOrder: true });
     if (b.couponCode) {
       const k = (await pool.query<{ code: string; kind: 'percent' | 'fixed'; amount: number; min_subtotal: number | null; starts_at: Date | null; ends_at: Date | null; active: boolean; scope: 'all' | 'include' | 'exclude'; product_ids: string[] | null; category_ids: string[] | null }>(
         'SELECT code, kind, amount, min_subtotal, starts_at, ends_at, active, scope, product_ids, category_ids FROM coupons WHERE code = $1', [b.couponCode])).rows[0];
       if (!k) throw new PricingError('COUPON_INVALID', 'This code is not valid');
       coupon = { code: k.code, kind: k.kind, amount: k.kind === 'percent' ? k.amount / 100 : k.amount, minSubtotal: k.min_subtotal, startsAt: k.starts_at, endsAt: k.ends_at, active: k.active, scope: k.scope, productIds: (k.product_ids ?? []).map(Number), categoryIds: (k.category_ids ?? []).map(Number) };
     }
-    return c.json({ lines, totals: priceCart(catalog, b.lines as OrderLineInput[], { coupon, delivery: rate }) });
+    return c.json({ lines, totals: priceCart(catalog, qLines, { coupon, delivery: rate, fixed }) });
   });
 
   // ───────────── placing and following an order ─────────────
@@ -583,7 +592,53 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { o, actor } = await orderFor(c, c.req.param('number'), true);
     const b = z.object({ decision: z.enum(['approved', 'changes']), comment: z.string().max(1000).optional() }).parse(await c.req.json());
     await withTx(pool, db => decideProof(db, actor, o.id, b.decision, b.comment));
+    await tellStaff(() => ({ title: b.decision === 'approved' ? `Proof approved · ${o.number}` : `Proof changes · ${o.number}`, body: b.comment?.trim().slice(0, 140) || o.contact_name, url: `./#/orders/${o.id}`, tag: `proof-${o.number}` }));
     return c.json({ ok: true });
+  });
+  /** The newest proof, on the customer's order page: a picture to look at, and the file itself. */
+  const proofKey = async (orderId: number) => (await pool.query<{ storage_key: string }>('SELECT storage_key FROM proofs WHERE order_id = $1 ORDER BY version DESC LIMIT 1', [orderId])).rows[0]?.storage_key ?? null;
+  app.get('/orders/:number/proof/image', async c => { const { o } = await orderFor(c, c.req.param('number')); const k = await proofKey(o.id); if (!k || !ofStore) throw new FlowError('NOT_FOUND', 'No proof yet'); return fileThumb(ofStore, k, 1600); });
+  app.get('/orders/:number/proof/file', async c => { const { o } = await orderFor(c, c.req.param('number')); const k = await proofKey(o.id); const r = k && ofStore ? await ofStore.serve(k, `proof-${o.number}.${k.split('.').pop()}`) : null; if (!r) throw new FlowError('NOT_FOUND', 'No proof yet'); return r; });
+
+  // ───────────── quotes: asked for on the site, answered in the back office, paid through the normal checkout ─────────────
+  const quoteMailTo = async (to: string | string[], mail: Mail) => { try { await config.mail?.send?.(to as string, mail); return !!config.mail?.send; } catch (e) { console.error('quote mail failed', e instanceof Error ? e.message : e); return false; } };
+  app.post('/quotes', async c => {
+    if (limited(c, 'quote', 5)) return tooMany(c);
+    const b = z.object({ name: z.string().trim().min(2).max(100), email, phone, language: z.enum(['ar', 'en']).default('ar'), message: z.string().trim().max(2000).optional(), line, website: z.string().max(200).optional(), elapsedMs: z.number().int().min(0).optional() }).strict().parse(await c.req.json());
+    if (b.website || (b.elapsedMs !== undefined && b.elapsedMs < 1500)) return c.json({ quote: { number: 'Q', token: '' } });   // a bot: filled the hidden field or submitted instantly
+    if (!/^\+965[2569]\d{7}$/.test(b.phone.replace(/[\s-]/g, ''))) return c.json({ error: 'BAD_CONTACT', message: 'Enter a Kuwait mobile number', field: 'phone' }, 400);
+    const q = await withTx(pool, async db => createQuote(db, { ...b, line: b.line as OrderLineInput, customerId: await customerId(c) }));
+    const view = (await quoteByToken(pool, q.token))!;
+    const owners = (await pool.query<{ email: string }>("SELECT email::text AS email FROM staff WHERE active AND role = 'owner'")).rows.map(r => r.email);
+    const site = config.marketing?.siteUrl ?? 'https://primekw.net';
+    await Promise.all([
+      quoteMailTo(b.email, quoteMail('received', b.language, site, { ...view, token: q.token })),
+      owners.length ? quoteMailTo(owners, staffQuoteMail(site, { ...view, token: q.token, email: b.email, phone: b.phone })) : null,
+      tellStaff(role => (can(role, 'offers') ? { title: `Quote request ${q.number}`, body: `${view.product.en} × ${view.qty} · ${b.name}`, url: './#/quotes', tag: q.number } : null)),
+    ]);
+    return c.json({ quote: { number: q.number, token: q.token } }, 201);
+  });
+  app.get('/quotes/:token', async c => {
+    const q = await quoteByToken(pool, c.req.param('token'));
+    return q ? c.json({ quote: q }) : c.json({ error: 'NOT_FOUND', message: 'Quote not found' }, 404);
+  });
+  const needQuotes = async (c: Context) => { const { actor } = await requireStaff(c); if (!can(actor.role, 'offers')) throw new FlowError('FORBIDDEN', 'Only the owner answers quotes'); return actor; };
+  app.get('/staff/quotes', async c => { await needQuotes(c); return c.json({ quotes: await staffQuotes(pool) }); });
+  app.post('/staff/quotes/:id/answer', async c => {
+    const who = await needQuotes(c);
+    const b = z.object({ total: z.number().positive().max(100_000), note: z.string().max(1000).optional(), days: z.number().int().min(1).max(90).default(14) }).parse(await c.req.json());
+    const r = await answerQuote(pool, Number(c.req.param('id')), who.id, b);
+    if (!r) return c.json({ error: 'NOT_FOUND', message: 'Quote not found' }, 404);
+    const mailed = await quoteMailTo(r.email, quoteMail('ready', r.language, config.marketing?.siteUrl ?? 'https://primekw.net', { ...(await quoteByToken(pool, r.token))!, token: r.token }));
+    return c.json({ ok: true, mailed });
+  });
+  app.post('/staff/quotes/:id/decline', async c => { await needQuotes(c); return c.json({ ok: await declineQuote(pool, Number(c.req.param('id'))) }); });
+
+  /** The delivery pin as address fields. Nothing about the customer is sent to the map service, only the point. */
+  app.get('/geo/reverse', async c => {
+    if (limited(c, 'geo', 20)) return tooMany(c);
+    const b = z.object({ lat: z.coerce.number().min(28.4).max(30.2), lng: z.coerce.number().min(46.4).max(48.8) }).parse({ lat: c.req.query('lat'), lng: c.req.query('lng') });
+    try { return c.json({ address: await reverseGeocode(pool, b.lat, b.lng) }); } catch (e) { console.error('map lookup failed', e instanceof Error ? e.message : e); return c.json({ address: {} }); }
   });
 
   // ───────────── staff ─────────────
@@ -857,9 +912,38 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await withTx(pool, db => assignDriver(db, actor, Number(c.req.param('id')), driverId));
     return c.json({ ok: true });
   });
+  const PROOF_EXT = ['pdf', 'png', 'jpg', 'jpeg', 'webp'], PROOF_MAX = 50 * 1024 * 1024;
+  app.post('/staff/orders/:id/proof/prepare', async c => {
+    const { actor } = await requireStaff(c);
+    if (!can(actor.role, 'orders.update')) throw new FlowError('FORBIDDEN', 'You cannot change orders');
+    if (!ofStore) throw new FlowError('BAD_TRANSITION', 'File upload is not set up on this server');
+    const id = Number(c.req.param('id'));
+    const b = z.object({ fileName: z.string().min(1).max(200), size: z.number().int().positive(), contentType: z.string().max(100).default('application/octet-stream') }).parse(await c.req.json());
+    const ext = b.fileName.split('.').pop()?.toLowerCase() ?? '';
+    if (!PROOF_EXT.includes(ext)) throw new FlowError('BAD_TRANSITION', `A proof is a PDF or a picture (${PROOF_EXT.join(', ')})`);
+    if (b.size > PROOF_MAX) throw new FlowError('BAD_TRANSITION', 'The proof is larger than 50 MB');
+    if (!(await pool.query('SELECT 1 FROM orders WHERE id = $1', [id])).rowCount) throw new FlowError('NOT_FOUND', 'Order not found');
+    const key = `orders/${id}/proof/${randomBytes(6).toString('hex')}-${safeName(b.fileName)}`;
+    return c.json({ key, upload: await ofStore.prepareUpload(key, { contentType: b.contentType, size: b.size, localUrl: `/staff/orders/${id}/proof/content?key=${encodeURIComponent(key)}` }) });
+  });
+  app.put('/staff/orders/:id/proof/content', async c => {   // local driver only (development and tests)
+    await requireStaff(c);
+    const key = c.req.query('key') ?? '';
+    if (!ofStore?.save || !key.startsWith(`orders/${Number(c.req.param('id'))}/proof/`) || key.includes('..')) throw new FlowError('BAD_TRANSITION', 'Upload not allowed here');
+    if (Number(c.req.header('content-length') ?? 0) > PROOF_MAX) throw new FlowError('BAD_TRANSITION', 'The proof is larger than 50 MB');
+    return c.json({ ok: true, size: await ofStore.save(key, c.req.raw.body) });
+  });
+  app.get('/staff/orders/:id/proofs', async c => {
+    await requireStaff(c);
+    const rows = (await pool.query<{ version: number; status: string; customer_comment: string | null; sent_at: Date; decided_at: Date | null; storage_key: string }>('SELECT version, status, customer_comment, sent_at, decided_at, storage_key FROM proofs WHERE order_id = $1 ORDER BY version DESC', [Number(c.req.param('id'))])).rows;
+    return c.json({ proofs: rows.map(r => ({ version: r.version, status: r.status, comment: r.customer_comment, sentAt: r.sent_at, decidedAt: r.decided_at, name: r.storage_key.split('/').pop()!.replace(/^[0-9a-f]{12}-/, '') })) });
+  });
+  app.get('/staff/orders/:id/proof/image', async c => { await requireStaff(c); const k = await proofKey(Number(c.req.param('id'))); if (!k || !ofStore) throw new FlowError('NOT_FOUND', 'No proof yet'); return fileThumb(ofStore, k, 900); });
   app.post('/staff/orders/:id/proof', async c => {
     const { actor } = await requireStaff(c);
     const { storageKey } = z.object({ storageKey: z.string().min(1).max(300) }).parse(await c.req.json());
+    const pid = Number(c.req.param('id'));
+    if (!storageKey.startsWith(`orders/${pid}/proof/`) || storageKey.includes('..') || !ofStore || !(await ofStore.info(storageKey))?.size) throw new FlowError('NOT_FOUND', 'The proof did not arrive. Try again.');
     const sent = await withTx(pool, db => sendProof(db, actor, Number(c.req.param('id')), storageKey));
     await flushMail(); await flushPhones();
     return c.json(sent);
@@ -1316,7 +1400,6 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
 
   // ───────────── customer artwork: upload to the order, kept for a limited time ─────────────
-  const ofStore: FileStore | null = config.orderFileStore ?? (config.digitalDir ? localStore(config.digitalDir) : null);
   // ───────────── Prime Designer: the online editor's routes (ported from the WordPress plugin) ─────────────
   registerDesigner(app, {
     pool, store: ofStore ?? null, settings: config.settings, siteUrl: config.payments?.publicUrl ?? config.marketing?.siteUrl ?? 'https://primekw.net', limited,

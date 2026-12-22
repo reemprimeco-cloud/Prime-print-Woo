@@ -6,7 +6,7 @@ import { AlertCircle, Apple, RefreshCw, ArrowLeft, Bell, Check, ChevronRight, Ey
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { governorates, img, orders as allOrders, products, type Address, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
-import { A, WaLink } from '../ui';
+import { A } from '../ui';
 import { useStore } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import LocationPin from '../LocationPin';
@@ -227,7 +227,6 @@ function OrderDetail({ o, onBack, onCancel, onApprove }: { o: Order; onBack: () 
       </dl>
       <div className="btns">
         <A to={o.items[0] ? `product/${products.find(x => x.id === o.items[0].productId)?.slug ?? ''}` : 'shop'} className="btn ghost">{t('Order again', 'اطلب مرة أخرى')}</A>
-        <WaLink className="btn quiet" text={t(`Hi Prime Printing, about my order ${o.number}.`, `مرحباً برايم للطباعة، بخصوص طلبي ${o.number}.`)}>{t('WhatsApp about this order', 'واتساب بخصوص الطلب')}</WaLink>
         {o.stage === 'new' && <button type="button" className="btn danger-ghost" onClick={() => setConfirm(true)}>{t('Cancel order', 'إلغاء الطلب')}</button>}
       </div>
       {o.stage === 'new' && <p className="muted xsmall">{t('You can cancel until we start checking your file. Refunds go back to the original payment method.', 'يمكنك الإلغاء قبل بدء مراجعة الملف، ويُعاد المبلغ لنفس وسيلة الدفع.')}</p>}

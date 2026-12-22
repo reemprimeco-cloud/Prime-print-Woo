@@ -563,7 +563,7 @@ export function ProductEditor({ id }: { id: string }) {
                       return (<>
                         <Toggle checked={isOn.upload} onChange={v => flip('upload', v)} label={t('Upload my file', 'ارفع ملفي')} sub={t('PDF, AI or image, checked before printing', 'PDF أو AI أو صورة، يُراجع قبل الطباعة')} />
                         <Toggle checked={isOn.designer} onChange={v => flip('designer', v)} label={t('Design it online (Prime Designer)', 'صمّمه أونلاين (Prime Designer)')} sub={t('Stickers and die-cut cards: the editor opens at the chosen size', 'للملصقات والبطاقات المقصوصة: يفتح المصمم بالمقاس المختار')} />
-                        <Toggle checked={isOn.later} onChange={v => flip('later', v)} label={t('Send it later', 'أرسله لاحقاً')} sub={t('By WhatsApp or email after ordering', 'عبر واتساب أو الإيميل بعد الطلب')} />
+                        <Toggle checked={isOn.later} onChange={v => flip('later', v)} label={t('Upload it later', 'يرفعه لاحقاً')} sub={t('From the order page after ordering', 'من صفحة الطلب بعد إتمامه')} />
                         {!isOn.upload && !isOn.designer && !isOn.later && <p className="xs warn-t">{t('All off: the product page has no design step (for ready-made items).', 'الكل مغلق: صفحة المنتج بدون خطوة تصميم (للمنتجات الجاهزة).')}</p>}
                       </>);
                     })()}

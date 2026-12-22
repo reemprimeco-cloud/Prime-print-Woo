@@ -107,15 +107,15 @@ export function couponDiscount(c: CouponRow | undefined, subtotal: number, now =
 
 export function priceCart(
   catalog: Map<number, CatalogProduct>, inputs: LineInput[],
-  opts: { coupon?: CouponRow; delivery?: DeliveryRate | 'pickup'; now?: Date } = {},
+  opts: { coupon?: CouponRow; delivery?: DeliveryRate | 'pickup'; now?: Date; /** lines priced by hand (a quote), by position: used as they are, and discount codes do not touch them */ fixed?: (PricedLine | undefined)[] } = {},
 ) {
   if (!inputs.length) throw new PricingError('EMPTY_CART', 'The cart is empty');
-  const lines = inputs.map(i => priceLine(catalog.get(i.productId), i));
+  const lines = inputs.map((i, k) => opts.fixed?.[k] ?? priceLine(catalog.get(i.productId), i));
   const quoteLine = lines.find(l => l.quote);
   if (quoteLine) throw new PricingError('QUOTE_ONLY', 'This run is priced by hand. Ask for a quote.', 'qty');
   const subtotal = kwd(lines.reduce((s, l) => s + l.total, 0));
   const c = opts.coupon;
-  const eligible = c ? kwd(lines.reduce((s, l, i) => s + (couponCovers(c, inputs[i].productId, catalog.get(inputs[i].productId)?.categoryId) ? l.total : 0), 0)) : subtotal;
+  const eligible = c ? kwd(lines.reduce((s, l, i) => s + (!opts.fixed?.[i] && couponCovers(c, inputs[i].productId, catalog.get(inputs[i].productId)?.categoryId) ? l.total : 0), 0)) : subtotal;
   const discount = couponDiscount(c, subtotal, opts.now, eligible);
   const d = opts.delivery;
   const delivery = d === 'pickup' || !d ? 0 : (d.freeOver != null && subtotal - discount >= d.freeOver ? 0 : d.flat);

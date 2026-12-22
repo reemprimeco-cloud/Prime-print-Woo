@@ -26,6 +26,7 @@ import { hydrateCatalog } from './catalog';
 import PaymentResultPage from './pages/PaymentResult';
 import DownloadsPage from './pages/Downloads';
 import PolicyPage from './pages/Policies';
+import QuotePage from './pages/Quote';
 import { initTracking, trackPage } from '../shared/track';
 import { ConsentBanner } from './ui';
 import { initApp } from './nativeApp';
@@ -63,6 +64,7 @@ function Router() {
     case 'account': page = <AccountPage tab={r[1]} id={r[2]} />; break;
     case 'about': page = <AboutPage />; break;
     case 'designer': page = <DesignerPage />; break;
+    case 'quote': page = <QuotePage token={r[1] ?? ''} key={r[1]} />; break;
     case 'terms': case 'delivery': case 'privacy': case 'artwork': page = <PolicyPage id={r[0]} key={r[0]} />; break;
     default: page = <HomePage />;
   }

@@ -45,7 +45,7 @@ export type LineInput = {
 };
 
 /** A cart line as it arrives at checkout: the pricing inputs plus how the artwork will be supplied. */
-export type OrderLineInput = LineInput & { artwork?: 'uploaded' | 'designer' | 'later' };
+export type OrderLineInput = LineInput & { artwork?: 'uploaded' | 'designer' | 'later'; /** an accepted quote's secret: the price and choices come from it */ quote?: string };
 
 export type PricedLine = {
   productId: number;
