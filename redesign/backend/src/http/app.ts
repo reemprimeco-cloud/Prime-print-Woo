@@ -21,7 +21,7 @@ import { purgeOldViews, recordView, trafficReport } from '../traffic.ts';
 import { announcementStatus, sendAnnouncementBatch, unsubOk } from '../announce.ts';
 import { newSiteMail } from '../mail/templates.ts';
 import { wlcm27Mail } from '../mail/wlcm27.ts';
-import { reorderLines } from '../reorder.ts';
+import { checkReusePass, reorderLines } from '../reorder.ts';
 import { BROWSER_EVENTS, browserEvent, metaFeedXml, notifyPurchase, sendMetaEvents, type MarketingConfig } from '../marketing/meta.ts';
 import { customerOrderView, mediaRef, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
 import { ALL_STAGES } from '../flow.ts';
@@ -178,11 +178,23 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!st || !st.active) throw new AuthError('UNAUTHENTICATED', 'Sign in first');
     return { actor: { kind: 'staff', id: st.id, role: st.role } as Actor & { kind: 'staff' }, name: st.name };
   };
+  /** Customers stay signed in, on the site and in the app: 400 days (the longest a browser keeps a cookie), counted again from every visit. Only signing out ends it. */
+  const CUSTOMER_DAYS = 400, customerCookie = { ...cookieOpts, maxAge: CUSTOMER_DAYS * 86400 };
   const startCustomerSession = async (c: Context, id: number) => {
-    const token = await withTx(pool, db => createSession(db, { customerId: id }, config.sessionDays, c.req.header('user-agent')));
-    setCookie(c, CUSTOMER_COOKIE, token, cookieOpts);
+    const token = await withTx(pool, db => createSession(db, { customerId: id }, CUSTOMER_DAYS, c.req.header('user-agent')));
+    setCookie(c, CUSTOMER_COOKIE, token, customerCookie);
   };
-  const me = async (id: number) => (await pool.query<{ id: number; email: string; name: string | null; phone: string | null; language: string }>('SELECT id, email, name, phone, language FROM customers WHERE id = $1', [id])).rows[0];
+  const keepSignedIn = async (c: Context) => {
+    const token = getCookie(c, CUSTOMER_COOKIE); if (!token) return;
+    await pool.query('UPDATE sessions SET expires_at = now() + make_interval(days => $2) WHERE token_hash = $1 AND customer_id IS NOT NULL AND expires_at > now()', [tokenHash(token), CUSTOMER_DAYS]);
+    setCookie(c, CUSTOMER_COOKIE, token, customerCookie);
+  };
+  /** Name and phone come from the profile, or from the latest order while the profile has none, so a customer is greeted by name and not by email. */
+  const me = async (id: number) => (await pool.query<{ id: number; email: string; name: string | null; phone: string | null; language: string }>(
+    `SELECT c.id, c.email, c.language,
+            coalesce(nullif(trim(c.name), ''), (SELECT trim(o.contact_name) FROM orders o WHERE o.customer_id = c.id AND trim(coalesce(o.contact_name, '')) <> '' ORDER BY o.id DESC LIMIT 1)) AS name,
+            coalesce(nullif(trim(c.phone), ''), (SELECT o.contact_phone FROM orders o WHERE o.customer_id = c.id AND trim(coalesce(o.contact_phone, '')) <> '' ORDER BY o.id DESC LIMIT 1)) AS phone
+       FROM customers c WHERE c.id = $1`, [id])).rows[0];
   /** A verified email owns the guest orders that were placed with it. */
   const attachGuestOrders = (db: { query: Pool['query'] }, id: number, mail: string) => db.query('UPDATE orders SET customer_id = $1, guest_email = NULL WHERE guest_email = $2 AND customer_id IS NULL', [id, mail]);
 
@@ -222,6 +234,12 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const prod = /^\/#\/product\/(.+)$/.exec(to), cat = /^\/#\/shop\/(.+)$/.exec(to);
     return c.redirect(prod ? `/product/${prod[1]}/` : cat ? `/product-category/${cat[1]}/` : to, 301);
   };
+  /** The store's address with a product or category in it (/?p=<slug>#/product/<slug>, what the address bar shows): the same page with that product's title and picture for link previews. */
+  app.get('/', async (c, next) => {
+    const p = c.req.query('p'), cat = c.req.query('c');
+    const l = p ? await productLanding(pool, p.toLowerCase()) : cat ? await categoryLanding(pool, cat.toLowerCase()) : null;
+    return l ? landingPage(c, l) : p || cat ? c.redirect('/', 302) : next();
+  });
   app.get('/robots.txt', c => { c.header('Content-Type', 'text/plain; charset=utf-8'); c.header('Cache-Control', 'public, max-age=3600'); return c.body(ROBOTS); });
   app.get('/sitemap.xml', async c => { c.header('Content-Type', 'application/xml; charset=utf-8'); c.header('Cache-Control', 'public, max-age=3600'); return c.body(await sitemapXml(pool)); });
   for (const route of ['/product/*', '/product-category/*', '/ar', '/ar/*', '/shop', '/shop/', '/cart', '/cart/', '/checkout', '/checkout/', '/my-account', '/my-account/', '/my-account-2/', '/privacy-policy/', '/terms-conditions/', '/terms-conditions-2/', '/contact-us/', '/about-us-2/', '/our-profile/', '/logo-design/', '/design-editor/', '/image-lab/', '/home/', '/home-2/', '/enquiry-cart/'])
@@ -345,7 +363,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     deleteCookie(c, CUSTOMER_COOKIE, { path: '/' });
     return c.json({ ok: true });
   });
-  app.get('/me', async c => c.json({ customer: await me(await requireCustomer(c)) }));
+  app.get('/me', async c => { const id = await requireCustomer(c); await keepSignedIn(c); return c.json({ customer: await me(id) }); });
   app.patch('/me', async c => {
     const id = await requireCustomer(c);
     const b = z.object({ name: z.string().trim().max(100).optional(), phone: phone.optional(), language: z.enum(['ar', 'en']).optional() }).strict().parse(await c.req.json());
@@ -539,7 +557,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   /** Order again: the old order's lines, priced today. Works from the buyer's tracking link or from their signed-in account. */
   app.post('/orders/:number/reorder', async c => {
     const { o } = await orderFor(c, c.req.param('number'));
-    return c.json(await reorderLines(pool, o.id));
+    return c.json(await reorderLines(pool, o.id, config.codePepper));
   });
   /** A test order (placed with the owner's test code) is marked paid here, after its design files are uploaded, so the emails carry them. */
   app.post('/orders/:number/test-complete', async c => {
@@ -1402,6 +1420,23 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!b.key.startsWith(INCOMING) || b.key.includes('..') || !tokenOk(b.key, b.token)) throw new FlowError('FORBIDDEN', 'Unknown file');
     if ((await pool.query('SELECT 1 FROM order_files WHERE storage_key = $1', [b.key])).rowCount) throw new FlowError('BAD_TRANSITION', 'This file is already attached to an order');
     return c.json(await recordUpload(o, itemId, b.key, b.fileName, st));
+  });
+  /** Order again: the design files of an earlier order item are copied to this one (each order keeps its own copy, so deleting the old ones changes nothing here). */
+  app.post('/orders/:number/items/:itemId/files/reuse', async c => {
+    if (limited(c, 'upload', 30)) return tooMany(c);
+    const itemId = Number(c.req.param('itemId'));
+    const { o, item, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
+    const b = z.object({ item: z.number().int().positive(), pass: z.string().min(10).max(100) }).strict().parse(await c.req.json());
+    if (!checkReusePass(config.codePepper, b.item, b.pass)) throw new FlowError('FORBIDDEN', 'Unknown file');
+    const files = (await pool.query<{ id: number; storage_key: string; original_name: string }>(
+      "SELECT id, storage_key, original_name FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' AND purged_at IS NULL ORDER BY id LIMIT $2", [b.item, MAX_FILES_PER_ITEM - item.n])).rows;
+    let copied = 0;
+    for (const f of files) {
+      const key = `orders/${o.id}/${itemId}/again${f.id}-${safeName(f.original_name)}`;   // the same key every time, so a repeated request adds nothing twice
+      if ((await st.info(key)) || (await st.copy(f.storage_key, key))) { await recordUpload(o, itemId, key, f.original_name, st); copied++; }
+    }
+    if (!copied) throw new FlowError('NOT_FOUND', 'The earlier design file is no longer kept. Please send it again.');
+    return c.json({ ok: true, copied });
   });
   // staff: download any file of an order, and (re)make the UV print file from an artwork
   const staffFile = async (c: Context) => {

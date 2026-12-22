@@ -43,10 +43,10 @@ export function Num({ id, label, value, onChange, lim, err, step = 1, hint }: { 
   );
 }
 
-export default function BagCalculator({ onChange }: { onChange: (r: BagResult) => void }) {
+export default function BagCalculator({ onChange, initial }: { onChange: (r: BagResult) => void; initial?: Partial<BagInput> }) {
   const { t, tx } = useLang();
   const money = useMoney();
-  const [i, setI] = useState<BagInput>({ w: 25, h: 32, d: 10, qty: 250, paper: 'p230', handle: 'twisted' });
+  const [i, setI] = useState<BagInput>({ w: 25, h: 32, d: 10, qty: 250, paper: 'p230', handle: 'twisted', ...initial });
   const set = (patch: Partial<BagInput>) => setI(x => ({ ...x, ...patch }));
   const errs = bagErrors(i);
   const valid = Object.keys(errs).length === 0;

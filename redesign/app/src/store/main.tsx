@@ -20,6 +20,7 @@ import { CartPage, CheckoutPage, ConfirmationPage } from './pages/Checkout';
 import AccountPage from './pages/Account';
 import AboutPage, { DesignerPage } from './pages/About';
 import TrackPage from './pages/Track';
+import ReorderPage from './pages/Reorder';
 import { connected } from '../shared/api';
 import { hydrateCatalog } from './catalog';
 import PaymentResultPage from './pages/PaymentResult';
@@ -27,12 +28,15 @@ import DownloadsPage from './pages/Downloads';
 import { initTracking, trackPage } from '../shared/track';
 import { ConsentBanner } from './ui';
 import { initApp } from './nativeApp';
+import { dropBase, syncShareUrl } from './shareUrl';
+if (connected) dropBase();
 
 function Router() {
   const r = useRoute();
   const key = r.slice(0, 2).join('/');
   // Task pages (product, checkout) drop the tab bar: one bottom bar at a time. The product page keeps only its price + Add to cart bar.
   const chrome = r[0] === 'product' ? 'buybar' : r[0] === 'checkout' ? 'none' : 'tabs';
+  useEffect(() => { if (connected) syncShareUrl(r); }, [r.join('/')]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { document.body.dataset.chrome = chrome; return () => { delete document.body.dataset.chrome; }; }, [chrome]);
   // The page title comes from the HTML (home page, or a product/category page's own title for search engines); the app leaves it alone.
   // Count the visit (no cookies, nothing that identifies the visitor). Only the page and, for shop and product pages, the slug are sent: never tokens or order numbers.
@@ -54,6 +58,7 @@ function Router() {
     case 'payment': page = <PaymentResultPage number={r[1]} token={r[2]} result={r[3]} key={r[1]} />; break;
     case 'downloads': page = <DownloadsPage number={r[1]} token={r[2]} key={r[1]} />; break;
     case 'track': page = <TrackPage number={r[1]} token={r[2]} key={r[1]} />; break;
+    case 'reorder': page = <ReorderPage number={r[1]} token={r[2]} key={r[1]} />; break;
     case 'account': page = <AccountPage tab={r[1]} id={r[2]} />; break;
     case 'about': page = <AboutPage />; break;
     case 'designer': page = <DesignerPage />; break;

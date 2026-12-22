@@ -72,6 +72,8 @@ writeFileSync(join(out, 'config.json'), JSON.stringify({
     // security headers on every response (HTML and API); `continue` lets the routes below still match
     { src: '/(.*)', headers: SECURITY_HEADERS, continue: true },
     { src: '^/designer/(.*)$', headers: DESIGNER_HEADERS, continue: true },
+    { src: '^/$', has: [{ type: 'query', key: 'p' }], dest: '/api' },   // an address copied from a product (or category): the page with its own title and picture
+    { src: '^/$', has: [{ type: 'query', key: 'c' }], dest: '/api' },
     { src: '^/$', dest: '/store.html' },
     { src: '^/admin$', status: 308, headers: { Location: '/admin/' } },
     { src: '^/admin/$', dest: '/admin/index.html' },

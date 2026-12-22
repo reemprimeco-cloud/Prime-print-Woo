@@ -134,8 +134,14 @@ async function loadCoupon(db: Db, code: string, customerId: number | null, email
 }
 const couponId = async (db: Db, code: string) => (await db.query<{ id: number }>('SELECT id FROM coupons WHERE code = $1', [code])).rows[0]?.id ?? null;
 
-/** What the customer chose, in both languages, frozen on the order line. */
-async function specOf(db: Db, l: OrderLineInput) {
+type Two = { en: string; ar: string };
+const SHAPE_L: Record<string, Two> = { rectangle: { en: 'Rectangle', ar: 'مستطيل' }, square: { en: 'Square', ar: 'مربع' }, round: { en: 'Round', ar: 'دائري' }, circle: { en: 'Circle', ar: 'دائرة' }, star: { en: 'Star', ar: 'نجمة' }, heart: { en: 'Heart', ar: 'قلب' }, hexagon: { en: 'Hexagon', ar: 'سداسي' }, triangle: { en: 'Triangle', ar: 'مثلث' }, custom: { en: 'Custom shape', ar: 'شكل خاص' } };
+const PAPER_L: Record<string, Two> = { p230: { en: '230gsm', ar: '230 غم' }, p250: { en: '250gsm', ar: '250 غم' } };
+const HANDLE_L: Record<string, Two> = { twisted: { en: 'Twisted paper', ar: 'حبل ورقي ملفوف' }, flat: { en: 'Flat paper', ar: 'مقبض ورقي مسطح' }, ribbon: { en: 'Ribbon', ar: 'شريطة' } };
+const said = (m: Record<string, Two>, k: string): Two => m[k] ?? { en: k, ar: k };
+
+/** What the customer chose, in both languages, frozen on the order line. Everything they pay for is here: the order page, the job ticket, the emails and Prime Flow all read it. */
+export async function specOf(db: Db, l: OrderLineInput) {
   const spec: { group: { en: string; ar: string }; value: { en: string; ar: string } }[] = [];
   if (l.options && Object.keys(l.options).length) {
     const rows = (await db.query<{ gkey: string; vkey: string; gen: string; gar: string; ven: string; var: string }>(
@@ -149,11 +155,17 @@ async function specOf(db: Db, l: OrderLineInput) {
   const s = l.sticker ?? l.diecut;
   if (s) {
     spec.push({ group: { en: 'Size', ar: 'المقاس' }, value: { en: `${s.w} × ${s.h} cm`, ar: `${s.w} × ${s.h} سم` } });
-    if (s.shape) spec.push({ group: { en: 'Shape', ar: 'الشكل' }, value: { en: s.shape, ar: s.shape } });
+    if (s.shape) spec.push({ group: { en: 'Shape', ar: 'الشكل' }, value: said(SHAPE_L, s.shape) });
+  }
+  if (l.sticker?.cutting) spec.push({ group: { en: 'Cutting', ar: 'القص' }, value: { en: 'Cut each piece', ar: 'قص كل قطعة' } });
+  if (l.sticker?.lamination) spec.push({ group: { en: 'Lamination', ar: 'التغليف' }, value: { en: 'Yes', ar: 'نعم' } });
+  if (l.diecut) {
+    spec.push({ group: { en: 'Sides', ar: 'الأوجه' }, value: l.diecut.sides === 'double' ? { en: 'Both sides', ar: 'وجهان' } : { en: 'One side', ar: 'وجه واحد' } });
+    if (l.diecut.lamination) spec.push({ group: { en: 'Lamination', ar: 'التغليف' }, value: l.diecut.lamination === 'matt' ? { en: 'Matt lamination', ar: 'سلوفان مطفي' } : { en: 'Gloss lamination', ar: 'سلوفان لامع' } });
   }
   if (l.bag) spec.push(
     { group: { en: 'Size', ar: 'المقاس' }, value: { en: `${l.bag.w} × ${l.bag.h} × ${l.bag.d} cm`, ar: `${l.bag.w} × ${l.bag.h} × ${l.bag.d} سم` } },
-    { group: { en: 'Paper', ar: 'الورق' }, value: { en: l.bag.paper, ar: l.bag.paper } },
-    { group: { en: 'Handle', ar: 'المقبض' }, value: { en: l.bag.handle, ar: l.bag.handle } });
+    { group: { en: 'Paper', ar: 'الورق' }, value: said(PAPER_L, l.bag.paper) },
+    { group: { en: 'Handle', ar: 'المقبض' }, value: said(HANDLE_L, l.bag.handle) });
   return spec;
 }

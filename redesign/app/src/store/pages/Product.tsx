@@ -4,7 +4,7 @@ import { beginUpload, UploadBar } from '../uploads';
 import { track } from '../../shared/track';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
-import { haptic, inApp } from '../nativeApp';
+import { haptic } from '../nativeApp';
 import { DesignerModal, sizeKey, type DesignDone, type DesignSize } from '../designerHost';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
@@ -446,7 +446,6 @@ export default function ProductPage({ slug }: { slug: string }) {
 function ShareButton({ title, slug }: { title: string; slug: string }) {
   const { t } = useLang();
   const { showToast } = useStore();
-  if (typeof navigator.share !== 'function' && !inApp()) return null;
   const url = `${location.origin}/product/${encodeURIComponent(slug)}/`;
   const share = async () => {
     haptic();

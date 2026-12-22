@@ -161,3 +161,12 @@ test('a signed "ready" notice moves the order from production to Completed once,
   assert.equal((await send(never.number, 'ready_pickup')).status, 404);                                     // never sent to Prime Flow
   assert.equal((await send('PP-7', 'ready_pickup')).status, 404);                                           // an old-store id
 });
+
+test('what the customer pays for is written on the order: cutting, lamination, sides', { skip }, async () => {
+  const { specOf } = await import('../../src/orders.ts');
+  const said = async (l: object) => withTx(pool!, async db => (await specOf(db, { productId: 1, qty: 10, ...l } as never)).map(s => `${s.group.en}: ${s.value.en} | ${s.value.ar}`));
+  assert.deepEqual(await said({ sticker: { w: 5, h: 4, cutting: true } }), ['Size: 5 × 4 cm | 5 × 4 سم', 'Cutting: Cut each piece | قص كل قطعة']);
+  assert.deepEqual(await said({ sticker: { w: 5, h: 4, cutting: false } }), ['Size: 5 × 4 cm | 5 × 4 سم']);
+  assert.deepEqual(await said({ sticker: { w: 5, h: 5, shape: 'round', lamination: true } }), ['Size: 5 × 5 cm | 5 × 5 سم', 'Shape: Round | دائري', 'Lamination: Yes | نعم']);
+  assert.deepEqual(await said({ diecut: { w: 6, h: 6, shape: 'heart', sides: 'double', lamination: 'matt' } }), ['Size: 6 × 6 cm | 6 × 6 سم', 'Shape: Heart | قلب', 'Sides: Both sides | وجهان', 'Lamination: Matt lamination | سلوفان مطفي']);
+});

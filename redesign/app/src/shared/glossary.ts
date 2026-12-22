@@ -10,6 +10,16 @@
  * The storefront never translates at view time; it reads the stored Arabic.
  */
 export const GLOSSARY: Record<string, string> = {
+  // size calculators
+  'Cut each piece': 'قص كل قطعة',
+  'One side': 'وجه واحد',
+  'Both sides': 'وجهان',
+  'Matt lamination': 'سلوفان مطفي',
+  'Star': 'نجمة',
+  'Heart': 'قلب',
+  'Hexagon': 'سداسي',
+  'Triangle': 'مثلث',
+  'Round': 'دائري',
   // products and categories
   'Business cards': 'بطاقات أعمال',
   'Tent cards': 'بطاقات طاولة',

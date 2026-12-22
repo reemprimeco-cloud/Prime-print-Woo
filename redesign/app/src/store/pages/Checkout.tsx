@@ -188,7 +188,7 @@ export function CheckoutPage() {
       // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
       // The files were uploaded while shopping: attach each one to its order line. Files storage refused as too large go to "send later".
       const failed: string[] = [], later: string[] = [];
-      const toSend = cart.map((l, i) => ({ l, i, u: getUpload(l.artwork.uploadId) })).filter(x => x.u || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
+      const toSend = cart.map((l, i) => ({ l, i, u: getUpload(l.artwork.uploadId) })).filter(x => x.u || x.l.artwork.reuse || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
       if (toSend.length) {
         try {
           const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);
@@ -199,6 +199,12 @@ export function CheckoutPage() {
               setStep(t('Attaching your design to the order…', 'جارٍ إرفاق تصميمك بالطلب…'));
               try { await api.post(`/orders/${encodeURIComponent(order.number)}/items/${item.id}/design?token=${encodeURIComponent(order.accessToken)}`, { designId: l.artwork.designId, session: designerSession() }); }
               catch { failed.push(t(`Design #${l.artwork.designId}`, `التصميم رقم ${l.artwork.designId}`)); }
+              continue;
+            }
+            if (l.artwork.reuse && !u) {   // order again: the server copies the earlier design files
+              setStep(t('Attaching your earlier design to the order…', 'جارٍ إرفاق تصميمك السابق بالطلب…'));
+              try { await api.post(`/orders/${encodeURIComponent(order.number)}/items/${item.id}/files/reuse?token=${encodeURIComponent(order.accessToken)}`, l.artwork.reuse); }
+              catch { failed.push(name); }
               continue;
             }
             if (l.artwork.tooBig || u?.status === 'toobig') { later.push(name); await markSendLater(order.number, order.accessToken, item.id, { name, size: l.artwork.tooBig ?? u?.size ?? 0 }); continue; }

@@ -453,3 +453,26 @@ test('an email that carries invisible characters (copied or auto-filled) signs i
   assert.equal(r.body.customer.email, 'hidden-mark@example.com');
   for (const bad of ['no-at-sign', 'a b@example.com', '\u200e', '']) assert.equal((await post('/auth/code/request', { email: bad })).status, 400);
 });
+
+test('customers stay signed in: 400 days, counted again from every visit; signing out ends it', { skip }, async () => {
+  const cookie = await signIn('stay@example.com');
+  const id = (await pool!.query("SELECT id FROM customers WHERE email = 'stay@example.com'")).rows[0].id;
+  const left = async () => Math.round((new Date((await pool!.query('SELECT expires_at FROM sessions WHERE customer_id = $1', [id])).rows[0]?.expires_at ?? 0).getTime() - Date.now()) / 864e5);
+  assert.equal(await left(), 400);
+  await pool!.query("UPDATE sessions SET expires_at = now() + interval '3 days' WHERE customer_id = $1", [id]);
+  const r = await app.request('/me', { headers: { cookie } });
+  assert.match(r.headers.get('set-cookie') ?? '', /^ps=[^;]+; Max-Age=34560000/);
+  assert.equal(await left(), 400);
+  await pool!.query("UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE customer_id = $1", [id]);
+  assert.equal((await get('/me', cookie)).status, 401);                                    // an expired session is not brought back
+  assert.ok((await left()) <= 0);
+});
+
+test('a customer without a profile name is greeted with the name on their latest order; their own name wins', { skip }, async () => {
+  await post('/orders', orderBody('named@example.com', { contact: { email: 'named@example.com', name: 'Nasser Example', phone: '+96555501234' } }));
+  const cookie = await signIn('named@example.com');
+  const me = (await get('/me', cookie)).body.customer;
+  assert.deepEqual([me.name, me.phone, me.email], ['Nasser Example', '+96555501234', 'named@example.com']);
+  await call('PATCH', '/me', { body: { name: 'My Own Name' }, cookie });
+  assert.equal((await get('/me', cookie)).body.customer.name, 'My Own Name');
+});

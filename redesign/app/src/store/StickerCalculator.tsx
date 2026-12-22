@@ -75,13 +75,22 @@ function NestingPreview({ n, shape, label, orig }: { n: Nesting; shape: ShapeId;
   );
 }
 
-export default function StickerCalculator({ model, onChange }: { model: StickerModel; onChange: (r: StickerResult) => void }) {
+type StickerInput = { w: number; h: number; qty: number; shape: ShapeId; extra: boolean; lamination: '' | 'matt' | 'gloss'; sides: 'single' | 'double' };
+/** The calculator's fields from what an earlier order stored (order again). */
+export function stickerInitial(model: StickerModel, api: Record<string, unknown>, qty: number): Partial<StickerInput> {
+  const s = (api.sticker ?? api.diecut ?? {}) as { w?: number; h?: number; shape?: string; cutting?: boolean; lamination?: boolean | '' | 'matt' | 'gloss'; sides?: 'single' | 'double' };
+  const known = (model === 'diecut_cards' ? DIE_SHAPES : SHAPES).find(x => x.id === s.shape);
+  return { qty, ...(s.w ? { w: Number(s.w) } : {}), ...(s.h ? { h: Number(s.h) } : {}), ...(known ? { shape: known.id as ShapeId } : {}),
+    ...(model === 'diecut_cards' ? { lamination: (s.lamination || '') as StickerInput['lamination'], sides: s.sides ?? 'single' } : { extra: model === 'uv_dtf' ? !!s.cutting : !!s.lamination }) };
+}
+
+export default function StickerCalculator({ model, onChange, initial }: { model: StickerModel; onChange: (r: StickerResult) => void; initial?: Partial<StickerInput> }) {
   const { t, lang } = useLang();
   const money = useMoney();
   const uv = model === 'uv_dtf', die = model === 'diecut_cards';
-  const [i, setI] = useState({
+  const [i, setI] = useState<StickerInput>({
     w: uv ? 5 : die ? 6 : 10, h: uv ? 5 : die ? 6 : 10, qty: uv ? 10 : die ? 100 : 50,
-    shape: (die ? 'circle' : 'rectangle') as ShapeId, extra: false, lamination: '' as '' | 'matt' | 'gloss', sides: 'single' as 'single' | 'double',
+    shape: (die ? 'circle' : 'rectangle') as ShapeId, extra: false, lamination: '' as '' | 'matt' | 'gloss', sides: 'single' as 'single' | 'double', ...initial,
   });
   /** Circle, square, star and heart keep their ratio: width and height are one value (diameter, side, or overall size). */
   const locked = (sh: string) => ['circle', 'round', 'square', 'star', 'heart'].includes(sh);
@@ -127,7 +136,7 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
     ...(Number(d.discount) > 0 ? [{ l: t('Bulk discount', 'خصم الكمية'), v: `−${money(Number(d.discount))}` }] : []),
     ...(i.extra ? [{ l: t('Lamination', 'التغليف'), v: money(Number(d.lamination)) }] : []),
   ]) : [];
-  const spec = [`${num(i.w)} × ${num(i.h)} cm`, ...(uv ? [] : [shapeEn]), ...(die ? [i.sides === 'double' ? 'Both sides' : 'One side', ...(i.lamination ? [`${i.lamination === 'matt' ? 'Matt' : 'Gloss'} lamination`] : [])] : i.extra ? [uv ? 'Cutting' : 'Lamination'] : [])];
+  const spec = [`${num(i.w)} × ${num(i.h)} cm`, ...(uv ? [] : [shapeEn]), ...(die ? [i.sides === 'double' ? 'Both sides' : 'One side', ...(i.lamination ? [`${i.lamination === 'matt' ? 'Matt' : 'Gloss'} lamination`] : [])] : i.extra ? [uv ? 'Cut each piece' : 'Lamination'] : [])];
 
   const [last, setLast] = useState({ total: 0, unit: 0 });
   useEffect(() => { if (res.ok) setLast({ total: res.total, unit: res.unit }); }, [res]);

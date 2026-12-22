@@ -42,6 +42,37 @@ test('a file uploaded before ordering is attached to the order line; forged or r
   assert.equal((await app.request(at, json('POST', { key: prep.key, token: prep.token, fileName: 'My Logo.pdf' }))).status, 409);               // the same file cannot be attached twice
 });
 
+test('order again: the earlier design file is copied to the new order; only with the pass, once, and not after it was deleted', { skip }, async () => {
+  const order = async () => (await (await app.request('/orders', json('POST', { contact: { email: 'again@example.com', name: 'Again', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }], delivery: { method: 'pickup' } }))).json() as { order: { number: string; accessToken: string; orderId: number } }).order;
+  const itemOf = async (id: number) => Number((await pool!.query('SELECT id FROM order_items WHERE order_id = $1', [id])).rows[0].id);
+  const again = async (o: { number: string; accessToken: string }) => (await (await app.request(`/orders/${o.number}/reorder?token=${o.accessToken}`, json('POST', {}))).json() as { lines: { files: string[]; filesGone: boolean; reuse: { item: number; pass: string } | null }[] }).lines[0];
+  const first = await order(), firstItem = await itemOf(first.orderId);
+  assert.deepEqual([(await again(first)).files, (await again(first)).reuse, (await again(first)).filesGone], [[], null, false]);   // nothing was sent
+  const prep = await (await app.request('/uploads/prepare', json('POST', { fileName: 'logo.pdf', size: 5 }))).json() as { key: string; token: string; upload: { url: string; headers: Record<string, string> } };
+  await app.request(prep.upload.url, { method: 'PUT', headers: prep.upload.headers, body: 'hello' });
+  assert.equal((await app.request(`/orders/${first.number}/items/${firstItem}/files/attach?token=${first.accessToken}`, json('POST', { key: prep.key, token: prep.token, fileName: 'logo.pdf' }))).status, 200);
+  const line = await again(first);
+  assert.deepEqual([line.files, line.filesGone, line.reuse!.item], [['logo.pdf'], false, firstItem]);
+
+  const second = await order(), item = await itemOf(second.orderId);
+  const reuse = (body: unknown, o = second, it = item) => app.request(`/orders/${o.number}/items/${it}/files/reuse?token=${o.accessToken}`, json('POST', body));
+  assert.equal((await reuse({ item: firstItem, pass: `9999999999.${'x'.repeat(43)}` })).status, 403);
+  assert.equal((await reuse({ item: firstItem + 1, pass: line.reuse!.pass })).status, 403);          // the pass is for one item only
+  assert.equal((await app.request(`/orders/${second.number}/items/${item}/files/reuse?token=wrong`, json('POST', line.reuse))).status, 404);
+  assert.equal((await reuse(line.reuse)).status, 200);
+  assert.equal((await reuse(line.reuse)).status, 200);                                                // a repeated request adds nothing
+  const f = (await pool!.query("SELECT storage_key, original_name, bytes FROM order_files WHERE order_item_id = $1 AND kind = 'artwork'", [item])).rows;
+  assert.deepEqual(f.map(r => [r.original_name, Number(r.bytes)]), [['logo.pdf', 5]]);
+  assert.notEqual(f[0].storage_key, prep.key);                                                        // its own copy
+  assert.equal(existsSync(join(dir, f[0].storage_key)), true);
+
+  await pool!.query('UPDATE order_files SET purged_at = now() WHERE order_item_id = $1', [firstItem]);
+  const late = await again(first);
+  assert.deepEqual([late.files, late.reuse, late.filesGone], [[], null, true]);
+  const third = await order();
+  assert.equal((await reuse(line.reuse, third, await itemOf(third.orderId))).status, 404);             // deleted meanwhile
+});
+
 test('uploads never attached are removed after 3 days; attached ones and recent ones stay', { skip }, async () => {
   const store = localStore(dir);
   const old = '20200101', today = new Date().toISOString().slice(0, 10).replace(/-/g, '');

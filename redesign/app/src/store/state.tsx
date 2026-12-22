@@ -8,8 +8,8 @@ import type { L10n } from '../shared/i18n';
 import { products, type Address, type Product, type Selection, priceOf } from '../shared/data';
 
 /** `custom` carries a price calculated outside the option matrix (paper bags). */
-export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string; blob?: File; tooBig?: number; uploadId?: string; /** Prime Designer: the approved design */ designId?: number }; custom?: { total: number; qty: number; spec: (string | L10n)[]; api?: Record<string, unknown> } };
-export type ReorderResponse = { lines: { line: { productId: number; qty: number; [k: string]: unknown }; total: number; qty: number; spec: { value: L10n }[] | null }[]; skipped: { name: L10n; reason: string }[] };
+export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string; blob?: File; tooBig?: number; uploadId?: string; /** Order again: use the design files of this earlier order item */ reuse?: { item: number; pass: string }; /** Prime Designer: the approved design */ designId?: number }; custom?: { total: number; qty: number; spec: (string | L10n)[]; api?: Record<string, unknown> } };
+export type ReorderResponse = { lines: { line: { productId: number; qty: number; [k: string]: unknown }; total: number; qty: number; name: L10n; image: string | null; spec: { value: L10n }[] | null; files: string[]; filesGone: boolean; reuse: { item: number; pass: string } | null }[]; skipped: { name: L10n; reason: string }[] };
 export type PlacedOrder = { number: string; total: number; method: 'upayments' | 'deema'; lines: CartLine[]; address?: Address; pickup: boolean; email: string; accessToken?: string; test?: boolean; uploadFailed?: string[]; sendLater?: string[] };
 
 /** Sign-in is by email (password or a 6-digit email code), plus Sign in with
@@ -32,8 +32,8 @@ type Ctx = {
   user: User | null;
   signIn: (u: User) => void;
   signOut: () => void;
-  /** Put the lines of an old order back in the cart at today's prices. Resolves to what was added and what could not be. */
-  reorder: (number: string, token?: string) => Promise<{ added: number; skipped: ReorderResponse['skipped'] }>;
+  /** Order again: puts the chosen lines of an earlier order in the cart. */
+  addLines: (lines: Omit<CartLine, 'key'>[]) => void;
   addresses: Address[];
   /** Live site: saved on the customer's account (rejects with a readable message). Preview: kept in memory. */
   saveAddress: (a: Address) => Promise<void>;
@@ -78,7 +78,7 @@ function restoreCart(s: SavedCart | null | undefined): CartLine[] {
     .map(l => {
       const a = l.artwork ?? { kind: 'later' as const };
       // a file that had not finished uploading (or whose upload is too old to attach) becomes "send it later"
-      if (a.kind === 'upload' && !(a.uploadId && fresh.some(u => u.id === a.uploadId)) && !a.tooBig) return { ...l, artwork: { kind: 'later' as const, file: a.file } };
+      if (a.kind === 'upload' && !a.reuse && !(a.uploadId && fresh.some(u => u.id === a.uploadId)) && !a.tooBig) return { ...l, artwork: { kind: 'later' as const, file: a.file } };
       return { ...l, artwork: { ...a, blob: undefined } };
     });
 }
@@ -182,15 +182,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       clear: () => { setCart([]); setCoupon(null); },
       signIn: u => { setUser(u); pushSignedIn(); },
       signOut: () => { pushSignedOut(); setUser(null); if (connected) void api.post('/auth/logout', {}).catch(() => undefined); },
-      reorder: async (number, token) => {
-        const r = await api.post<ReorderResponse>(`/orders/${encodeURIComponent(number)}/reorder${token ? `?token=${encodeURIComponent(token)}` : ''}`, {});
-        const stamp = Date.now();
-        setCart(c => [...c, ...r.lines.map((l, i) => {
-          const { productId, qty: _q, ...rest } = l.line;
-          return { key: `re-${number}-${i}-${stamp}`, productId, sel: { qty: String(l.qty) }, artwork: { kind: 'later' as const }, custom: { total: l.total, qty: l.qty, spec: (l.spec ?? []).map(s => s.value), api: rest } };
-        })]);
-        return { added: r.lines.length, skipped: r.skipped };
-      },
+      addLines: lines => { const stamp = Date.now(); setCart(c => [...c, ...lines.map((l, i) => ({ ...l, key: `re-${i}-${stamp}` }))]); },
       saveAddress: async a => {
         const ar = document.documentElement.lang === 'ar';
         if (connected && user) {

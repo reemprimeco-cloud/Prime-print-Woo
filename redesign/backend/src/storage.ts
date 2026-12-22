@@ -6,7 +6,7 @@
  * Nothing here is ever public: a file is reachable only through /downloads/:token, which counts the download first.
  */
 import { createReadStream } from 'node:fs';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -20,6 +20,8 @@ export type FileStore = {
   /** A link that reads the file for `seconds` (the designer's images, fetched by the editor and the print service). */
   link?(key: string, seconds: number): Promise<string | null>;
   remove(key: string): Promise<void>;
+  /** Copies a file inside the storage, whatever its size. False when the source is gone. */
+  copy(from: string, to: string): Promise<boolean>;
   /** The whole file in memory (server-side processing of small files), or null when it is missing or larger than `maxBytes`. */
   read(key: string, maxBytes: number): Promise<Buffer | null>;
   /** Stores bytes made on the server (never called with customer input directly). */
@@ -47,6 +49,7 @@ export function localStore(dir: string): FileStore {
       return new Response(Readable.toWeb(createReadStream(path(key))) as ReadableStream, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(s.size), 'content-disposition': `attachment; filename="${safeName(filename)}"`, 'cache-control': 'no-store' } });
     },
     remove: async key => { await rm(path(key), { force: true }); },
+    copy: async (from, to) => { const d = path(to); await mkdir(dirname(d), { recursive: true }); return copyFile(path(from), d).then(() => true, () => false); },
     list: async prefix => { const d = await readdir(path(prefix.replace(/\/$/, '') || '.'), { withFileTypes: true }).catch(() => []); return d.map(e => (e.isDirectory() ? `${e.name}/` : e.name)); },
     read: async (key, maxBytes) => { const st = await stat(path(key)).catch(() => null); if (!st?.isFile() || st.size > maxBytes) return null; return readFile(path(key)); },
     write: async (key, data) => { const p = path(key); await mkdir(dirname(p), { recursive: true }); await writeFile(p, data); },
@@ -96,6 +99,7 @@ export function supabaseStore(o: { url: string; serviceKey: string; bucket?: str
       return j.signedURL ? base + j.signedURL.replace(/^\/storage\/v1/, '') : null;
     },
     remove: async key => { await call(`/object/${bucket}/${enc(key)}`, { method: 'DELETE' }).catch(() => undefined); },
+    copy: async (from, to) => (await call('/object/copy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bucketId: bucket, sourceKey: from, destinationKey: to }) })).ok,
     list: async prefix => {
       const r = await call(`/object/list/${bucket}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prefix: prefix.replace(/\/$/, ''), limit: 1000, offset: 0, sortBy: { column: 'name', order: 'asc' } }) });
       if (!r.ok) return [];

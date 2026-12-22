@@ -254,21 +254,9 @@ function LiveOrders() {
   const { t, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { reorder, showToast } = useStore();
   const [list, setList] = useState<LiveOrder[] | null>(null);
   const [err, setErr] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => { api.get<{ orders: LiveOrder[] }>('/me/orders').then(r => setList(r.orders)).catch(e => setErr(e instanceof ApiError ? e.message : t('Could not load your orders.', 'تعذّر تحميل طلباتك.'))); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  const again = async (n: string) => {
-    setBusy(n);
-    try {
-      const r = await reorder(n);
-      if (r.added) showToast(r.skipped.length ? t(`${r.added} added. ${r.skipped.length} could not be ordered again.`, `أُضيف ${r.added}، وتعذّر إعادة طلب ${r.skipped.length}.`) : t('Added to your cart at today’s prices.', 'أُضيف إلى السلة بأسعار اليوم.'));
-      else showToast(t('None of these items can be ordered again right now.', 'لا يمكن إعادة طلب أي من هذه المنتجات حالياً.'));
-      if (r.added) go('cart');
-    } catch (e) { showToast(e instanceof ApiError ? e.message : t('Something went wrong.', 'حدث خطأ.')); }
-    finally { setBusy(null); }
-  };
   if (err) return <p className="field-err" role="alert"><AlertCircle size={14} />{err}</p>;
   if (!list) return <p className="muted">{t('Loading…', 'جارٍ التحميل…')}</p>;
   if (!list.length) return <p className="muted">{t('No orders yet. When you order, it shows here and you can order again in one tap.', 'لا توجد طلبات بعد. عند أول طلب يظهر هنا ويمكنك إعادته بضغطة.')}</p>;
@@ -285,7 +273,7 @@ function LiveOrders() {
             </div>
             <ChevronRight size={18} className="flip muted" />
           </A>
-          <button type="button" className="btn ghost sm" disabled={busy === o.number} onClick={() => { void again(o.number); }}><RefreshCw size={15} />{busy === o.number ? t('Adding…', 'جارٍ الإضافة…') : t('Order again', 'أعد الطلب')}</button>
+          <button type="button" className="btn ghost sm" onClick={() => go(`reorder/${o.number}/-`)}><RefreshCw size={15} />{t('Order again', 'أعد الطلب')}</button>
         </div>
       ))}
     </div>
@@ -453,7 +441,7 @@ export default function AccountPage({ tab, id }: { tab?: string; id?: string }) 
   const cur = tab ?? 'orders';
   return (
     <div className="wrap page">
-      <div className="page-h"><h1>{t(`Hi, ${user.name.split(' ')[0]}`, `أهلاً ${user.name.split(' ')[0]}`)}</h1></div>
+      <div className="page-h"><h1>{t(`Hi, ${user.name}`, `أهلاً ${user.name}`)}</h1></div>
       <div className="acc-tabs" role="tablist">
         {tabs.map(x => <A key={x.id} to={`account/${x.id}`} className={cur === x.id ? 'on' : ''} role="tab" aria-selected={cur === x.id}>{x.icon}{x.l}{cur === x.id && <motion.i layoutId="acc-u" className="acc-u" />}</A>)}
       </div>
