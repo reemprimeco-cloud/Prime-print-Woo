@@ -63,3 +63,13 @@ test('a PDF painted with a flat background: cut to the design in the transparent
   assert.deepEqual(inkBox(full), [12, 12, full.widthPx - 13, full.heightPx - 13]);
   for (const r of [clear, full]) { const at = r.tiff.length - r.widthPx * r.heightPx * 7; assert.deepEqual([...r.tiff.subarray(at, at + 7)], [0, 0, 0, 0, 0, 255, 255]); }   // corner: no colour, no white, no spot
 });
+
+test('a sticker as wide as the roll gets its print file (59 x 15 cm); above the limit the message says what to do', async () => {
+  const { default: sharp } = await import('sharp');
+  const icc = Buffer.from(PRESS_ICC_B64, 'base64');
+  const art = await sharp({ create: { width: 1180, height: 300, channels: 4, background: { r: 200, g: 30, b: 60, alpha: 1 } } }).png().toBuffer();
+  const r = await makeUvTiff(art, { widthCm: 59, heightCm: 15, icc });
+  assert.deepEqual([r.widthCm.toFixed(1), r.heightCm.toFixed(1)], ['59.0', '15.0']);
+  assert.equal(r.widthPx, Math.round(59 / 2.54 * DPI) + 2 * r.marginPx);
+  await assert.rejects(makeUvTiff(art, { widthCm: 60, heightCm: 40, icc }), /too large to prepare automatically.*Photoshop/);
+});

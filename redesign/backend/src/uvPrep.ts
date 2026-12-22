@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import type { FileStore } from './storage.ts';
 import { safeName } from './storage.ts';
-import { DPI, UV_MARGIN_MM, makeUvTiff, UvTiffError, UV_SOURCE_EXT, UV_MAX_PIXELS } from './uvTiff.ts';
+import { DPI, UV_MARGIN_MM, makeUvTiff, UvTiffError, UV_SOURCE_EXT } from './uvTiff.ts';
 import { PdfError } from './pdfRaster.ts';
 import { PRESS_ICC_B64 } from './data/pressIcc.ts';
 
@@ -34,7 +34,7 @@ export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number
     if (raw.subarray(0, 1024).indexOf('%PDF') >= 0) {
       const { pdfFirstPagePng } = await import('./pdfRaster.ts');
       const target = Math.round(Math.max(w, h) / 2.54 * DPI * 2);   // twice the print size: the artwork may fill only part of the page
-      const cap = Math.floor(Math.sqrt(UV_MAX_PIXELS * 2));
+      const cap = 4850;   // longest side of the rendered page: even a square page stays safe in memory
       src = await pdfFirstPagePng(raw, Math.max(600, Math.min(target, cap)), { transparent: true });
     } else if (ext === 'pdf' || ext === 'ai') return note({ status: 'failed', reason: 'This .ai file is not PDF compatible: save it again with "Create PDF Compatible File" on, or export a PDF' });
     icc ??= Buffer.from(PRESS_ICC_B64, 'base64');

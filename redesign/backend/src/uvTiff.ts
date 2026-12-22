@@ -7,7 +7,7 @@
  */
 export const DPI = 300;
 export const UV_MARGIN_MM = 1;                     // empty film left around the design on every side, for the cut; outside the ordered size, never printed
-export const UV_MAX_PIXELS = 11_800_000;        // keeps every file under 80 MB (7 bytes per pixel, uncompressed like the shop's reference file): about 29 x 29 cm
+export const UV_MAX_PIXELS = 25_500_000;        // 60 x 30 cm, the full width of the roll. Measured: about 6 s and 0.9 GB for the two files, 170 MB each (uncompressed like the shop's reference file)
 export const UV_SOURCE_EXT = ['png', 'jpg', 'jpeg', 'pdf', 'ai'];   // PDF and PDF-compatible .ai: page 1 is rendered at print size first
 
 export class UvTiffError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
@@ -206,7 +206,7 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   const bg = !!o.background;
   if (!(o.widthCm > 0) || !(o.heightCm > 0)) throw new UvTiffError('BAD_SIZE', 'The ordered size is missing');
   const maxW = Math.round(o.widthCm / 2.54 * DPI), maxH = Math.round(o.heightCm / 2.54 * DPI);
-  if (maxW < 1 || maxH < 1 || maxW * maxH > UV_MAX_PIXELS) throw new UvTiffError('TOO_LARGE', `This size (${o.widthCm} x ${o.heightCm} cm) is too large to prepare automatically`);
+  if (maxW < 1 || maxH < 1 || maxW * maxH > UV_MAX_PIXELS) throw new UvTiffError('TOO_LARGE', `This size (${o.widthCm} x ${o.heightCm} cm) is too large to prepare automatically. The most is the area of 60 x 30 cm: make this one in Photoshop`);
   const sharp = (await import('sharp')).default;               // loaded only here: a missing native library must never take the API down
   const opened = sharp(source, { limitInputPixels: 120_000_000, failOn: 'error' }).rotate();
   const meta = await opened.metadata();
