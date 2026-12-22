@@ -240,6 +240,9 @@ export const products: Product[] = [
 
 export type Selection = Record<string, string> & { qty: string };
 
+/** Whether the customer sends (or makes) a design for this product. Same rule as backend/src/artworkNeed.ts. */
+export const takesFile = (p: Product) => !(p.kind === 'digital' || p.readyMade || (p.kind === 'simple' && !p.allowArtwork) || (p.upload === false && !p.designer && p.later === false));
+
 export function defaultSelection(p: Product): Selection {
   const s: Record<string, string> = { qty: String(p.tiers[Math.min(1, p.tiers.length - 1)][0]) };
   p.options.forEach(o => { s[o.id] = (o.values.find(v => v.isDefault) ?? o.values[0]).id; });
@@ -354,7 +357,7 @@ export const customers: Customer[] = [
   cust(12, 'Ghadeer Behbehani', 'غدير بهبهاني', '+965 5550 1212', 'capital', 'Dasma', 12, 533.6, '2023-07-15', 'Ghadeer Events'),
 ];
 
-export type OrderItem = { productId: number; name: L10n; img: string; qty: number; spec: (string | L10n)[]; total: number; artwork: 'uploaded' | 'designer' | 'missing'; file?: string;
+export type OrderItem = { productId: number; name: L10n; img: string; qty: number; spec: (string | L10n)[]; total: number; artwork: 'uploaded' | 'designer' | 'missing' | /** a ready-made product: nothing to send */ 'none'; file?: string;
   /** Connected store only: every choice the customer made, with its label, plus the uploaded files and a preview address when one exists. */
   detail?: { group: L10n; value: L10n }[]; files?: { name: string; status: string }[]; previewUrl?: string };
 export type Order = {

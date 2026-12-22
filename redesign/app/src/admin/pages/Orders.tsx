@@ -332,7 +332,7 @@ function OrderView({ o }: { o: Order }) {
           <Card title={t('Items and artwork', 'المنتجات والتصاميم')} pad={false}>
             {o.items.map((it, i) => (
               <div key={i} className="item">
-                <div className="art"><img src={img(it.img)} alt="" /><span className={`art-tag ${it.artwork}`}>{it.artwork === 'uploaded' ? 'PDF' : it.artwork === 'designer' ? 'Designer' : t('Missing', 'ناقص')}</span></div>
+                <div className="art"><img src={img(it.img)} alt="" />{it.artwork !== 'none' && <span className={`art-tag ${it.artwork}`}>{it.artwork === 'uploaded' ? 'PDF' : it.artwork === 'designer' ? 'Designer' : t('No file yet', 'بدون ملف')}</span>}</div>
                 <div className="item-b">
                   <b>{tx(it.name)} <span className="muted num">× {it.qty.toLocaleString('en-US')}</span></b>
                   <div className="chips">{it.spec.map((s, k) => <span key={k} className="chip">{tx(s)}</span>)}</div>

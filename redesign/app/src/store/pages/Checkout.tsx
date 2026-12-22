@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, Building2, Check, CheckCircle2, FileDown, FileText, FlaskConical, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { governorates, img, type Address } from '../../shared/data';
+import { governorates, img, type Address, takesFile } from '../../shared/data';
 import { go } from '../../shared/router';
 import { plural } from '../../shared/plural';
 import { A, Arrow, Deema, Empty, WaLink } from '../ui';
@@ -75,7 +75,7 @@ export function CartPage() {
                     <div className="line-top"><h3><A to={`product/${p.slug}`}>{tx(p.name)}</A></h3><b className="num">{money(pr.total)}</b></div>
                     <p className="muted small">{pr.spec.map(x => tx(x)).join(' · ')} · <span className="num">{pr.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
                     <div className="line-f">
-                      <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span>
+                      {takesFile(p) ? <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span> : <span />}
                       {l.artwork.uploadId && <UploadBar id={l.artwork.uploadId} compact />}
                       <button type="button" className="linkbtn danger" onClick={() => remove(l.key)}><Trash2 size={15} />{t('Remove', 'حذف')}</button>
                     </div>

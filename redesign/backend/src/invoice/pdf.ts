@@ -1,3 +1,4 @@
+import { ARTWORK_STATE } from '../artworkNeed.ts';
 import type { Pool } from 'pg';
 import { LOGO_PNG_BASE64 } from '../mail/logo.ts';
 import { TAJAWAL_BOLD_BASE64, TAJAWAL_REGULAR_BASE64 } from './fonts.ts';
@@ -142,9 +143,9 @@ export async function loadInvoiceData(pool: Pool, number: string): Promise<Invoi
         FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.number = $1`, [number])).rows[0];
   if (!o) return null;
   const items = (await pool.query<{ product_name_en: string; product_name_ar: string | null; qty: number; unit_price: string; line_total: string; spec: unknown; artwork: string; image: string | null }>(
-    `SELECT i.product_name_en, i.product_name_ar, i.qty, i.unit_price, i.line_total, i.spec, i.artwork_kind::text AS artwork,
+    `SELECT i.product_name_en, i.product_name_ar, i.qty, i.unit_price, i.line_total, i.spec, ${ARTWORK_STATE} AS artwork,
             (SELECT CASE WHEN m.storage_key LIKE 'woo/%' AND m.source_url IS NOT NULL THEN m.source_url ELSE m.storage_key END FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = i.product_id ORDER BY pi.position LIMIT 1) AS image
-       FROM order_items i WHERE i.order_id = $1 ORDER BY i.position, i.id`, [o.id])).rows;
+       FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY i.position, i.id`, [o.id])).rows;
   const payRow = (await pool.query<{ method: string; status: string; gateway: string | null; gateway_ref: string | null }>('SELECT method::text, status::text, gateway, gateway_ref FROM payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1', [o.id])).rows[0] ?? null;
   const pay = payRow ? { method: payRow.method, status: payRow.status, gateway: payRow.gateway } : null;
   const thumbs = await Promise.all(items.map(i => productThumb(i.image)));

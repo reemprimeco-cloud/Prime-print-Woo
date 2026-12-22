@@ -42,7 +42,7 @@ export function fromBoard(b: Board): { orders: Order[]; customers: Customer[] } 
     const c = customers[cid - 1]; c.orders += 1; c.spent += num(o.totals.total);
     const items = o.items.map<OrderItem>(i => ({
       productId: i.productId ?? 0, name: i.name, img: i.image ?? 'logo-navy.png', qty: i.qty, total: num(i.total),
-      spec: (i.spec ?? []).map(s => s.value), artwork: i.artwork === 'upload' || i.artwork === 'uploaded' ? 'uploaded' : i.artwork === 'designer' ? 'designer' : 'missing',
+      spec: (i.spec ?? []).map(s => s.value), artwork: i.artwork === 'upload' || i.artwork === 'uploaded' ? 'uploaded' : i.artwork === 'designer' ? 'designer' : i.artwork === 'none' ? 'none' : 'missing',
       file: i.files[0]?.name, detail: (i.spec ?? []).map(x => ({ group: x.group, value: x.value })), files: i.files,
     }));
     const proof: Order['proof'] = o.proofStatus === 'sent' || o.proofStatus === 'approved' || o.proofStatus === 'changes' ? o.proofStatus : 'none';

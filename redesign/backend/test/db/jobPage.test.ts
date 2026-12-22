@@ -61,3 +61,25 @@ test('invoices of the ticked orders: staff only, one PDF, unknown orders refused
   assert.equal((await app.request('/staff/orders/invoices', json({ ids: [...ids, 99999999] }, cookie))).status, 404);
   assert.ok((await app.request('/staff/orders/invoices', json({ ids: [] }, cookie))).status >= 400);
 });
+
+test('a product that takes no customer file is never shown as missing one: back office, job page, customer page', { skip }, async () => {
+  const ord = (await (await app.request('/orders', json({ contact: { email: 'ready@example.com', name: 'Ready', phone: '+96555512345' }, paymentMethod: 'knet', lines: [{ productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }], delivery: { method: 'pickup' } }))).json() as { order: { number: string; orderId: number; accessToken: string } }).order;
+  const cookie = (await app.request('/staff/login', json({ email: 'staff@example.com', password: 'a-long-password' }))).headers.get('set-cookie')!.split(';')[0];
+  const { path } = await (await app.request(`/staff/orders/${ord.orderId}/job-link`, json({}, cookie))).json() as { path: string };
+  const seen = async () => {
+    const { staffBoard } = await import('../../src/staffViews.ts');
+    const board = (await staffBoard(pool!, 200)).orders.find(o => o.id === ord.orderId)!.items[0].artwork;
+    const mine = (await (await app.request(`/orders/${ord.number}?token=${ord.accessToken}`)).json() as { order: { items: { artwork: string; canUpload: boolean }[] } }).order.items[0];
+    return [board, mine.artwork, mine.canUpload, /File not received yet/.test(await (await app.request(path)).text())];
+  };
+  const set = (sql: string) => pool!.query(`UPDATE products SET ${sql} WHERE id = 1`);
+  const before = (await pool!.query('SELECT upload_enabled u, later_enabled l, designer_enabled d, ready_made r FROM products WHERE id = 1')).rows[0];
+  try {
+    await set('upload_enabled = true, later_enabled = true, designer_enabled = false, ready_made = false');
+    assert.deepEqual(await seen(), ['later', 'later', true, true]);          // takes a file, and it has not come yet
+    await set('upload_enabled = false, later_enabled = false');
+    assert.deepEqual(await seen(), ['none', 'none', false, false]);          // every design switch is off
+    await set('upload_enabled = true, later_enabled = true, ready_made = true');
+    assert.deepEqual(await seen(), ['none', 'none', false, false]);          // ready-made
+  } finally { await pool!.query('UPDATE products SET upload_enabled = $1, later_enabled = $2, designer_enabled = $3, ready_made = $4 WHERE id = 1', [before.u, before.l, before.d, before.r]); }
+});

@@ -1,3 +1,4 @@
+import { ARTWORK_STATE } from './artworkNeed.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import { specText } from './reports.ts';
@@ -31,7 +32,7 @@ export async function jobPageHtml(pool: Pool, orderId: number, base: string): Pr
     'SELECT number, stage::text, delivery_method::text, due_at, eta, customer_note, placed_at FROM orders WHERE id = $1', [orderId])).rows[0];
   if (!o) return null;
   const items = (await pool.query<{ id: number; product_name_en: string; product_name_ar: string | null; qty: number; spec: unknown; artwork_kind: string }>(
-    'SELECT id, product_name_en, product_name_ar, qty, spec, artwork_kind::text FROM order_items WHERE order_id = $1 ORDER BY position', [orderId])).rows;
+    `SELECT i.id, i.product_name_en, i.product_name_ar, i.qty, i.spec, ${ARTWORK_STATE} AS artwork_kind FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY i.position`, [orderId])).rows;
   const files = (await pool.query<{ id: number; order_item_id: number; original_name: string; kind: string; bytes: number | null }>(
     'SELECT f.id, f.order_item_id, f.original_name, f.kind::text, f.bytes FROM order_files f JOIN order_items i ON i.id = f.order_item_id WHERE i.order_id = $1 AND f.purged_at IS NULL ORDER BY f.id', [orderId])).rows;
   const day = (d: Date | null) => (d ? new Date(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kuwait' }) : '—');
@@ -47,7 +48,7 @@ export async function jobPageHtml(pool: Pool, orderId: number, base: string): Pr
         ${spec ? `<p class="spec">${esc(spec)}</p>` : ''}
         <p class="qty">Qty · الكمية <b>${it.qty.toLocaleString('en-US')}</b></p>
         ${own.length ? `<ul class="files">${own.map(f => `<li><a href="${base}/file/${f.id}" download>⬇ ${esc(f.original_name)}</a><small>${esc(KIND[f.kind] ?? f.kind)}${f.bytes ? ` · ${size(f.bytes)}` : ''}</small></li>`).join('')}</ul>`
-          : `<p class="warn">${it.artwork_kind === 'later' ? 'File not received yet — the customer will send it · الملف لم يصل بعد' : 'No file · لا يوجد ملف'}</p>`}
+          : it.artwork_kind === 'none' ? '<p class="spec">Ready-made: no customer file needed · منتج جاهز لا يحتاج ملفاً من العميل</p>' : `<p class="warn">${it.artwork_kind === 'later' ? 'File not received yet — the customer will send it · الملف لم يصل بعد' : 'No file · لا يوجد ملف'}</p>`}
       </div>
     </section>`;
   }).join('');
