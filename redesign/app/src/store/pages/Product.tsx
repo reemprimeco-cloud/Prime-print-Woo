@@ -8,7 +8,7 @@ import { haptic } from '../nativeApp';
 import { DesignerModal, sizeKey, type DesignDone, type DesignSize } from '../designerHost';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload, Tag } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { categories, defaultSelection, img, priceOf, products, type OptionValue, type Selection, onSale } from '../../shared/data';
+import { categories, defaultSelection, img, priceOf, products, type OptionValue, type Selection, fromPrice, onSale } from '../../shared/data';
 import Faq from '../Faq';
 import { QuoteButton, type QuoteLine } from './Quote';
 import { DEEMA_MIN } from '../../shared/config';
@@ -86,7 +86,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   useEffect(() => { if (p.slug !== slug && p.oldSlugs?.includes(slug)) history.replaceState(history.state, '', `#/product/${p.slug}`); }, [p.slug, slug]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [design, setDesign] = useState<DesignDone | null>(null);   // Prime Designer: the approved design
   const [designing, setDesigning] = useState(false);
-  useEffect(() => { track('ViewContent', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: p.tiers[0]?.[1] ?? 0 }); }, [p.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { track('ViewContent', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: fromPrice(p) }); }, [p.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [openOpt, setOpenOpt] = useState<string | null>(null);
   const [lastPick, setLastPick] = useState<string | null>(null);   // the option picked last: its picture shows in the gallery
   const [moreQty, setMoreQty] = useState(false);

@@ -26,11 +26,15 @@ import { ConsentBanner } from './ui';
 import { initApp } from './nativeApp';
 import { dropBase, syncShareUrl } from './shareUrl';
 // What a first visit needs (home, shop, product) comes at once; the rest follows while the visitor reads.
-const later = { checkout: () => import('./pages/Checkout'), account: () => import('./pages/Account'), track: () => import('./pages/Track'), reorder: () => import('./pages/Reorder'), payment: () => import('./pages/PaymentResult'), downloads: () => import('./pages/Downloads') };
-const CartPage = lazy(() => later.checkout().then(m => ({ default: m.CartPage }))), CheckoutPage = lazy(() => later.checkout().then(m => ({ default: m.CheckoutPage }))), ConfirmationPage = lazy(() => later.checkout().then(m => ({ default: m.ConfirmationPage })));
-const AccountPage = lazy(later.account), TrackPage = lazy(later.track), ReorderPage = lazy(later.reorder), PaymentResultPage = lazy(later.payment), DownloadsPage = lazy(later.downloads);
-// A tab left open across a release asks for code that is gone: load the new page once instead of failing.
-window.addEventListener('vite:preloadError', e => { try { if (Date.now() - Number(sessionStorage.getItem('reloaded') ?? 0) < 60_000) return; sessionStorage.setItem('reloaded', String(Date.now())); e.preventDefault(); location.reload(); } catch { /* private mode: the error shows */ } });
+const later = () => import('./later');
+/** Opening one of those pages: tried again once, and if its code is gone (a tab left open across a release) the new page is loaded, once. Fetching ahead never reloads anything. */
+const open = <T,>(f: () => Promise<T>) => (): Promise<T> => f().catch(() => new Promise<T>((ok, no) => { window.setTimeout(() => f().then(ok, e => {
+  try { if (Date.now() - Number(sessionStorage.getItem('reloaded') ?? 0) > 60_000) { sessionStorage.setItem('reloaded', String(Date.now())); location.reload(); return; } } catch { /* private mode: the error shows */ }
+  no(e);
+}), 800); }));
+type Later = Awaited<ReturnType<typeof later>>;
+const page = <K extends keyof Later>(k: K) => lazy(open(() => later().then(m => ({ default: m[k] }))));
+const CartPage = page('CartPage'), CheckoutPage = page('CheckoutPage'), ConfirmationPage = page('ConfirmationPage'), AccountPage = page('AccountPage'), TrackPage = page('TrackPage'), ReorderPage = page('ReorderPage'), PaymentResultPage = page('PaymentResultPage'), DownloadsPage = page('DownloadsPage');
 if (connected) dropBase();
 
 function Router() {
@@ -88,8 +92,7 @@ initDigits();
 void initTracking();
 initApp();
 const boot = connected ? hydrateCatalog() : Promise.resolve();
-const fetchLater = () => { for (const f of Object.values(later)) void f().catch(() => undefined); };
-boot.then(() => { start(); window.setTimeout(fetchLater, 2500); }, () => {
+boot.then(() => { start(); window.setTimeout(() => { void later().catch(() => undefined); }, 2500); }, () => {
   const ar = (() => { try { return (localStorage.getItem('prime-proto-lang') ?? navigator.language).startsWith('ar'); } catch { return true; } })();
   document.getElementById('root')!.innerHTML = `<div style="font:16px system-ui;padding:40px 24px;text-align:center"><p>${ar ? 'تعذّر فتح المتجر. تأكد من الاتصال وحاول مرة أخرى.' : 'The store could not load. Check your connection and try again.'}</p><button onclick="location.reload()" style="font:inherit;padding:12px 28px;border-radius:12px;border:0;background:#10254A;color:#fff">${ar ? 'حاول مرة أخرى' : 'Try again'}</button></div>`;
 });
