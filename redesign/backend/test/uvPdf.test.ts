@@ -44,21 +44,18 @@ const inkBox = (r: { tiff: Buffer; widthPx: number; heightPx: number }) => {
 };
 const icc = Buffer.from(PRESS_ICC_B64, 'base64');
 
-test('a wide design on a tall size is fitted whole and centred, never cut', async () => {
-  const png = await pdfOf(d => d.rect(5, 50, 103, 40).fill('#223300'));   // 103 x 40 pt, ordered 3 x 4 cm
-  const r = await makeUvTiff(png, { widthCm: 3, heightCm: 4, icc });
-  const [l, t, rt, b] = inkBox(r);
-  assert.deepEqual([r.widthPx, r.heightPx, r.croppedMm], [354, 472, 0]);
-  assert.ok(l <= 1 && rt >= 352, `full width ${l}..${rt}`);
-  assert.ok(Math.abs((b - t + 1) / (rt - l + 1) - 40 / 103) < 0.02, 'proportions kept');
-  assert.ok(Math.abs(t - (471 - b)) <= 1, 'centred');
+test('the file is cut to the design: a wide one takes the ordered width, a tall one the ordered height', async () => {
+  const wide = await makeUvTiff(await pdfOf(d => d.rect(5, 50, 103, 40).fill('#223300')), { widthCm: 3, heightCm: 4, icc });
+  assert.equal(wide.widthPx, 354); assert.ok(Math.abs(wide.heightPx - 354 * 40 / 103) <= 2, `height ${wide.heightPx}`);
+  const tall = await makeUvTiff(await pdfOf(d => d.rect(45, 5, 20, 130).fill('#223300')), { widthCm: 3, heightCm: 4, icc });
+  assert.equal(tall.heightPx, 472); assert.ok(Math.abs(tall.widthPx - 472 * 20 / 130) <= 2, `width ${tall.widthPx}`);
+  for (const r of [wide, tall]) { const [l, t, rt, b] = inkBox(r); assert.ok(l <= 1 && t <= 1 && rt >= r.widthPx - 2 && b >= r.heightPx - 2, 'no empty margin'); }
 });
 
-test('a PDF with a painted flat background loses it in the transparent file and keeps it to the edges in the other', async () => {
+test('a PDF painted with a flat background: the transparent file is cut to the design, the other keeps the whole page', async () => {
   const png = await pdfOf(d => { d.rect(-1, -1, 116, 144).fill('#f3e6c8'); d.rect(20, 50, 70, 40).fill('#223300'); });
   const clear = await makeUvTiff(png, { widthCm: 3, heightCm: 4, icc }), full = await makeUvTiff(png, { widthCm: 3, heightCm: 4, icc, background: true });
   assert.equal(clear.backgroundRemoved, true);
-  const [l, , rt] = inkBox(clear); assert.ok(l > 40 && rt < 314);
-  const at = full.tiff.length - 354 * 472 * 7, px = (x: number, y: number) => [...full.tiff.subarray(at + (y * 354 + x) * 7, at + (y * 354 + x) * 7 + 4)];
-  assert.deepEqual(px(177, 0), px(177, 30));   // the strip added above is the same colour as the background
+  assert.equal(clear.widthPx, 354); assert.ok(Math.abs(clear.heightPx - 354 * 40 / 70) <= 3, `height ${clear.heightPx}`);
+  assert.equal(full.widthPx, 354); assert.ok(Math.abs(full.heightPx - 354 * 5 / 4) <= 2);
 });

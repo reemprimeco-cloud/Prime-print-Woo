@@ -11,7 +11,7 @@ let icc: Buffer | null = null;
 export type UvPrepResult = { status: 'made'; fileId: number; name: string; widthCm: number; heightCm: number; sourceDpi: number; lowResolution: boolean } | { status: 'skipped' | 'failed'; reason: string };
 
 /**
- * Makes the UV print file for one uploaded artwork of a UV DTF order line, at the size the customer ordered, and stores it next to the
+ * Makes the UV print file for one uploaded artwork of a UV DTF order line, with the design fitted to the size the customer ordered and the file cut to the design, and stores it next to the
  * artwork as a staff-only file. Safe to call again: the earlier print file for the same artwork is replaced. Never throws.
  */
 export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number): Promise<UvPrepResult> {
@@ -48,7 +48,7 @@ export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number
       const name = `${base}_${r.widthCm.toFixed(1)}x${r.heightCm.toFixed(1)}cm_UV_${background ? 'Background' : 'Transparent'}.tif`;
       const key = `orders/${f.order_id}/${f.item_id}/uv/${f.id}-${name}`;
       await store.write(key, r.tiff, 'image/tiff');
-      made.push({ key, name, bytes: r.tiff.length, meta: { widthCm: Number(r.widthCm.toFixed(2)), heightCm: Number(r.heightCm.toFixed(2)), widthPx: r.widthPx, heightPx: r.heightPx, sourceDpi: r.sourceDpi, lowResolution: r.sourceDpi < 200, croppedMm: r.croppedMm, hadTransparency: r.hadTransparency, backgroundRemoved: r.backgroundRemoved, background } });
+      made.push({ key, name, bytes: r.tiff.length, meta: { widthCm: Number(r.widthCm.toFixed(2)), heightCm: Number(r.heightCm.toFixed(2)), widthPx: r.widthPx, heightPx: r.heightPx, sourceDpi: r.sourceDpi, lowResolution: r.sourceDpi < 200, hadTransparency: r.hadTransparency, backgroundRemoved: r.backgroundRemoved, background } });
     }
     const r = first!;
     const keep = made.map(m => m.key);

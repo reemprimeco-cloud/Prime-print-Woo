@@ -10,7 +10,7 @@ export const UV_MAX_PIXELS = 11_800_000;        // keeps every file under 80 MB 
 export const UV_SOURCE_EXT = ['png', 'jpg', 'jpeg', 'pdf', 'ai'];   // PDF and PDF-compatible .ai: page 1 is rendered at print size first
 
 export class UvTiffError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
-export type UvTiffResult = { tiff: Buffer; widthPx: number; heightPx: number; widthCm: number; heightCm: number; sourceDpi: number; hadTransparency: boolean; backgroundRemoved: boolean; croppedMm: number };
+export type UvTiffResult = { tiff: Buffer; widthPx: number; heightPx: number; widthCm: number; heightCm: number; sourceDpi: number; hadTransparency: boolean; backgroundRemoved: boolean };
 
 // Photoshop image resources for: transparency + spot "1" (white) + spot "2" (red), taken from the shop's reference file.
 const RES: [number, string][] = [
@@ -204,8 +204,8 @@ export function flatBackgroundMask(px: Uint8Array, w: number, h: number, toCmyk:
 export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm: number; icc: Buffer; background?: boolean }): Promise<UvTiffResult> {
   const bg = !!o.background;
   if (!(o.widthCm > 0) || !(o.heightCm > 0)) throw new UvTiffError('BAD_SIZE', 'The ordered size is missing');
-  const W = Math.round(o.widthCm / 2.54 * DPI), H = Math.round(o.heightCm / 2.54 * DPI);
-  if (W < 1 || H < 1 || W * H > UV_MAX_PIXELS) throw new UvTiffError('TOO_LARGE', `This size (${o.widthCm} x ${o.heightCm} cm) is too large to prepare automatically`);
+  const maxW = Math.round(o.widthCm / 2.54 * DPI), maxH = Math.round(o.heightCm / 2.54 * DPI);
+  if (maxW < 1 || maxH < 1 || maxW * maxH > UV_MAX_PIXELS) throw new UvTiffError('TOO_LARGE', `This size (${o.widthCm} x ${o.heightCm} cm) is too large to prepare automatically`);
   const sharp = (await import('sharp')).default;               // loaded only here: a missing native library must never take the API down
   const opened = sharp(source, { limitInputPixels: 120_000_000, failOn: 'error' }).rotate();
   const meta = await opened.metadata();
@@ -220,32 +220,23 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   let hadTransparency = false;
   if (meta.hasAlpha) for (let j = 3; j < px.length; j += 4) if (px[j] < 250) { hadTransparency = true; break; }
   // no transparency in the file: take out its flat background, like the shop does in Photoshop
-  let backgroundRemoved = false, flatBackground = false;
-  if (!hadTransparency) {
+  let backgroundRemoved = false;
+  if (!bg && !hadTransparency) {
     const mask = flatBackgroundMask(px, sw, sh, toCmyk);
-    flatBackground = !!mask;
-    if (mask && !bg) { for (let i = 0, j = 3; i < mask.length; i++, j += 4) px[j] = mask[i]; backgroundRemoved = true; }
+    if (mask) { for (let i = 0, j = 3; i < mask.length; i++, j += 4) px[j] = mask[i]; backgroundRemoved = true; }
   }
   const useAlpha = !bg && (hadTransparency || backgroundRemoved);       // otherwise the whole rectangle prints
+  // a see-through file is trimmed to its artwork in both print files; a photo or a kept background is trimmed to nothing: all of it is the design
   const a0 = new Uint8Array(sw * sh);
-  for (let i = 0, j = 0; i < a0.length; i++, j += 4) a0[i] = useAlpha ? px[j + 3] : 255;
-  // a removed background keeps the full frame (like the shop's Photoshop files), so it lines up with the with-background file
-  const box = backgroundRemoved ? { left: 0, top: 0, width: sw, height: sh } : bounds(a0, sw, sh);
+  for (let i = 0, j = 0; i < a0.length; i++, j += 4) a0[i] = hadTransparency || backgroundRemoved ? px[j + 3] : 255;
+  const box = bounds(a0, sw, sh);
   if (!box) throw new UvTiffError('EMPTY', 'The image has no visible artwork');
-  // 2) trim to the artwork, then fit ALL of it inside the ordered size, as large as it goes and centred: a design is never cut. What is left
-  //    over is empty (or more of the same flat background). Only a photo without a flat background fills the size, centre-cropped.
-  const whole = hadTransparency || flatBackground;
-  const scale = (whole ? Math.min : Math.max)(W / box.width, H / box.height);
+  // 2) the ordered size is the most the DESIGN may measure, and the file is cut to the design: a wide one takes the ordered width and only the
+  //    height it needs, a tall one the ordered height and only the width it needs. Nothing is cut off, stretched or padded with empty space.
+  const scale = Math.min(maxW / box.width, maxH / box.height);
+  const W = Math.max(1, Math.min(maxW, Math.round(box.width * scale))), H = Math.max(1, Math.min(maxH, Math.round(box.height * scale)));
   const sourceDpi = Math.round(DPI / scale);
-  const croppedMm = whole ? 0 : Math.round(Math.max(box.width * scale - W, box.height * scale - H) / DPI * 25.4 * 10) / 10;
-  const art = sharp(px, { raw: { width: sw, height: sh, channels: 4 } }).extract(box);
-  let sized = art;
-  if (whole) {
-    const tw = Math.max(1, Math.min(W, Math.round(box.width * scale))), th = Math.max(1, Math.min(H, Math.round(box.height * scale)));
-    const left = (W - tw) >> 1, top = (H - th) >> 1, room = { left, right: W - tw - left, top, bottom: H - th - top };
-    sized = art.resize(tw, th, { fit: 'fill', kernel: 'lanczos3' }).extend(bg && flatBackground ? { ...room, extendWith: 'copy' } : { ...room, background: { r: 0, g: 0, b: 0, alpha: 0 } });
-  } else sized = art.resize(W, H, { fit: 'cover', position: 'centre', kernel: 'lanczos3' });
-  const fitted = await sized.raw().toBuffer();
+  const fitted = await sharp(px, { raw: { width: sw, height: sh, channels: 4 } }).extract(box).resize(W, H, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer();
   // 3) flatten on white and convert to the press profile
   const alpha = new Uint8Array(W * H), cmyk = Buffer.alloc(W * H * 4);
   for (let i = 0, s = 0, d = 0; i < alpha.length; i++, s += 4, d += 4) {
@@ -276,5 +267,5 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
     pixels[d] = on ? (cmyk[c] * a / 255) | 0 : 0; pixels[d + 1] = on ? (cmyk[c + 1] * a / 255) | 0 : 0; pixels[d + 2] = on ? (cmyk[c + 2] * a / 255) | 0 : 0; pixels[d + 3] = on ? (cmyk[c + 3] * a / 255) | 0 : 0;
     pixels[d + 4] = a; pixels[d + 5] = 255 - ink1[i]; pixels[d + 6] = 255 - ink2[i];
   }
-  return { tiff: writeTiff(pixels, W, H, o.icc), widthPx: W, heightPx: H, widthCm: W / DPI * 2.54, heightCm: H / DPI * 2.54, sourceDpi, hadTransparency, backgroundRemoved, croppedMm: Math.max(0, croppedMm) };
+  return { tiff: writeTiff(pixels, W, H, o.icc), widthPx: W, heightPx: H, widthCm: W / DPI * 2.54, heightCm: H / DPI * 2.54, sourceDpi, hadTransparency, backgroundRemoved };
 }
