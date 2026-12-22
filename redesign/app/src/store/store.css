@@ -934,3 +934,4 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .buybar .was { font-size: 13px; }
 .pdp-main > .sale-end { margin: 6px 0; } @media (min-width: 901px) { .pdp-main > .sale-end { display: none; } }
 .info-card > svg { flex: none; }
+.page.narrow > .co-sec + .co-sec, .page.narrow > .co-sec + .btns { margin-top: 16px; }
