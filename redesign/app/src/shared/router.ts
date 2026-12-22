@@ -8,8 +8,8 @@ export function useRoute(): string[] {
   const [r, setR] = useState(read);
   useEffect(() => {
     const on = () => { setR(read()); };
-    addEventListener('hashchange', on);
-    return () => removeEventListener('hashchange', on);
+    addEventListener('hashchange', on); addEventListener('popstate', on);   // going back between addresses that also differ before the "#" (see shareUrl.ts) fires popstate only
+    return () => { removeEventListener('hashchange', on); removeEventListener('popstate', on); };
   }, []);
   return r;
 }
@@ -18,15 +18,15 @@ export function useRoute(): string[] {
  *  Each history entry is tagged the first time it is shown; coming to an entry that already has a tag means coming back to it. */
 let viaHistory = false;
 if (typeof window !== 'undefined') {
-  let seq = 0;
+  let seq = 0, shown = -1;   // `shown`: the entry on screen, so two events for one move count once
   const tag = () => {
     const st = history.state as { navIdx?: number } | null;
-    if (st && typeof st.navIdx === 'number') { viaHistory = true; return; }
+    if (st && typeof st.navIdx === 'number') { if (st.navIdx !== shown) { viaHistory = true; shown = st.navIdx; } return; }
     viaHistory = false;
-    history.replaceState({ ...(st ?? {}), navIdx: ++seq + Date.now() }, '');
+    history.replaceState({ ...(st ?? {}), navIdx: (shown = ++seq + Date.now()) }, '');
   };
   tag(); viaHistory = false;
-  addEventListener('hashchange', tag);
+  addEventListener('hashchange', tag); addEventListener('popstate', tag);
 }
 export const cameBack = () => viaHistory;
 
