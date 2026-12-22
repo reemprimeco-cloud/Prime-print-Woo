@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import type { FileStore } from './storage.ts';
 import { safeName } from './storage.ts';
-import { DPI, makeUvTiff, UvTiffError, UV_SOURCE_EXT, UV_MAX_PIXELS } from './uvTiff.ts';
+import { DPI, UV_MARGIN_MM, makeUvTiff, UvTiffError, UV_SOURCE_EXT, UV_MAX_PIXELS } from './uvTiff.ts';
 import { PdfError } from './pdfRaster.ts';
 import { PRESS_ICC_B64 } from './data/pressIcc.ts';
 
@@ -48,7 +48,7 @@ export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number
       const name = `${base}_${r.widthCm.toFixed(1)}x${r.heightCm.toFixed(1)}cm_UV_${background ? 'Background' : 'Transparent'}.tif`;
       const key = `orders/${f.order_id}/${f.item_id}/uv/${f.id}-${name}`;
       await store.write(key, r.tiff, 'image/tiff');
-      made.push({ key, name, bytes: r.tiff.length, meta: { widthCm: Number(r.widthCm.toFixed(2)), heightCm: Number(r.heightCm.toFixed(2)), widthPx: r.widthPx, heightPx: r.heightPx, sourceDpi: r.sourceDpi, lowResolution: r.sourceDpi < 200, hadTransparency: r.hadTransparency, backgroundRemoved: r.backgroundRemoved, background } });
+      made.push({ key, name, bytes: r.tiff.length, meta: { widthCm: Number(r.widthCm.toFixed(2)), heightCm: Number(r.heightCm.toFixed(2)), marginMm: UV_MARGIN_MM, widthPx: r.widthPx, heightPx: r.heightPx, sourceDpi: r.sourceDpi, lowResolution: r.sourceDpi < 200, hadTransparency: r.hadTransparency, backgroundRemoved: r.backgroundRemoved, background } });
     }
     const r = first!;
     const keep = made.map(m => m.key);

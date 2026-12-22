@@ -41,16 +41,17 @@ test('a PNG on a UV DTF line becomes two 300 DPI CMYK TIFFs (transparent and wit
   const tif = (await store.read(row.storage_key, 1e9))!;
   assert.equal(tif.length, Number(row.bytes));
   assert.equal(tif.toString('latin1', 0, 2), 'II');
-  assert.equal(tif.length > 591 * 443 * 7, true);                    // 7 samples per pixel, uncompressed, 591 x 443 px = 5 x 3.75 cm at 300 DPI
-  assert.equal(tif.length < 591 * 443 * 7 + 700_000, true);          // plus the profile and tags, nothing else
+  assert.equal(tif.length > 615 * 467 * 7, true);                    // 7 samples per pixel, uncompressed, 591 x 443 px = 5 x 3.75 cm at 300 DPI, plus a 12 px (1 mm) margin
+  assert.equal(tif.length < 615 * 467 * 7 + 700_000, true);          // plus the profile and tags, nothing else
   assert.ok(tif.includes(Buffer.from('U.S. Web Coated (SWOP) v2')));
   await prepareUvFile(pool!, store, id);
   const both = (await pool!.query("SELECT original_name, storage_key, meta FROM order_files WHERE order_item_id = $1 AND kind = 'uv_tiff' ORDER BY original_name", [item])).rows;
   assert.deepEqual(both.map(b => [b.original_name, b.meta.background]), [['logo_5.0x3.8cm_UV_Background.tif', true], ['logo_5.0x3.8cm_UV_Transparent.tif', false]]);
   // with background: every pixel is opaque with full white underbase; transparent: the corners carry no ink
-  const px = (t: Buffer, i: number) => { const at = t.length - 591 * 443 * 7 + i * 7; return [...t.subarray(at, at + 7)]; };
+  const px = (t: Buffer, i: number) => { const at = t.length - 615 * 467 * 7 + i * 7; return [...t.subarray(at, at + 7)]; };
   const bgTif = (await store.read(both[0].storage_key, 1e9))!, trTif = (await store.read(both[1].storage_key, 1e9))!;
-  assert.deepEqual(px(bgTif, 0).slice(4), [255, 0, 0]);
+  assert.deepEqual(px(bgTif, 20 * 615 + 20).slice(4), [255, 0, 0]);
+  assert.deepEqual(px(bgTif, 0), [0, 0, 0, 0, 0, 255, 255]);   // the margin is empty in both files
   assert.equal(px(trTif, 0)[4], 0);
   await prepareUvFile(pool!, store, id);
   assert.equal((await pool!.query("SELECT count(*)::int AS n FROM order_files WHERE order_item_id = $1 AND kind = 'uv_tiff'", [item])).rows[0].n, 2);

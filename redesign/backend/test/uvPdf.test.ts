@@ -44,18 +44,22 @@ const inkBox = (r: { tiff: Buffer; widthPx: number; heightPx: number }) => {
 };
 const icc = Buffer.from(PRESS_ICC_B64, 'base64');
 
-test('the file is cut to the design: a wide one takes the ordered width, a tall one the ordered height', async () => {
+test('the file is cut to the design plus an empty 1 mm: a wide one takes the ordered width, a tall one the ordered height', async () => {
   const wide = await makeUvTiff(await pdfOf(d => d.rect(5, 50, 103, 40).fill('#223300')), { widthCm: 3, heightCm: 4, icc });
-  assert.equal(wide.widthPx, 354); assert.ok(Math.abs(wide.heightPx - 354 * 40 / 103) <= 2, `height ${wide.heightPx}`);
   const tall = await makeUvTiff(await pdfOf(d => d.rect(45, 5, 20, 130).fill('#223300')), { widthCm: 3, heightCm: 4, icc });
-  assert.equal(tall.heightPx, 472); assert.ok(Math.abs(tall.widthPx - 472 * 20 / 130) <= 2, `width ${tall.widthPx}`);
-  for (const r of [wide, tall]) { const [l, t, rt, b] = inkBox(r); assert.ok(l <= 1 && t <= 1 && rt >= r.widthPx - 2 && b >= r.heightPx - 2, 'no empty margin'); }
+  assert.equal(wide.marginPx, 12);                                       // 1 mm at 300 DPI
+  assert.equal(wide.widthPx, 354 + 24); assert.ok(Math.abs(wide.heightPx - 24 - 354 * 40 / 103) <= 2, `height ${wide.heightPx}`);
+  assert.equal(tall.heightPx, 472 + 24); assert.ok(Math.abs(tall.widthPx - 24 - 472 * 20 / 130) <= 2, `width ${tall.widthPx}`);
+  assert.ok(Math.abs(wide.widthCm - 3) < 0.01 && Math.abs(tall.heightCm - 4) < 0.01, 'the design itself is the ordered size');
+  for (const r of [wide, tall]) { const [l, t, rt, b] = inkBox(r); for (const gap of [l, t, r.widthPx - 1 - rt, r.heightPx - 1 - b]) assert.ok(gap >= 12 && gap <= 13, `margin ${gap}`); }
 });
 
-test('a PDF painted with a flat background: the transparent file is cut to the design, the other keeps the whole page', async () => {
+test('a PDF painted with a flat background: cut to the design in the transparent file, the whole page in the other; no ink in either margin', async () => {
   const png = await pdfOf(d => { d.rect(-1, -1, 116, 144).fill('#f3e6c8'); d.rect(20, 50, 70, 40).fill('#223300'); });
   const clear = await makeUvTiff(png, { widthCm: 3, heightCm: 4, icc }), full = await makeUvTiff(png, { widthCm: 3, heightCm: 4, icc, background: true });
   assert.equal(clear.backgroundRemoved, true);
-  assert.equal(clear.widthPx, 354); assert.ok(Math.abs(clear.heightPx - 354 * 40 / 70) <= 3, `height ${clear.heightPx}`);
-  assert.equal(full.widthPx, 354); assert.ok(Math.abs(full.heightPx - 354 * 5 / 4) <= 2);
+  assert.equal(clear.widthPx, 378); assert.ok(Math.abs(clear.heightPx - 24 - 354 * 40 / 70) <= 3, `height ${clear.heightPx}`);
+  assert.equal(full.widthPx, 378); assert.ok(Math.abs(full.heightPx - 24 - 354 * 5 / 4) <= 2);
+  assert.deepEqual(inkBox(full), [12, 12, full.widthPx - 13, full.heightPx - 13]);
+  for (const r of [clear, full]) { const at = r.tiff.length - r.widthPx * r.heightPx * 7; assert.deepEqual([...r.tiff.subarray(at, at + 7)], [0, 0, 0, 0, 0, 255, 255]); }   // corner: no colour, no white, no spot
 });

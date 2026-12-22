@@ -155,7 +155,7 @@ export function OrdersPage() {
 
 /* ============================== ORDER DETAIL ============================== */
 type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof'; source_id: number | null; bytes: number | null; uv_item: boolean; pop_item: boolean;
-  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
+  meta: { widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; marginMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
 /** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
 function OrderFiles({ orderId }: { orderId: number }) {
   const { t } = useLang();
@@ -197,7 +197,7 @@ function OrderFiles({ orderId }: { orderId: number }) {
             {tifs.map(x => (
               <div key={x.id} className="ofile-row sub">
                 <Printer size={17} /><span className="ofile-n" dir="ltr">{x.original_name}</span>
-                <small className="muted">{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent background', 'خلفية شفافة')} · {x.meta?.widthCm} × {x.meta?.heightCm} {t('cm', 'سم')} · {mb(x.bytes)}</small>
+                <small className="muted">{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent background', 'خلفية شفافة')} · {x.meta?.widthCm} × {x.meta?.heightCm} {t('cm', 'سم')}{x.meta?.marginMm ? t(` + ${x.meta.marginMm} mm margin`, ` + هامش ${x.meta.marginMm} ملم`) : ''} · {mb(x.bytes)}</small>
                 <a className="btn primary sm" href={href(x)}><Download size={15} />{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent', 'شفاف')}</a>
               </div>
             ))}

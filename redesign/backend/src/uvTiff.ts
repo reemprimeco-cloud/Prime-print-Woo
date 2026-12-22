@@ -6,11 +6,12 @@
  * The artwork is cropped to its content and then fills the ordered width x height (centre crop if the proportions differ).
  */
 export const DPI = 300;
+export const UV_MARGIN_MM = 1;                     // empty film left around the design on every side, for the cut; outside the ordered size, never printed
 export const UV_MAX_PIXELS = 11_800_000;        // keeps every file under 80 MB (7 bytes per pixel, uncompressed like the shop's reference file): about 29 x 29 cm
 export const UV_SOURCE_EXT = ['png', 'jpg', 'jpeg', 'pdf', 'ai'];   // PDF and PDF-compatible .ai: page 1 is rendered at print size first
 
 export class UvTiffError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
-export type UvTiffResult = { tiff: Buffer; widthPx: number; heightPx: number; widthCm: number; heightCm: number; sourceDpi: number; hadTransparency: boolean; backgroundRemoved: boolean };
+export type UvTiffResult = { tiff: Buffer; /** the file, margin included */ widthPx: number; heightPx: number; marginPx: number; /** the design itself, without the margin */ widthCm: number; heightCm: number; sourceDpi: number; hadTransparency: boolean; backgroundRemoved: boolean };
 
 // Photoshop image resources for: transparency + spot "1" (white) + spot "2" (red), taken from the shop's reference file.
 const RES: [number, string][] = [
@@ -237,9 +238,11 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   const W = Math.max(1, Math.min(maxW, Math.round(box.width * scale))), H = Math.max(1, Math.min(maxH, Math.round(box.height * scale)));
   const sourceDpi = Math.round(DPI / scale);
   const fitted = await sharp(px, { raw: { width: sw, height: sh, channels: 4 } }).extract(box).resize(W, H, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer();
-  // 3) flatten on white and convert to the press profile
-  const alpha = new Uint8Array(W * H), cmyk = Buffer.alloc(W * H * 4);
-  for (let i = 0, s = 0, d = 0; i < alpha.length; i++, s += 4, d += 4) {
+  // 3) flatten on white and convert to the press profile, inside an empty margin (F = the whole file, margin included)
+  const M = Math.round(UV_MARGIN_MM / 25.4 * DPI), FW = W + 2 * M, FH = H + 2 * M;
+  const alpha = new Uint8Array(FW * FH), cmyk = Buffer.alloc(FW * FH * 4);
+  for (let y = 0, s = 0; y < H; y++) for (let x = 0; x < W; x++, s += 4) {
+    const i = (y + M) * FW + x + M, d = i * 4;
     const a = useAlpha ? fitted[s + 3] : 255;
     alpha[i] = a;
     const k = hadTransparency || useAlpha ? fitted[s + 3] / 255 : 1, inv = 255 * (1 - k);
@@ -247,25 +250,25 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
     cmyk[d] = c[0]; cmyk[d + 1] = c[1]; cmyk[d + 2] = c[2]; cmyk[d + 3] = c[3];
   }
   // 4) ink coverage -> spot channels (Photoshop convention: 0 = full ink), white choked by one pixel
-  const ink2 = new Uint8Array(W * H);
+  const ink2 = new Uint8Array(FW * FH);
   for (let i = 0, c = 0; i < ink2.length; i++, c += 4) {
     const a = alpha[i];
-    if (!useAlpha) ink2[i] = 255;
+    if (!useAlpha) ink2[i] = a;                                          // the whole rectangle, not the margin
     else if (a > 5) ink2[i] = Math.max(Math.min(255, cmyk[c] + cmyk[c + 1] + cmyk[c + 2] + cmyk[c + 3]) * a / 255, a);
   }
-  const ink1 = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = y * W + x; let m = ink2[i];
-    if (x > 0 && ink2[i - 1] < m) m = ink2[i - 1]; if (x < W - 1 && ink2[i + 1] < m) m = ink2[i + 1];
-    if (y > 0 && ink2[i - W] < m) m = ink2[i - W]; if (y < H - 1 && ink2[i + W] < m) m = ink2[i + W];
+  const ink1 = new Uint8Array(FW * FH);
+  for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) {
+    const i = y * FW + x; let m = ink2[i];
+    if (x > 0 && ink2[i - 1] < m) m = ink2[i - 1]; if (x < FW - 1 && ink2[i + 1] < m) m = ink2[i + 1];
+    if (y > 0 && ink2[i - FW] < m) m = ink2[i - FW]; if (y < FH - 1 && ink2[i + FW] < m) m = ink2[i + FW];
     ink1[i] = m;
   }
   // 5) interleave: CMYK premultiplied by alpha (how Photoshop stores transparency), alpha, spot 1, spot 2
-  const pixels = Buffer.alloc(W * H * 7);
+  const pixels = Buffer.alloc(FW * FH * 7);
   for (let i = 0, c = 0, d = 0; i < alpha.length; i++, c += 4, d += 7) {
-    const a = alpha[i], on = !useAlpha || a > 5;
+    const a = alpha[i], on = a > 5;
     pixels[d] = on ? (cmyk[c] * a / 255) | 0 : 0; pixels[d + 1] = on ? (cmyk[c + 1] * a / 255) | 0 : 0; pixels[d + 2] = on ? (cmyk[c + 2] * a / 255) | 0 : 0; pixels[d + 3] = on ? (cmyk[c + 3] * a / 255) | 0 : 0;
     pixels[d + 4] = a; pixels[d + 5] = 255 - ink1[i]; pixels[d + 6] = 255 - ink2[i];
   }
-  return { tiff: writeTiff(pixels, W, H, o.icc), widthPx: W, heightPx: H, widthCm: W / DPI * 2.54, heightCm: H / DPI * 2.54, sourceDpi, hadTransparency, backgroundRemoved };
+  return { tiff: writeTiff(pixels, FW, FH, o.icc), widthPx: FW, heightPx: FH, marginPx: M, widthCm: W / DPI * 2.54, heightCm: H / DPI * 2.54, sourceDpi, hadTransparency, backgroundRemoved };
 }
