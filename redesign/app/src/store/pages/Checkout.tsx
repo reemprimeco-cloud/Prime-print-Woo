@@ -179,6 +179,7 @@ export function CheckoutPage() {
   const [errors, setErrors] = useState<Errors>({});
   const [submitted, setSubmitted] = useState(false);
   const [payFail, setPayFail] = useState(false);
+  useEffect(() => { if (user) try { sessionStorage.removeItem('login-back'); } catch { /* private mode */ } }, [user]);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState('');
   const reduce = useReducedMotion();
@@ -320,7 +321,7 @@ export function CheckoutPage() {
   return (
     <form className="wrap page" onSubmit={submit} noValidate>
       <div className="page-h"><h1>{t('Checkout', 'إتمام الطلب')}</h1>
-        {!user && <p className="muted">{t('Have an account?', 'عندك حساب؟')} <A to="account" className="link">{t('Sign in for saved addresses', 'سجّل الدخول لعناوينك المحفوظة')}</A></p>}
+        {!user && <p className="muted" onClick={() => { try { sessionStorage.setItem('login-back', 'checkout'); } catch { /* private mode */ } }}>{t('Have an account?', 'لديك حساب؟')} <A to="account" className="link">{t('Sign in for saved addresses', 'سجّل الدخول لعناوينك المحفوظة')}</A></p>}
       </div>
 
       <AnimatePresence>

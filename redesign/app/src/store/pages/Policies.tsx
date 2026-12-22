@@ -81,6 +81,7 @@ const DOCS: Record<PolicyId, { title: Two; body: () => Section[] }> = {
     { h: ['Who we are', 'من نحن'], p: [[`This website (primekw.net) is operated by Prime Printing Co., ${ADDRESS[0]}. Phone: ${SHOP_PHONE}. Email: ${SHOP_EMAIL}.`, `يُدار هذا الموقع (primekw.net) من قبل شركة برايم للطباعة، ${ADDRESS[1]}. الهاتف: \u2066${SHOP_PHONE}\u2069. البريد الإلكتروني: ${SHOP_EMAIL}.`]] },
     { h: ['Information we collect', 'البيانات التي نجمعها'], li: [
       ['Contact details you give us when you order or contact us: name, phone number, email and delivery address.', 'بيانات التواصل التي تقدمها عند الطلب أو التواصل معنا: الاسم ورقم الهاتف والبريد الإلكتروني وعنوان التوصيل.'],
+      ['If you choose to sign in with Google: your name and email address from your Google account. We use them only to open your account here.', 'إذا اخترت الدخول بحساب Google: اسمك وبريدك الإلكتروني من حسابك في Google، ونستخدمهما فقط لفتح حسابك هنا.'],
       ['Files and designs you upload for printing.', 'الملفات والتصاميم التي ترفعها للطباعة.'],
       ['Order history and basic technical data (device, browser, pages visited) collected through cookies and analytics tools.', 'سجل الطلبات وبيانات تقنية أساسية (الجهاز والمتصفح والصفحات التي تزورها) عبر ملفات تعريف الارتباط وأدوات التحليل.'],
     ] },

@@ -57,6 +57,12 @@ PROVIDERS.push({ id: 'testorders', name: 'Test orders', usedBy: 'testing',
 PROVIDERS.push({ id: 'googlemaps', name: 'Google Maps', usedBy: 'website',
   purpose: { en: 'Shows a Google map at checkout so the customer can pin the delivery location. Use a browser key restricted to primekw.net and the Maps JavaScript API. Without a key the checkout shows a free OpenStreetMap map instead.', ar: 'يعرض خريطة جوجل عند الدفع ليحدد العميل موقع التوصيل. استخدمي مفتاح متصفح مقيّداً بـ primekw.net وبواجهة Maps JavaScript API. بدون مفتاح تظهر خريطة OpenStreetMap المجانية.' },
   fields: [{ key: 'browser_key', label: { en: 'Browser API key (starts with AIza)', ar: 'مفتاح API للمتصفح (يبدأ بـ AIza)' }, placeholder: 'AIza…' }] });
+PROVIDERS.push({ id: 'googlelogin', name: 'Google sign-in', usedBy: 'website',
+  purpose: { en: 'Lets customers sign in with their Google account. Free. In Google Cloud > Google Auth Platform > Clients, create a "Web application" client with this redirect address: https://primekw.net/auth/google/callback. The button shows on the account page as soon as both values are saved.', ar: 'يتيح للعملاء الدخول بحساب Google، مجاناً. في Google Cloud > Google Auth Platform > Clients أنشئي عميلاً من نوع Web application بعنوان التحويل: https://primekw.net/auth/google/callback. يظهر الزر في صفحة الحساب فور حفظ القيمتين.' },
+  fields: [
+    { key: 'client_id', label: { en: 'Client ID (ends with .apps.googleusercontent.com)', ar: 'Client ID (ينتهي بـ .apps.googleusercontent.com)' }, placeholder: '…apps.googleusercontent.com' },
+    { key: 'client_secret', label: { en: 'Client secret', ar: 'Client secret' }, secret: true },
+  ] });
 PROVIDERS.push({ id: 'apns', name: 'Apple push (iPhone app)', usedBy: 'website',
   purpose: { en: 'Push notifications to the Prime iPhone app: "we received your order" and "your order is complete". In developer.apple.com > Keys, create a key with Apple Push Notifications service (APNs), download the .p8 file once, and paste its whole text here.', ar: 'إشعارات تطبيق Prime على الآيفون: «تم استلام طلبك» و«طلبك اكتمل». من developer.apple.com ثم Keys أنشئي مفتاحاً مع خدمة Apple Push Notifications (APNs)، حمّلي ملف ‎.p8 مرة واحدة، والصقي نصه كاملاً هنا.' },
   fields: [

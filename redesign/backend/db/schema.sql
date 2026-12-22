@@ -261,6 +261,7 @@ CREATE TABLE customers (
   tax_number      text,                                  -- company invoices
   password_hash   text,                                  -- scrypt; NULL when the customer only uses codes / Apple
   apple_sub       text UNIQUE,                           -- Sign in with Apple subject
+  google_sub      text UNIQUE,                           -- Continue with Google subject
   marketing_optin boolean NOT NULL DEFAULT false,
   woo_id          bigint UNIQUE,
   created_at      timestamptz NOT NULL DEFAULT now(),

@@ -957,3 +957,4 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .proof { display: grid; gap: 12px; } .proof > p, .proof h2 { margin: 0; } .proof-img { display: block; border-radius: 14px; overflow: hidden; border: 1px solid rgba(16, 37, 74, .12); background: #fff; } .proof-img img { display: block; width: 100%; max-height: 70vh; object-fit: contain; }
 .info-line { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 14px; color: var(--ink-2); } .info-line svg { flex: none; }
 .page.narrow > .info-card { margin-bottom: 16px; } .ok-t { color: var(--ok); }
+.btn.google { background: #fff; color: #1f1f1f; border: 1px solid #747775; font-weight: 500; } .btn.google:hover { background: #f7f9fc; } .btn.google svg { flex: none; }

@@ -279,7 +279,7 @@ test('tracking is stored only with consent, the feed lists products, public conf
   const bad = await post('/orders', orderBody('trk2@example.com', { tracking: { consent: false } }));
   assert.equal(bad.status, 400);                                   // consent can only be "true": without it the browser sends nothing
   const cfg = await get('/config/public');
-  assert.deepEqual(Object.keys(cfg.body), ['metaPixelId', 'googleMapsKey', 'testMode', 'maxUploadMb', 'payments']);   // nothing secret: a pixel id, the browser map key (public by design), on/off facts and the upload size limit
+  assert.deepEqual(Object.keys(cfg.body), ['metaPixelId', 'googleLogin', 'googleMapsKey', 'testMode', 'maxUploadMb', 'payments']);   // nothing secret: a pixel id, the browser map key (public by design), on/off facts and the upload size limit
   assert.equal(cfg.body.googleMapsKey, null);
   const feed = await app.request('/marketing/meta-feed.xml');
   const xml = await feed.text();

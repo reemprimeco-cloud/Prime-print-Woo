@@ -1,3 +1,4 @@
+import { consentUrl, newTrip, openTrip, redeemCode, sealTrip, type GoogleKeys } from '../auth/google.ts';
 import { answerQuote, applyQuotes, createQuote, declineQuote, quoteByToken, staffQuotes } from '../quotes.ts';
 import { reverseGeocode } from '../geo.ts';
 import { quoteMail, staffQuoteMail, type Mail } from '../mail/templates.ts';
@@ -65,6 +66,7 @@ export type AppConfig = {
   cronSecret?: string;            // lets the scheduler call /internal/purge-files
   photoStore?: PhotoStore;        // public bucket for product photos (copied from the old site)
   mail?: { flush(): Promise<unknown>; resendOrder?(number: string, who: 'customer' | 'owners' | 'both'): Promise<unknown>; send?(to: string, mail: import('../mail/templates.ts').Mail): Promise<string> };   // sends queued order emails (Resend)
+  googleFetch?: Parameters<typeof redeemCode>[4];   // tests stand in for Google
   settings?: Settings;            // keys entered in the admin page (encrypted in the database)
   payments?: PaymentsConfig;      // real payment gateways; absent = only the test button / staff-recorded payments
   testMode?: boolean;             // TEST SITE: enables the fake payment button. Must be off in production.
@@ -260,7 +262,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.get('/config/public', async c => {
     const ready = async (id: string) => !!(config.payments && config.settings && (await config.settings.get(id, 'api_key')));
     const mapsKey = ((await config.settings?.get('googlemaps', 'browser_key')) ?? '').trim();   // a browser key is public by design (restricted to our domain in Google Cloud)
-    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, googleMapsKey: /^AIza[\w-]{30,60}$/.test(mapsKey) ? mapsKey : null, testMode: !!config.testMode, maxUploadMb: Math.floor(MAX_BYTES / 1048576), payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
+    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, googleLogin: !!(await googleKeys()), googleMapsKey: /^AIza[\w-]{30,60}$/.test(mapsKey) ? mapsKey : null, testMode: !!config.testMode, maxUploadMb: Math.floor(MAX_BYTES / 1048576), payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
   });
   /** The browser reports each pixel event here too (only after the visitor accepted tracking), and we pass it to Meta's Conversions API with the same id. */
   app.post('/marketing/event', async c => {
@@ -365,6 +367,43 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     });
     await startCustomerSession(c, id);
     return c.json({ customer: await me(id) });
+  });
+  /** Continue with Google: off until both values are saved in the admin. */
+  const googleKeys = async (): Promise<GoogleKeys | null> => { const v = await config.settings?.values('googlelogin'); const id = v?.client_id?.trim() ?? '', secret = v?.client_secret?.trim() ?? ''; return /^[\w.-]+\.apps\.googleusercontent\.com$/.test(id) && secret ? { clientId: id, clientSecret: secret } : null; };
+  const googleSite = () => (config.payments?.publicUrl || config.marketing?.siteUrl || 'https://primekw.net').replace(/\/+$/, '');
+  const googleBack = () => `${googleSite()}/auth/google/callback`;
+  const TRIP_COOKIE = 'ps_google', tripCookie = { httpOnly: true, secure: config.cookieSecure, sameSite: 'Lax' as const, path: '/auth/google' };
+  app.get('/auth/google/start', async c => {
+    if (limited(c, 'auth', 20)) return tooMany(c);
+    const site = googleSite(), host = c.req.header('host');
+    if (host && site.startsWith('https://') && host === `www.${new URL(site).host}`) return c.redirect(`${site}/auth/google/start?${new URL(c.req.url).searchParams}`, 302);   // the answer comes back to the main address, so the trip starts there
+    const k = await googleKeys(); if (!k) return c.redirect(`${site}/#/account`, 302);
+    const t = newTrip(c.req.query('back') === 'checkout' ? 'checkout' : 'account');
+    setCookie(c, TRIP_COOKIE, sealTrip(t, config.codePepper), { ...tripCookie, maxAge: 600 });
+    c.header('cache-control', 'no-store');
+    return c.redirect(consentUrl(k, googleBack(), t, c.req.query('lang') === 'en' ? 'en' : 'ar'), 302);
+  });
+  app.get('/auth/google/callback', async c => {
+    if (limited(c, 'auth', 20)) return tooMany(c);
+    const site = googleSite(), t = openTrip(getCookie(c, TRIP_COOKIE), config.codePepper), k = await googleKeys();
+    deleteCookie(c, TRIP_COOKIE, tripCookie);
+    c.header('cache-control', 'no-store');
+    const code = c.req.query('code');
+    if (c.req.query('error') === 'access_denied') return c.redirect(`${site}/#/account`, 302);   // the customer changed their mind
+    if (!t || !k || !code || c.req.query('state') !== t.state) return c.redirect(`${site}/#/account?google=failed`, 302);
+    try {
+      const who = await redeemCode(k, googleBack(), code, t, config.googleFetch);
+      const id = await withTx(pool, async db => {
+        const bySub = (await db.query<{ id: number }>('UPDATE customers SET last_seen_at = now() WHERE google_sub = $1 RETURNING id', [who.sub])).rows[0];
+        if (bySub) return bySub.id;
+        const row = (await db.query<{ id: number }>(
+          "INSERT INTO customers (email, email_verified, google_sub, name) VALUES ($1, true, $2, $3) ON CONFLICT (email) DO UPDATE SET google_sub = $2, email_verified = true, name = coalesce(nullif(trim(customers.name), ''), $3), last_seen_at = now() RETURNING id", [who.email, who.sub, who.name])).rows[0];
+        await attachGuestOrders(db as never, row.id, who.email);
+        return row.id;
+      });
+      await startCustomerSession(c, id);
+      return c.redirect(`${site}/#/${t.back}`, 302);
+    } catch (e) { console.error('google sign-in failed', e instanceof Error ? e.message : e); return c.redirect(`${site}/#/account?google=failed`, 302); }
   });
   app.post('/auth/logout', async c => {
     const t = getCookie(c, CUSTOMER_COOKIE); if (t) await destroySession(pool, t);
