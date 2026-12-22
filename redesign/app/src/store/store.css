@@ -898,3 +898,7 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 /* fewer ways switched on: the remaining cards share the row */
 .art-tabs.n1 { grid-template-columns: 1fr; }
 .art-tabs.n2 { grid-template-columns: 1fr 1fr; }
+
+/* under the size fields: what is typed is what is printed */
+.size-note { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: #fff7e6; border: 1px solid #f1dcae; color: #5c4306; font-size: 13.5px; line-height: 1.55; }
+.size-note svg { flex: none; margin-top: 3px; }

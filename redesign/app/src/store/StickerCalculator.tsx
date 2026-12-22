@@ -151,6 +151,7 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
           <Num id="st-w" label={isSized ? t('Size', 'الحجم') : isSquare ? t('Side', 'الضلع') : isCircle ? t('Diameter', 'القطر') : t('Width', 'العرض')} value={i.w} onChange={w => set({ w })} lim={[0.1, 100]} step={0.5} err={!(i.w >= 0.1)} hint={isSized ? t('cm · keeps its ratio', 'سم · يحافظ على نسبته') : isSquare ? t('cm · a square keeps its ratio', 'سم · المربع يحافظ على نسبته') : isCircle ? t('cm · a circle keeps its ratio', 'سم · الدائرة تحافظ على نسبتها') : t('cm', 'سم')} />
           {!isCircle && <Num id="st-h" label={t('Height', 'الارتفاع')} value={i.h} onChange={h => set({ h })} lim={[0.1, 100]} step={0.5} err={!(i.h >= 0.1)} hint={t('cm', 'سم')} />}
         </div>
+        <p className="size-note"><AlertCircle size={16} aria-hidden /><span>{t('We print at the size you enter here. Please make sure it is correct.', 'المقاس الذي تدخله هنا هو المقاس الذي سنطبعه. يرجى التأكد من إدخال المقاس الصحيح.')}</span></p>
         {!uv && (
           <>
             <div className="opt-h" style={{ marginTop: 14 }}><span>{t('Shape', 'الشكل')}</span></div>
