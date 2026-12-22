@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { hasPixel, measuring, setConsent, subscribe } from '../../shared/track';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
@@ -92,12 +93,22 @@ const DOCS: Record<PolicyId, { title: Two; body: () => Section[] }> = {
     ] },
     { h: ['Payments', 'الدفع'], p: [['Payments are processed securely by our licensed payment providers over an encrypted (SSL) connection. We do not store your card details.', 'تتم عمليات الدفع بشكل آمن عبر مزودي دفع مرخّصين وباتصال مشفّر (SSL)، ولا نحتفظ ببيانات بطاقتك.']] },
     { h: ['Sharing', 'مشاركة البيانات'], p: [['We do not sell or rent your personal data. We share it only with service providers needed to complete your order (such as payment and delivery), or when required by Kuwaiti law or a competent authority.', 'لا نبيع بياناتك الشخصية ولا نؤجرها. نشاركها فقط مع مزودي الخدمة اللازمين لإتمام طلبك (مثل الدفع والتوصيل)، أو عند طلب ذلك وفق القانون الكويتي أو من جهة مختصة.']] },
-    { h: ['Cookies and advertising', 'ملفات تعريف الارتباط والإعلانات'], p: [['We use cookies and tools such as Meta to understand how the site is used and to measure our advertising. You can disable cookies in your browser settings.', 'نستخدم ملفات تعريف الارتباط وأدوات مثل Meta لفهم استخدام الموقع وقياس أداء إعلاناتنا، ويمكنك تعطيلها من إعدادات المتصفح.']] },
+    { h: ['Cookies and advertising', 'ملفات تعريف الارتباط والإعلانات'], p: [['We use cookies and tools such as Meta to understand how the site is used and to measure our advertising: the pages and products you open, what you add to the cart and your orders. This starts when you open the site. In Europe, the UK and our iPhone app we ask you first. You can switch it off or on here at any time, or disable cookies in your browser settings.', 'نستخدم ملفات تعريف الارتباط وأدوات مثل Meta لفهم استخدام الموقع وقياس أداء إعلاناتنا: الصفحات والمنتجات التي تفتحها، وما تضيفه إلى السلة، وطلباتك. يبدأ ذلك عند فتح الموقع، أما في أوروبا وبريطانيا وفي تطبيق الآيفون فنطلب موافقتك أولاً. يمكنك إيقافه أو تشغيله من هنا في أي وقت، أو تعطيل ملفات الارتباط من إعدادات المتصفح.']] },
     { h: ['Your files and content', 'ملفاتك ومحتواك'], p: [['Files you upload are used only to produce your order. By uploading, you confirm you own the content or have permission to print it. We may refuse to print content that infringes intellectual property or breaks Kuwaiti law.', 'نستخدم الملفات التي ترفعها لتنفيذ طلبك فقط. وبرفعها تؤكد أنك تملك المحتوى أو لديك إذن بطباعته، ويحق لنا رفض طباعة أي محتوى يخالف حقوق الملكية الفكرية أو القوانين الكويتية.']] },
     { h: ['Your rights', 'حقوقك'], p: [[`You can ask to access, correct or delete your personal data by emailing ${SHOP_EMAIL}.`, `يمكنك طلب الاطلاع على بياناتك أو تصحيحها أو حذفها عبر البريد الإلكتروني ${SHOP_EMAIL}.`]] },
   ] },
 };
 const ORDER: PolicyId[] = ['terms', 'delivery', 'privacy', 'artwork'];
+
+/** Turns the advertising measurement off or on for this browser. */
+function MeasureSwitch() {
+  const { t } = useLang();
+  const [, tick] = useState(0);
+  useEffect(() => subscribe(() => tick(n => n + 1)), []);
+  if (!hasPixel()) return null;
+  const on = measuring();
+  return <label className="switch"><input type="checkbox" checked={on} onChange={() => setConsent(on ? 'denied' : 'granted')} /><span className="sw" /><span>{t('Measure ads and visits on this device', 'قياس الإعلانات والزيارات على هذا الجهاز')}</span></label>;
+}
 
 function Body({ id }: { id: PolicyId }) {
   const { t } = useLang();
@@ -105,6 +116,7 @@ function Body({ id }: { id: PolicyId }) {
     <section key={s.h[0]}><h3>{t(...s.h)}</h3>
       {s.p?.map(x => <p key={x[0]}>{t(...x)}</p>)}
       {s.li && <ul>{s.li.map(x => <li key={x[0]}>{t(...x)}</li>)}</ul>}
+      {s.h[0] === 'Cookies and advertising' && <MeasureSwitch />}
     </section>))}</div>;
 }
 

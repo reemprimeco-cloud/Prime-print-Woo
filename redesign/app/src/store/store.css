@@ -959,3 +959,5 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .page.narrow > .info-card { margin-bottom: 16px; } .ok-t { color: var(--ok); }
 .btn.google { background: #fff; color: #1f1f1f; border: 1px solid #747775; font-weight: 500; } .btn.google:hover { background: #f7f9fc; } .btn.google svg { flex: none; }
 .page-wait { display: grid; place-items: center; min-height: 60vh; } .page-wait .spinner { border-color: rgba(16, 37, 74, .2); border-top-color: var(--navy); }
+
+.cookie-line { position: fixed; z-index: 45; inset-inline: 0; bottom: calc(env(safe-area-inset-bottom) + 78px); margin: 0 auto; width: fit-content; max-width: calc(100vw - 32px); padding: 7px 14px; border-radius: 999px; background: rgba(16, 37, 74, .88); color: #fff; font-size: 12.5px; text-align: center; } .cookie-line a { color: #fff; text-decoration: underline; text-underline-offset: 3px; padding: 4px; }

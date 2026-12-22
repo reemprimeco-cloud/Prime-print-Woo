@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
 import { ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package, Search, ShoppingBag, User, X, MessageCircle, Instagram } from 'lucide-react';
 import { SHOP_EMAIL, waUrl, INSTAGRAM_URL, SHOP_INSTAGRAM } from '../shared/contact';
-import { getConsent, needsConsent, setConsent, subscribe, track } from '../shared/track';
+import { getConsent, needsConsent, setConsent, subscribe, track, needsNotice, noticeSeen } from '../shared/track';
 import { useLang, useMoney } from '../shared/i18n';
 import { go } from '../shared/router';
 import { plural } from '../shared/plural';
@@ -313,10 +313,18 @@ export function WaLink({ text, className = 'btn ghost block', icon, children }: 
 }
 
 /** Cookie choice for ads measurement. Shown only on the connected site and only when a Meta pixel is configured. */
+/** Told once, in one line that leaves by itself. The switch is on the privacy page. */
+function CookieNotice() {
+  const { t } = useLang();
+  useEffect(() => { const n = window.setTimeout(noticeSeen, 8000); return () => window.clearTimeout(n); }, []);
+  return <p className="cookie-line" role="status">{t('We use cookies to measure our ads.', 'نستخدم ملفات تعريف الارتباط لقياس إعلاناتنا.')} <a href="#/privacy" onClick={noticeSeen}>{t('Details', 'التفاصيل')}</a></p>;
+}
+
 export function ConsentBanner() {
   const { t } = useLang();
   const [, tick] = useState(0);
   useEffect(() => subscribe(() => tick(n => n + 1)), []);
+  if (needsNotice()) return <CookieNotice />;
   if (!needsConsent() || getConsent() !== null) return null;
   return (
     <div className="consent" role="dialog" aria-label={t('Cookies', 'ملفات تعريف الارتباط')}>

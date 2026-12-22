@@ -1,5 +1,6 @@
 /**
- * Meta pixel for the connected storefront. Nothing loads, and nothing is stored, until the visitor accepts the cookie banner.
+ * Meta pixel for the connected storefront. It starts by itself, with a short notice and a switch on the privacy page. Visitors from
+ * Europe and the UK, and everyone inside the iPhone app (Apple's rule), are asked first: there nothing loads until they accept.
  * The pixel id comes from the server (public by design). Purchase carries the same event id the server sends to Meta,
  * so an order is counted once even though two channels report it.
  */
@@ -14,6 +15,8 @@ let loaded = false;
 /** What happened before the pixel was ready: a visitor from an ad sees the product before they answer the cookie banner, and before the pixel id arrives.
  *  Kept in memory only, sent once they accept, dropped if they refuse. */
 let waiting: { event: string; data: Record<string, unknown>; id: string }[] = [];
+let askFirst = true;   // until the server says otherwise
+const inAppShell = () => /PrimePrintingApp/.test(navigator.userAgent) || !!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
 let settled = false;   // the server said whether there is a pixel at all
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach(f => f());
@@ -21,12 +24,25 @@ const emit = () => listeners.forEach(f => f());
 export type Consent = 'granted' | 'denied' | null;
 export const getConsent = (): Consent => { try { const v = localStorage.getItem(KEY); return v === 'granted' || v === 'denied' ? v : null; } catch { return null; } };
 export const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
-/** True only on the connected site, when a pixel is configured and the visitor has not chosen yet. */
-export const needsConsent = () => connected && !!pixelId && getConsent() === null;
+/** True only on the connected site, when a pixel is configured, this visitor has to be asked, and has not chosen yet. */
+export const needsConsent = () => connected && !!pixelId && askFirst && getConsent() === null;
+/** Measuring is on for this visitor: they said yes, or it starts by itself and they have not switched it off. */
+export const measuring = () => { const c = getConsent(); return c === 'granted' || (c === null && !askFirst); };
+const NOTICE = 'prime-notice';
+/** The one-line notice, once per visitor, where measuring starts by itself. */
+export const needsNotice = () => { try { return loaded && !askFirst && getConsent() === null && !localStorage.getItem(NOTICE); } catch { return false; } };
+export const noticeSeen = () => { try { localStorage.setItem(NOTICE, '1'); } catch { /* shown again next time */ } emit(); };
+export const hasPixel = () => connected && !!pixelId;
+/** Switched off: nothing more is sent, and Meta's cookies on this site are removed. */
+function stop() {
+  waiting = [];
+  if (loaded) { window.fbq?.('consent', 'revoke'); loaded = false; }
+  for (const n of ['_fbp', '_fbc']) for (const d of ['', `; domain=.${location.hostname.replace(/^www\./, '')}`]) document.cookie = `${n}=; path=/; max-age=0${d}`;
+}
 
 export function setConsent(v: 'granted' | 'denied') {
   try { localStorage.setItem(KEY, v); } catch { /* the choice just will not be remembered */ }
-  if (v === 'granted') load(); else waiting = [];
+  if (v === 'granted') load(); else stop();
   emit();
 }
 
@@ -45,6 +61,7 @@ function captureUtm() {
 function load() {
   if (loaded || !pixelId || typeof window === 'undefined') return;
   loaded = true;
+  if (window.fbq) { window.fbq('consent', 'grant'); return; }   // switched on again in the same visit
   const f = (window.fbq = function (...a: unknown[]) { (f.callMethod ? f.callMethod(...a) : (f.queue ??= []).push(a)); } as Fbq);
   if (!window._fbq) window._fbq = f;
   f.push = f; f.loaded = true; f.version = '2.0'; f.queue = [];
@@ -58,9 +75,9 @@ function load() {
 export async function initTracking() {
   if (!connected) return;
   captureUtm();
-  try { pixelId = (await api.get<{ metaPixelId: string | null }>('/config/public')).metaPixelId; } catch { pixelId = null; }
+  try { const c = await api.get<{ metaPixelId: string | null; askConsent?: boolean }>('/config/public'); pixelId = c.metaPixelId; askFirst = c.askConsent !== false || inAppShell(); } catch { pixelId = null; }
   settled = true;
-  if (pixelId && getConsent() === 'granted') load();
+  if (pixelId && measuring()) load();
   if (!pixelId || getConsent() === 'denied') waiting = [];
   emit();
 }
@@ -93,7 +110,7 @@ let lastPage = '';
 const here = () => location.pathname + location.hash.split('?')[0];
 export const trackPage = () => { if (!loaded || !window.fbq || here() === lastPage) return; lastPage = here(); track('PageView'); };
 
-/** Sent with the order so the server can report the purchase to Meta. Only exists when the visitor consented. */
+/** Sent with the order so the server can report the purchase to Meta. Only exists while measuring is on for this visitor. */
 export function trackingForOrder() {
   if (!loaded) return undefined;
   const utm = captured(); const fbclid = utm.fbclid; delete utm.fbclid;

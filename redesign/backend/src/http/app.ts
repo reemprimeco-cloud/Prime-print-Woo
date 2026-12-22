@@ -260,10 +260,13 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return { ...(config.marketing ?? { siteUrl: '' }), metaPixelId: v.pixel_id || config.marketing?.metaPixelId, metaCapiToken: v.capi_token || config.marketing?.metaCapiToken, metaTestEventCode: v.test_event_code || config.marketing?.metaTestEventCode };
   };
   /** Public, harmless facts the storefront needs: the pixel id, whether the test button exists, and which gateways have keys (never the keys). */
+  /** Countries whose law wants a yes before any measuring: the EU, the EEA, the UK and Switzerland. Elsewhere visitors are told, and can switch it off. */
+  const ASK_FIRST = new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH'.split(' '));
   app.get('/config/public', async c => {
     const ready = async (id: string) => !!(config.payments && config.settings && (await config.settings.get(id, 'api_key')));
     const mapsKey = ((await config.settings?.get('googlemaps', 'browser_key')) ?? '').trim();   // a browser key is public by design (restricted to our domain in Google Cloud)
-    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, googleLogin: !!(await googleKeys()), googleMapsKey: /^AIza[\w-]{30,60}$/.test(mapsKey) ? mapsKey : null, testMode: !!config.testMode, maxUploadMb: Math.floor(MAX_BYTES / 1048576), payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
+    const land = (c.req.header('x-vercel-ip-country') ?? '').toUpperCase();   // set by the host; when it is missing we ask first
+    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, askConsent: !/^[A-Z]{2}$/.test(land) || ASK_FIRST.has(land), googleLogin: !!(await googleKeys()), googleMapsKey: /^AIza[\w-]{30,60}$/.test(mapsKey) ? mapsKey : null, testMode: !!config.testMode, maxUploadMb: Math.floor(MAX_BYTES / 1048576), payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
   });
   /** The browser reports each pixel event here too (only after the visitor accepted tracking), and we pass it to Meta's Conversions API with the same id. */
   app.post('/marketing/event', async c => {
