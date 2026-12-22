@@ -3,6 +3,7 @@ import { Download, TrendingDown, TrendingUp } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { connected } from '../../shared/api';
 import { AreaChart } from '../charts';
+import { csvCell, saveCsv } from '../download';
 import { Card, PageHead, useAdmin } from '../ui';
 import { api } from '../../shared/api';
 import { bucketLabel, change, kuwaitToday, presetRange, useSales, useTraffic, type L, type Preset, type Range, type SalesReport, type TrafficReport, type Unit } from '../sales';
@@ -66,17 +67,9 @@ function RankTable({ rows, total, nameHead, empty, limit, onPick, picked }: { ro
   );
 }
 
-/** Saves rows as a CSV file Excel opens correctly (Arabic included). */
-function saveCsv(file: string, lines: (string | number)[][]) {
-  const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-  const url = URL.createObjectURL(new Blob(['\uFEFF' + lines.map(l => l.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: file });
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 const periodName = (date: string, unit: Unit) => (unit === 'year' ? date.slice(0, 4) : unit === 'month' ? date.slice(0, 7) : date);
 
 function toCsv(r: SalesReport, lang: 'en' | 'ar') {
-  const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
   const name = (n: L | null) => (n ? (lang === 'ar' ? n.ar : n.en) : lang === 'ar' ? 'بدون فئة' : 'No category');
   const lines: (string | number)[][] = [
     ['Prime Printing sales report', `${r.range.from} to ${r.range.to}`],
@@ -92,7 +85,7 @@ function toCsv(r: SalesReport, lang: 'en' | 'ar') {
     [],
     [r.unit === 'day' ? 'Day' : r.unit === 'year' ? 'Year' : 'Month', 'Orders', 'Items', 'Sales (KWD)', 'Net (KWD)', 'Discounts (KWD)', 'Delivery (KWD)'], ...r.series.map(s => [periodName(s.date, r.unit), s.orders, s.items ?? '', s.revenue.toFixed(3), (s.net ?? 0).toFixed(3), (s.discount ?? 0).toFixed(3), (s.delivery ?? 0).toFixed(3)]),
   ];
-  return '\uFEFF' + lines.map(l => l.map(q).join(',')).join('\r\n');   // the BOM makes Excel read Arabic names correctly
+  return '\uFEFF' + lines.map(l => l.map(csvCell).join(',')).join('\r\n');   // the BOM makes Excel read Arabic names correctly
 }
 
 export default function Reports() {

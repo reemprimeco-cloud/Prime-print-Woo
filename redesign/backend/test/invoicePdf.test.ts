@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildInvoicePdf } from '../src/invoice/pdf.ts';
+import { buildInvoicePdf, buildInvoicesPdf } from '../src/invoice/pdf.ts';
 import { staffOrderMail } from '../src/mail/templates.ts';
 
 const data = { id: 7, gatewayRef: 'PP-10504-3', number: 'PP-10504', date: new Date('2026-12-17T08:00:00Z'), name: 'ريم الأحمد', phone: '+96512345678', email: 'a@b.com', company: null, taxNo: null, method: 'pickup' as const, address: null,
@@ -19,4 +19,16 @@ test('the owner email names the order, the total and links to the admin order', 
   assert.match(m.html, /\/admin\/#\/orders\/7/);
   assert.match(m.html, /logo\.pdf/);
   assert.match(m.html, /22\.500 KWD/);
+});
+
+test('several invoices make one PDF, each on its own page', async () => {
+  const pdf = await buildInvoicesPdf([data, { ...data, number: 'PP-10505' }, { ...data, number: 'PP-10506' }]);
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(pdf), verbosity: 0 }).promise;
+  assert.equal(doc.numPages, 3);
+  for (const [i, n] of ['INV-10504', 'INV-10505', 'INV-10506'].entries()) {
+    const text = (await (await doc.getPage(i + 1)).getTextContent()).items.map(x => ('str' in x ? x.str : '')).join(' ');
+    assert.ok(text.includes(n), `page ${i + 1} is ${n}`);
+  }
+  await doc.destroy();
 });

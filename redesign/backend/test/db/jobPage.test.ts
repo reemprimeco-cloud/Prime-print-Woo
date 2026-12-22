@@ -49,3 +49,15 @@ test('job page: staff make the link; it shows the job and its files, never the c
   const expired = path.replace(/\/(\d+)\//, (_m, _e) => '/1000/');
   assert.equal((await app.request(expired)).status, 403);
 });
+
+test('invoices of the ticked orders: staff only, one PDF, unknown orders refused', { skip }, async () => {
+  const ids: number[] = [];
+  for (const n of ['One', 'Two']) ids.push(((await (await app.request('/orders', json({ contact: { email: 'inv@example.com', name: n, phone: '+96555512345' }, paymentMethod: 'knet', lines: [{ productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }], delivery: { method: 'pickup' } }))).json()) as { order: { orderId: number } }).order.orderId);
+  assert.equal((await app.request('/staff/orders/invoices', json({ ids }))).status, 401);
+  const cookie = (await app.request('/staff/login', json({ email: 'staff@example.com', password: 'a-long-password' }))).headers.get('set-cookie')!.split(';')[0];
+  const r = await app.request('/staff/orders/invoices', json({ ids }, cookie));
+  assert.equal(r.status, 200, r.status === 200 ? '' : await r.text()); assert.equal(r.headers.get('content-type'), 'application/pdf');
+  assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+  assert.equal((await app.request('/staff/orders/invoices', json({ ids: [...ids, 99999999] }, cookie))).status, 404);
+  assert.ok((await app.request('/staff/orders/invoices', json({ ids: [] }, cookie))).status >= 400);
+});

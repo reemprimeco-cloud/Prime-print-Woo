@@ -21,12 +21,16 @@ const PAY_STATUS: Record<string, L> = { paid: { en: 'Paid', ar: 'مدفوع' }, 
 const kwd = (n: number) => n.toFixed(3);
 const hasArabic = (s: string) => /[\u0600-\u06FF]/.test(s);
 
-export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
+export const buildInvoicePdf = (d: InvoiceData): Promise<Buffer> => buildInvoicesPdf([d]);
+
+/** Several invoices in one PDF, each starting on its own page. */
+export async function buildInvoicesPdf(all: InvoiceData[]): Promise<Buffer> {
+  if (!all.length) throw new Error('No invoices to make');
   // Loaded only when an invoice is made, with import(): the library is ES-module only, and a failure here must never stop the API from starting.
   const { default: PDFDocument } = await import('pdfkit');
   return new Promise((resolve, reject) => {
     const regular = Buffer.from(TAJAWAL_REGULAR_BASE64, 'base64');
-    const doc = new PDFDocument({ font: regular as never, size: 'A4', margins: { top: 40, left: 40, right: 40, bottom: 0 }, info: { Title: `Invoice ${d.number}`, Author: 'Prime Printing Co.' }, bufferPages: true });
+    const doc = new PDFDocument({ font: regular as never, size: 'A4', margins: { top: 40, left: 40, right: 40, bottom: 0 }, info: { Title: all.length === 1 ? `Invoice ${all[0]!.number}` : `${all.length} invoices`, Author: 'Prime Printing Co.' }, bufferPages: true });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c)); doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject);
     doc.registerFont('R', regular); doc.registerFont('B', Buffer.from(TAJAWAL_BOLD_BASE64, 'base64'));
@@ -57,6 +61,7 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
     };
     const rule = (y: number, color = LINE, wd = .6) => { doc.moveTo(L, y).lineTo(R, y).lineWidth(wd).strokeColor(color).stroke(); };
 
+    const invoice = (d: InvoiceData) => {
     // header
     try { doc.image(Buffer.from(LOGO_PNG_BASE64, 'base64'), L, 38, { height: 40 }); } catch { /* logo is optional */ }
     put('INVOICE', 330, 34, { w: 225, size: 16, bold: true, right: true });
@@ -121,6 +126,8 @@ export async function buildInvoicePdf(d: InvoiceData): Promise<Buffer> {
 
     put('Prime Printing Co. · Kuwait · +965 6506 8000 · sales@primekw.net · primekw.net', L, 806, { w: 330, size: 8, color: SOFT });
     put('برايم للطباعة · الكويت', R - 170, 806, { w: 170, size: 8, color: SOFT, right: true });
+    };
+    all.forEach((d, i) => { if (i) doc.addPage(); invoice(d); });
     doc.end();
   });
 }

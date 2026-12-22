@@ -15,6 +15,7 @@ import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, s
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
 import { productSales, salesOrders, salesReport, validRange, validUnit } from '../reports.ts';
+import { buildInvoicesPdf, loadInvoiceData, type InvoiceData } from '../invoice/pdf.ts';
 import { checkJobLink, JOB_LINK_DAYS, jobLink, jobPageHtml } from '../jobPage.ts';
 import { purgeOldViews, recordView, trafficReport } from '../traffic.ts';
 import { announcementStatus, sendAnnouncementBatch, unsubOk } from '../announce.ts';
@@ -116,6 +117,7 @@ async function fileThumb(st: FileStore, key: string) {
 }
 
 const STAFF_REMEMBER_DAYS = 60;
+const INVOICES_AT_ONCE = 100;   // keeps the PDF under the host's response size limit
 
 export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const app = new Hono();
@@ -771,6 +773,19 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   app.get('/staff/board', async c => { const { actor } = await requireStaff(c); return c.json(await staffBoard(pool, 300, actor.id)); });
   /** The signed-in staff member opened this order: it no longer counts as new for them. */
+  /** The invoices of the ticked orders as one PDF, in the order they were ticked. */
+  app.post('/staff/orders/invoices', async c => {
+    await requireStaff(c);
+    if (limited(c, 'invoices', 20)) return tooMany(c);
+    const { ids } = z.object({ ids: z.array(z.number().int().positive()).min(1).max(INVOICES_AT_ONCE) }).strict().parse(await c.req.json());
+    const want = [...new Set(ids)];
+    const numbers = new Map((await pool.query<{ id: number; number: string }>('SELECT id, number FROM orders WHERE id = ANY($1)', [want])).rows.map(r => [Number(r.id), r.number]));
+    if (want.some(id => !numbers.has(id))) throw new FlowError('NOT_FOUND', 'One of these orders no longer exists. Refresh the page and try again.');
+    const all: InvoiceData[] = [];
+    for (let i = 0; i < want.length; i += 5) all.push(...(await Promise.all(want.slice(i, i + 5).map(id => loadInvoiceData(pool, numbers.get(id)!)))).filter((d): d is InvoiceData => !!d));
+    const pdf = await buildInvoicesPdf(all);
+    return new Response(new Uint8Array(pdf), { headers: { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="invoices.pdf"', 'cache-control': 'private, no-store' } });
+  });
   app.post('/staff/orders/:id/seen', async c => {
     const { actor } = await requireStaff(c);
     const id = Number(c.req.param('id'));

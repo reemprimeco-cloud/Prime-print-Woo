@@ -6,6 +6,7 @@ import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { findGov, flowFor, img, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
 import { api, ApiError } from '../../shared/api';
+import { saveBlob, saveCsv } from '../download';
 import { A, Card, ConfirmModal, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
 
 const PAY: Record<Order['payment']['method'], { en: string; ar: string }> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema', ar: 'ديما' } };
@@ -19,7 +20,8 @@ export function OrdersPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
-  const { orders, queueMoves, notify, customerOf, loadError, refresh } = useAdmin();
+  const { orders, queueMoves, notify, customerOf, loadError, refresh, live } = useAdmin();
+  const [making, setMaking] = useState(false);
   const [view, setView] = useState<'board' | 'table'>('board');   // three stages fit every screen: side by side on a computer, one under another on a phone
   const [allDone, setAllDone] = useState(false);
   const [q, setQ] = useState('');
@@ -45,6 +47,29 @@ export function OrdersPage() {
   };
   const cols: Stage[] = [...STAGES];
   const name = (o: Order) => (lang === 'ar' ? customerOf(o).nameAr : customerOf(o).name);
+
+  // the ticked orders, in the order the table shows them
+  const picked = () => orders.filter(o => sel.includes(o.id));
+  const fileTag = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuwait' }).format(new Date());
+  const invoices = async () => {
+    const list = picked();
+    if (!list.length || making) return;
+    if (list.length > 100) { notify(t('Choose up to 100 orders at a time', 'اختر 100 طلب كحد أقصى في المرة')); return; }
+    setMaking(true);
+    try {
+      const r = await fetch('/staff/orders/invoices', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: list.map(o => o.id) }) });
+      if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { message?: string } | null)?.message ?? t('Could not make the invoices', 'تعذّر تجهيز الفواتير'));
+      saveBlob(list.length === 1 ? `invoice-${list[0].number}.pdf` : `prime-invoices-${list.length}-orders-${fileTag()}.pdf`, await r.blob());
+    } catch (e) { notify(e instanceof Error ? e.message : t('Could not make the invoices', 'تعذّر تجهيز الفواتير')); }
+    setMaking(false);
+  };
+  const exportList = () => {
+    const how = { delivery: t('Delivery', 'توصيل'), pickup: t('Pickup', 'استلام'), digital: t('Digital', 'رقمي') };
+    saveCsv(`prime-orders-${fileTag()}.csv`, [
+      [t('Order number', 'رقم الطلب'), t('Name', 'الاسم'), t('Products', 'المنتجات'), t('Amount (KWD)', 'المبلغ (د.ك)'), t('Pickup or delivery', 'استلام أو توصيل')],
+      ...picked().map(o => [o.number, name(o), o.items.map(i => `${tx(i.name)} × ${i.qty}`).join('; '), o.total.toFixed(3), how[o.shipping.method]]),
+    ]);
+  };
 
   return (
     <>
@@ -101,7 +126,8 @@ export function OrdersPage() {
         </>
       ) : (
         <Card pad={false}>
-          {sel.length > 0 && <div className="bulk"><b className="num">{sel.length}</b> {t('selected', 'محدد')}<button type="button" className="btn ghost sm" onClick={() => { const moves = sel.flatMap(id => { const o = orders.find(x => x.id === id); const nx = o && nextStage(o); return nx ? [{ id, to: nx }] : []; }); if (moves.length) queueMoves(moves, t(`${moves.length} moved to the next stage`, `تم نقل ${moves.length} إلى المرحلة التالية`)); setSel([]); }}>{t('Move to next stage', 'نقل للمرحلة التالية')}</button><button type="button" className="btn ghost sm" onClick={() => notify(t('Job tickets sent to printer', 'أُرسلت بطاقات العمل للطابعة'))}><Printer size={15} />{t('Print job tickets', 'طباعة بطاقات العمل')}</button></div>}
+          {sel.length > 0 && <div className="bulk"><b className="num">{sel.length}</b> {t('selected', 'محدد')}<button type="button" className="btn ghost sm" onClick={() => { const moves = sel.flatMap(id => { const o = orders.find(x => x.id === id); const nx = o && nextStage(o); return nx ? [{ id, to: nx }] : []; }); if (moves.length) queueMoves(moves, t(`${moves.length} moved to the next stage`, `تم نقل ${moves.length} إلى المرحلة التالية`)); setSel([]); }}>{t('Move to next stage', 'نقل للمرحلة التالية')}</button><button type="button" className="btn ghost sm" disabled={making || !live} onClick={() => { void invoices(); }}><FileText size={15} />{making ? t('Preparing…', 'جارٍ التجهيز…') : t('Invoices (PDF)', 'الفواتير (PDF)')}</button><button type="button" className="btn ghost sm" onClick={exportList}><Download size={15} />{t('Orders list (Excel)', 'قائمة الطلبات (Excel)')}</button><button type="button" className="linkbtn" onClick={() => setSel([])}>{t('Clear', 'إلغاء التحديد')}</button></div>}
+          {sel.length === 0 && filtered.length > 0 && <div className="bulk"><button type="button" className="btn ghost sm" onClick={() => setSel(filtered.map(o => o.id))}>{t(`Select all ${filtered.length} shown`, `تحديد كل المعروض (${filtered.length})`)}</button><span className="muted small">{t('or tick orders, to export invoices or a list', 'أو حدّد طلبات لتصدير الفواتير أو قائمة')}</span></div>}
           <div className="tscroll">
             <table className="tbl stack">
               <thead><tr><th><input type="checkbox" aria-label={t('Select all', 'تحديد الكل')} checked={sel.length === filtered.length && filtered.length > 0} onChange={e => setSel(e.target.checked ? filtered.map(o => o.id) : [])} /></th><th>{t('Order', 'الطلب')}</th><th>{t('Customer', 'العميل')}</th><th>{t('Items', 'المنتجات')}</th><th>{t('Stage', 'المرحلة')}</th><th>{t('Payment', 'الدفع')}</th><th>{t('Due', 'التسليم')}</th><th className="end">{t('Total', 'الإجمالي')}</th></tr></thead>
