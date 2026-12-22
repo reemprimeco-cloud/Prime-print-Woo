@@ -112,9 +112,10 @@ function Auth() {
     create: [t('Create your account', 'أنشئ حسابك'), email],
   };
 
-  const back = fromCheckout ? 'checkout' : 'account', onApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent), appleText = <><AppleMark />{t('Continue with Apple', 'المتابعة باستخدام Apple')}</>;
-  const googleBtn = google && <a key="g" className="btn google block lg" href={`/auth/google/start?lang=${lang}&back=${back}`}><GoogleMark />{t('Continue with Google', 'المتابعة باستخدام Google')}</a>;
-  const appleBtn = apple && (inApp() ? <button key="a" type="button" className="btn apple block lg" disabled={busy} onClick={() => void appleInApp()}>{appleText}</button> : <a key="a" className="btn apple block lg" href={`/auth/apple/start?back=${back}`}>{appleText}</a>);
+  const back = fromCheckout ? 'checkout' : 'account', onApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent), both = google && apple;   // side by side the names alone fit; screen readers still hear the full sentence
+  const appleFull = t('Continue with Apple', 'المتابعة باستخدام Apple'), googleFull = t('Continue with Google', 'المتابعة باستخدام Google'), appleText = <><AppleMark />{both ? 'Apple' : appleFull}</>;
+  const googleBtn = google && <a key="g" className="btn google" aria-label={googleFull} href={`/auth/google/start?lang=${lang}&back=${back}`}><GoogleMark />{both ? 'Google' : googleFull}</a>;
+  const appleBtn = apple && (inApp() ? <button key="a" type="button" className="btn apple" aria-label={appleFull} disabled={busy} onClick={() => void appleInApp()}>{appleText}</button> : <a key="a" className="btn apple" aria-label={appleFull} href={`/auth/apple/start?back=${back}`}>{appleText}</a>);
 
   return (
     <div className="auth">
@@ -135,7 +136,7 @@ function Auth() {
                 <div className="or"><span>{t('or with email', 'أو بالإيميل')}</span></div>
                 </>}
                 {(google || apple) && <>
-                {(onApple ? [appleBtn, googleBtn] : [googleBtn, appleBtn])}
+                <div className="sso">{(onApple ? [appleBtn, googleBtn] : [googleBtn, appleBtn])}</div>
                 <div className="or"><span>{t('or with email', 'أو بالإيميل')}</span></div>
                 </>}
                 <div className="field"><label htmlFor="au-email">{t('Email', 'الإيميل')}</label>
