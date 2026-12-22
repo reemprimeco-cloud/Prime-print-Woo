@@ -7,7 +7,9 @@
 import { salePercent, salePrice, saleRunning, type Sale } from '../../../backend/src/pricing/sale.ts';
 import type { L10n } from './i18n';
 
-export const img = (f: string) => (/^https?:/.test(f) ? f : `./img/${f}`);
+const STORAGE = '/storage/v1/object/public/product-images/';
+/** A picture's address. Product photos are asked for at the size the screen needs (480 for cards and small pictures, 960 for the gallery), never the original. */
+export const img = (f: string, size: 480 | 960 = 480) => { if (!/^https?:/.test(f)) return `./img/${f}`; const i = f.indexOf(STORAGE); return i > 0 && /^p\//.test(f.slice(i + STORAGE.length)) ? `/photo/${size}/${f.slice(i + STORAGE.length)}` : f; };
 
 export type ExtraField = { key: string; type: 'note' | 'text' | 'textarea' | 'date' | 'choice' | 'multi'; label: L10n; required?: boolean; minDays?: number; options?: { key: string; label: L10n; price: number }[] };
 /** tiers: this choice's own total per quantity ([qty, total]), which replaces the product's price for that quantity (each agenda size its own price). details: this choice's specs. labelAr: Arabic typed in the back office (otherwise the glossary). */

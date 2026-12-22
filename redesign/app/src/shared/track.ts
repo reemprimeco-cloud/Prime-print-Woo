@@ -11,6 +11,10 @@ declare global { interface Window { fbq?: Fbq; _fbq?: Fbq } }
 const KEY = 'prime-consent';
 let pixelId: string | null = null;
 let loaded = false;
+/** What happened before the pixel was ready: a visitor from an ad sees the product before they answer the cookie banner, and before the pixel id arrives.
+ *  Kept in memory only, sent once they accept, dropped if they refuse. */
+let waiting: { event: string; data: Record<string, unknown>; id: string }[] = [];
+let settled = false;   // the server said whether there is a pixel at all
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach(f => f());
 
@@ -22,7 +26,7 @@ export const needsConsent = () => connected && !!pixelId && getConsent() === nul
 
 export function setConsent(v: 'granted' | 'denied') {
   try { localStorage.setItem(KEY, v); } catch { /* the choice just will not be remembered */ }
-  if (v === 'granted') load();
+  if (v === 'granted') load(); else waiting = [];
   emit();
 }
 
@@ -47,13 +51,17 @@ function load() {
   const s = document.createElement('script'); s.async = true; s.src = 'https://connect.facebook.net/en_US/fbevents.js';
   document.head.appendChild(s);
   f('init', pixelId); lastPage = here(); track('PageView');
+  const first = waiting; waiting = [];
+  for (const w of first) track(w.event, w.data, w.id);
 }
 
 export async function initTracking() {
   if (!connected) return;
   captureUtm();
   try { pixelId = (await api.get<{ metaPixelId: string | null }>('/config/public')).metaPixelId; } catch { pixelId = null; }
+  settled = true;
   if (pixelId && getConsent() === 'granted') load();
+  if (!pixelId || getConsent() === 'denied') waiting = [];
   emit();
 }
 
@@ -72,8 +80,11 @@ function mirror(name: string, id: string, data: Record<string, unknown>) {
 }
 
 export function track(event: string, data: Record<string, unknown> = {}, eventID?: string) {
-  if (!loaded || !window.fbq) return;
   const id = eventID ?? newId();
+  if (!loaded || !window.fbq) {
+    if (connected && getConsent() !== 'denied' && (!settled || pixelId) && event !== 'PageView' && waiting.length < 20) waiting.push({ event, data, id });
+    return;
+  }
   window.fbq('track', event, data, { eventID: id });
   mirror(event, id, data);
 }

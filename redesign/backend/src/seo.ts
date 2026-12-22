@@ -1,3 +1,4 @@
+import { lightPhoto } from './photo.ts';
 import { SALE_SQL } from './catalog.ts';
 import { salePrice, type Sale } from './pricing/sale.ts';
 import type { Pool } from 'pg';
@@ -34,7 +35,7 @@ export function renderLanding(shell: string, l: Landing): string {
     `<meta property="og:title" content="${esc(l.title)}">`,
     `<meta property="og:description" content="${esc(l.description)}">`,
     `<meta property="og:url" content="${esc(url)}">`,
-    `<meta property="og:image" content="${esc(abs(l.image))}">`,
+    `<meta property="og:image" content="${esc(lightPhoto(abs(l.image), 'share', SITE))}">`,
     l.jsonLd ? `<script type="application/ld+json">${JSON.stringify(l.jsonLd).replace(/</g, '\\u003c')}</script>` : '',
   ].filter(Boolean).join('\n');
   h = h.replace(/<head>/i, `<head>\n${head}`);

@@ -1,3 +1,4 @@
+import { isPhotoSize, photoCopy, safePhotoKey } from '../photo.ts';
 import { consentUrl, newTrip, openTrip, redeemCode, sealTrip, type GoogleKeys } from '../auth/google.ts';
 import { answerQuote, applyQuotes, createQuote, declineQuote, quoteByToken, staffQuotes } from '../quotes.ts';
 import { reverseGeocode } from '../geo.ts';
@@ -224,7 +225,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const landingPage = async (c: Context, l: Landing) => {
     try {
       const html = renderLanding(await storeShell(), l);
-      c.header('Cache-Control', 'public, max-age=0, s-maxage=600');
+      c.header('Cache-Control', 'public, max-age=0, s-maxage=600, stale-while-revalidate=86400');
       return c.html(html);
     } catch { return c.redirect(`/${l.hash}`, 302); }   // the store page could not be read: send the visitor straight to the app
   };
@@ -512,6 +513,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
 
   // ───────────── catalogue and live price (public) ─────────────
   app.get('/categories', async c => {
+    c.header('Cache-Control', c.req.query('fresh') ? 'no-store' : SHARED);   // the back office asks with ?fresh=1
     type Row = { slug: string; parent: string | null; name_en: string; name_ar: string; image: string | null; image_src: string | null; first: { storage_key: string; source_url: string | null } | null; n: number };
     // A category without its own picture shows the first photo of one of its own products, so the picture always matches the name.
     const rows = (await pool.query<Row>(
@@ -522,6 +524,23 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
          FROM categories c LEFT JOIN media m ON m.id = c.image_id ORDER BY c.position, c.id`)).rows;
     return c.json({ categories: rows.map(r => ({ id: r.slug, parent: r.parent ?? undefined, name: { en: r.name_en, ar: r.name_ar }, img: r.image ? mediaRef({ storage_key: r.image, source_url: r.image_src }) : r.first ? mediaRef(r.first) : null, count: r.n })) });
   });
+  /** A product photo at screen size. The address never changes its content, so browsers and the CDN keep it for good. */
+  app.get('/photo/:size/*', async c => {
+    const size = c.req.param('size'); let key = '';
+    try { key = decodeURIComponent(c.req.path.slice(`/photo/${size}/`.length)); } catch { /* refused below */ }
+    if (!config.photoStore || !isPhotoSize(size) || !safePhotoKey(key)) return c.json({ error: 'NOT_FOUND', message: 'Photo not found' }, 404);
+    try {
+      const r = await photoCopy(config.photoStore, key, size);
+      if (!r) return c.json({ error: 'NOT_FOUND', message: 'Photo not found' }, 404);
+      return new Response(new Uint8Array(r.body), { headers: { 'content-type': r.type, 'cache-control': 'public, max-age=31536000, s-maxage=31536000, immutable' } });
+    } catch (e) {   // a photo that cannot be resized is still shown, as uploaded
+      console.error('photo copy failed', key, e instanceof Error ? e.message : e);
+      return c.redirect(`${config.photoStore.url.replace(/\/$/, '')}/storage/v1/object/public/product-images/${key.split('/').map(encodeURIComponent).join('/')}`, 302);
+    }
+  });
+  /** The catalogue is the same for everyone: the CDN answers from close to the customer and refreshes it in the background. Orders are always priced from the database. */
+  const SHARED = 'public, max-age=0, s-maxage=20, stale-while-revalidate=120';
+  app.use('/products', async (c, next) => { if (c.req.method === 'GET') c.header('Cache-Control', SHARED); await next(); });
   app.get('/products', async c => c.json({ products: await publicProducts(pool, { category: c.req.query('category') }) }));
   app.get('/products/:slug', async c => {
     const p = (await publicProducts(pool, { slug: c.req.param('slug') }))[0];

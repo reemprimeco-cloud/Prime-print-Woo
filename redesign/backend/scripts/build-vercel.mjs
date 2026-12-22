@@ -72,13 +72,15 @@ writeFileSync(join(out, 'config.json'), JSON.stringify({
     // security headers on every response (HTML and API); `continue` lets the routes below still match
     { src: '/(.*)', headers: SECURITY_HEADERS, continue: true },
     { src: '^/designer/(.*)$', headers: DESIGNER_HEADERS, continue: true },
+    { src: '^/assets/(.*)$', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },   // the store's code: the name changes with the content
+    { src: '^/img/(.*)$', headers: { 'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800' }, continue: true },
     { src: '^/$', has: [{ type: 'query', key: 'p' }], dest: '/api' },   // an address copied from a product (or category): the page with its own title and picture
     { src: '^/$', has: [{ type: 'query', key: 'c' }], dest: '/api' },
     { src: '^/$', dest: '/store.html' },
     { src: '^/admin$', status: 308, headers: { Location: '/admin/' } },
     { src: '^/admin/$', dest: '/admin/index.html' },
     { handle: 'filesystem' },
-    { src: '^/(job|feeds|robots.txt|sitemap.xml|pf|unsubscribe|visit|contact|saved-cart|app|designer-api|client-logos|uploads|quickbooks|products|categories|price|quotes|geo|orders|auth|me|staff|test|health|config|payments|downloads|marketing|internal|product|product-category|ar|shop|cart|checkout|my-account|my-account-2|privacy-policy|terms-conditions|terms-conditions-2|contact-us|about-us-2|our-profile|logo-design|design-editor|image-lab|home|home-2|enquiry-cart)(/.*)?$', dest: '/api' },
+    { src: '^/(job|feeds|robots.txt|sitemap.xml|pf|unsubscribe|visit|contact|saved-cart|app|designer-api|client-logos|uploads|quickbooks|products|categories|photo|price|quotes|geo|orders|auth|me|staff|test|health|config|payments|downloads|marketing|internal|product|product-category|ar|shop|cart|checkout|my-account|my-account-2|privacy-policy|terms-conditions|terms-conditions-2|contact-us|about-us-2|our-profile|logo-design|design-editor|image-lab|home|home-2|enquiry-cart)(/.*)?$', dest: '/api' },
   ],
 }, null, 2));
 console.log('Build output ready at', out);

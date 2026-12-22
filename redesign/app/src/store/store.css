@@ -958,3 +958,4 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .info-line { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 14px; color: var(--ink-2); } .info-line svg { flex: none; }
 .page.narrow > .info-card { margin-bottom: 16px; } .ok-t { color: var(--ok); }
 .btn.google { background: #fff; color: #1f1f1f; border: 1px solid #747775; font-weight: 500; } .btn.google:hover { background: #f7f9fc; } .btn.google svg { flex: none; }
+.page-wait { display: grid; place-items: center; min-height: 60vh; } .page-wait .spinner { border-color: rgba(16, 37, 74, .2); border-top-color: var(--navy); }

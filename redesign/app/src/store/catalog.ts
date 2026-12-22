@@ -16,9 +16,16 @@ const CALC: Record<string, Product['calc']> = { paper_sticker: 'paper_sticker', 
 /** Products priced by a calculator have no price list: the starting price the shop shows for them (KWD). */
 const CALC_FROM: Record<string, number> = { paper_sticker: 5, pp_sticker: 5, uv_dtf: 5, diecut_cards: 5 };
 
+/** The page's head asks for the catalogue before this code arrives (see store.html); a failed or missing answer is asked for again, twice, before giving up. */
+async function first<T>(path: '/products' | '/categories'): Promise<T> {
+  const early = (window as unknown as { __early?: Record<string, Promise<T> | undefined> }).__early?.[path];
+  if (early) { try { return await early; } catch { /* asked again below */ } }
+  for (let n = 0; ; n++) { try { return await api.get<T>(path); } catch (e) { if (n >= 2) throw e; await new Promise(r => setTimeout(r, 700 * (n + 1))); } }
+}
+
 /** Replaces the preview's sample catalogue with the real one from the server. Fields the server does not send keep the preview's values. */
 export async function hydrateCatalog() {
-  const [{ products: list }, { categories: cats }] = await Promise.all([api.get<{ products: ApiProduct[] }>('/products'), api.get<{ categories: { id: string; parent?: string; name: { en: string; ar: string }; img: string | null; count: number }[] }>('/categories')]);
+  const [{ products: list }, { categories: cats }] = await Promise.all([first<{ products: ApiProduct[] }>('/products'), first<{ categories: { id: string; parent?: string; name: { en: string; ar: string }; img: string | null; count: number }[] }>('/categories')]);
   const old = new Map(products.map(p => [p.id, p]));
   products.splice(0, products.length, ...list.map((a): Product => {
     const o = old.get(a.id);

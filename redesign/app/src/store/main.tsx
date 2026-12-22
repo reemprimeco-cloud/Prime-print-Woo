@@ -1,4 +1,4 @@
-import { StrictMode, useEffect } from 'react';
+import { lazy, StrictMode, Suspense, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MotionConfig } from 'framer-motion';
 import '../shared/tokens.css';
@@ -16,21 +16,21 @@ import { Footer, Header, TabBar, Toast, ToTop } from './ui';
 import HomePage from './pages/Home';
 import ShopPage from './pages/Shop';
 import ProductPage from './pages/Product';
-import { CartPage, CheckoutPage, ConfirmationPage } from './pages/Checkout';
-import AccountPage from './pages/Account';
 import AboutPage, { DesignerPage } from './pages/About';
-import TrackPage from './pages/Track';
-import ReorderPage from './pages/Reorder';
 import { connected } from '../shared/api';
 import { hydrateCatalog } from './catalog';
-import PaymentResultPage from './pages/PaymentResult';
-import DownloadsPage from './pages/Downloads';
 import PolicyPage from './pages/Policies';
 import QuotePage from './pages/Quote';
 import { initTracking, trackPage } from '../shared/track';
 import { ConsentBanner } from './ui';
 import { initApp } from './nativeApp';
 import { dropBase, syncShareUrl } from './shareUrl';
+// What a first visit needs (home, shop, product) comes at once; the rest follows while the visitor reads.
+const later = { checkout: () => import('./pages/Checkout'), account: () => import('./pages/Account'), track: () => import('./pages/Track'), reorder: () => import('./pages/Reorder'), payment: () => import('./pages/PaymentResult'), downloads: () => import('./pages/Downloads') };
+const CartPage = lazy(() => later.checkout().then(m => ({ default: m.CartPage }))), CheckoutPage = lazy(() => later.checkout().then(m => ({ default: m.CheckoutPage }))), ConfirmationPage = lazy(() => later.checkout().then(m => ({ default: m.ConfirmationPage })));
+const AccountPage = lazy(later.account), TrackPage = lazy(later.track), ReorderPage = lazy(later.reorder), PaymentResultPage = lazy(later.payment), DownloadsPage = lazy(later.downloads);
+// A tab left open across a release asks for code that is gone: load the new page once instead of failing.
+window.addEventListener('vite:preloadError', e => { try { if (Date.now() - Number(sessionStorage.getItem('reloaded') ?? 0) < 60_000) return; sessionStorage.setItem('reloaded', String(Date.now())); e.preventDefault(); location.reload(); } catch { /* private mode: the error shows */ } });
 if (connected) dropBase();
 
 function Router() {
@@ -73,7 +73,7 @@ function Router() {
       <a href="#main" className="skip">Skip to content</a>
       <Header route={r} />
       {/* the next page replaces this one at once: no fade through an empty screen */}
-      <main id="main" key={key}>{page}</main>
+      <main id="main" key={key}><Suspense fallback={<div className="wrap page page-wait" role="status"><span className="spinner" /></div>}>{page}</Suspense></main>
       {r[0] !== 'checkout' && <Footer />}
       <ToTop />
       {chrome === 'tabs' && <TabBar route={r} />}
@@ -88,7 +88,11 @@ initDigits();
 void initTracking();
 initApp();
 const boot = connected ? hydrateCatalog() : Promise.resolve();
-boot.then(() => start(), () => { document.getElementById('root')!.innerHTML = '<p style="font:16px system-ui;padding:32px">The store could not load. Please try again in a moment.</p>'; });
+const fetchLater = () => { for (const f of Object.values(later)) void f().catch(() => undefined); };
+boot.then(() => { start(); window.setTimeout(fetchLater, 2500); }, () => {
+  const ar = (() => { try { return (localStorage.getItem('prime-proto-lang') ?? navigator.language).startsWith('ar'); } catch { return true; } })();
+  document.getElementById('root')!.innerHTML = `<div style="font:16px system-ui;padding:40px 24px;text-align:center"><p>${ar ? 'تعذّر فتح المتجر. تأكد من الاتصال وحاول مرة أخرى.' : 'The store could not load. Check your connection and try again.'}</p><button onclick="location.reload()" style="font:inherit;padding:12px 28px;border-radius:12px;border:0;background:#10254A;color:#fff">${ar ? 'حاول مرة أخرى' : 'Try again'}</button></div>`;
+});
 function start() {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

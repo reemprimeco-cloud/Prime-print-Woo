@@ -104,7 +104,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         return p ? { ...seen, stage: p.to } : seen;   // a move still in its undo window keeps showing where it is going
       })); setCustomers(m.customers); setDrivers(b.drivers); setLoadError(null);
       const [cats, prods] = await Promise.all([
-        api.get<{ categories: { id: string; name: { en: string; ar: string }; img: string | null; count: number }[] }>('/categories'),
+        api.get<{ categories: { id: string; name: { en: string; ar: string }; img: string | null; count: number }[] }>('/categories?fresh=1'),
         api.get<{ products: StaffProduct[] }>('/staff/products').catch(() => null),
       ]);
       sharedCategories.splice(0, sharedCategories.length, ...cats.categories.map(c => ({ id: c.id, name: c.name, img: c.img ?? '', count: c.count })));

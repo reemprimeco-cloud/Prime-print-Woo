@@ -14,7 +14,8 @@ const KEY = 'prime-proto-lang';
 function initialLang(): Lang {
   if (location.hash.includes('lang=ar')) return 'ar';
   try { const v = localStorage.getItem(KEY); if (v === 'ar' || v === 'en') return v; } catch { /* storage blocked */ }
-  return 'en';
+  // a first visit follows the phone's own language
+  return /^ar\b/i.test(navigator.language ?? '') ? 'ar' : 'en';
 }
 
 export function LangProvider({ children }: { children: ReactNode }) {

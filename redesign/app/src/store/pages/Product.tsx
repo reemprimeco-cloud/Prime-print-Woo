@@ -59,7 +59,7 @@ function Gallery({ images, name, focus }: { images: string[]; name: string; focu
   return (
     <div className="gallery">
       <div className="embla g-main" ref={ref}>
-        <div className="embla-track">{images.map((s, k) => <div className="embla-slide" key={s}><img src={img(s)} alt={k === 0 ? name : ''} /></div>)}</div>
+        <div className="embla-track">{images.map((s, k) => <div className="embla-slide" key={s}><img src={img(s, 960)} alt={k === 0 ? name : ''} decoding="async" {...(k === 0 ? { fetchPriority: 'high' as const } : { loading: 'lazy' as const })} /></div>)}</div>
       </div>
       <div className="g-thumbs">
         {images.map((s, k) => <button key={s} type="button" className={k === i ? 'on' : ''} onClick={() => api?.scrollTo(k)} aria-label={`${k + 1}`}><img src={img(s)} alt="" /></button>)}
