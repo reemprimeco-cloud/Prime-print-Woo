@@ -15,7 +15,7 @@ const GROUPS: { id: Provider['usedBy']; en: string; ar: string }[] = [
   { id: 'website', en: 'Website', ar: 'الموقع' },
   { id: 'testing', en: 'Testing', ar: 'التجربة' },
 ];
-const MARK: Record<string, { m: string; c: string }> = { googlelogin: { m: 'G', c: '#4285F4' }, googlemaps: { m: 'G', c: '#34A853' }, upayments: { m: 'U', c: '#1A73E8' }, deema: { m: 'D', c: '#D9576A' }, resend: { m: '@', c: '#10254A' }, meta: { m: 'f', c: '#1877F2' }, quickbooks: { m: 'Q', c: '#2CA01C' }, primeflow: { m: 'P', c: '#10254A' } };
+const MARK: Record<string, { m: string; c: string }> = { googlelogin: { m: 'G', c: '#4285F4' }, applelogin: { m: 'A', c: '#000000' }, apns: { m: 'A', c: '#000000' }, googlemaps: { m: 'G', c: '#34A853' }, upayments: { m: 'U', c: '#1A73E8' }, deema: { m: 'D', c: '#D9576A' }, resend: { m: '@', c: '#10254A' }, meta: { m: 'f', c: '#1877F2' }, quickbooks: { m: 'Q', c: '#2CA01C' }, primeflow: { m: 'P', c: '#10254A' } };
 const OPTION_LABEL: Record<string, { en: string; ar: string }> = {
   test: { en: 'Test mode', ar: 'وضع الاختبار' }, live: { en: 'Live', ar: 'مباشر' }, sandbox: { en: 'Sandbox (test)', ar: 'تجريبي' }, production: { en: 'Production (live)', ar: 'مباشر' },
   hosted: { en: 'UPayments page', ar: 'صفحة UPayments' }, whitelabel: { en: 'Our own buttons (white-label)', ar: 'أزرارنا (white-label)' },
@@ -181,7 +181,7 @@ export function LiveIntegrationsPage() {
         </section>
       ))}
       <Modal open={!!open} onClose={() => setOpen(null)} title={open?.name ?? ''}
-        footer={open && <>{(open.id === 'upayments' || open.id === 'deema') && open.ready && <button type="button" className="btn ghost" disabled={probing} onClick={() => runTest(open.id)}>{probing ? t('Testing…', 'جارٍ الاختبار…') : t('Test connection', 'اختبار الاتصال')}</button>}<button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? t('Saving…', 'جارٍ الحفظ…') : t('Save', 'حفظ')}</button></>}>
+        footer={open && <>{['upayments', 'deema', 'apns', 'applelogin'].includes(open.id) && open.ready && <button type="button" className="btn ghost" disabled={probing} onClick={() => runTest(open.id)}>{probing ? t('Testing…', 'جارٍ الاختبار…') : t('Test connection', 'اختبار الاتصال')}</button>}<button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? t('Saving…', 'جارٍ الحفظ…') : t('Save', 'حفظ')}</button></>}>
         {open && (
           <div className="form one">
             <p className="muted small">{tx(open.purpose)}</p>

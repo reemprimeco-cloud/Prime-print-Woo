@@ -1,3 +1,4 @@
+import { createAppleVerifier } from './auth/apple.ts';
 // Starts the API. Configuration comes from the environment; nothing secret lives in the code.
 //   DATABASE_URL     postgres connection string (required)
 //   CODE_PEPPER      long random secret used to hash sign-in codes (required)
@@ -31,7 +32,7 @@ if (prod && pepper.length < 32) { console.error('CODE_PEPPER must be at least 32
 // Development mailer: prints the code. Replaced by the real email sender (Resend) before launch.
 // (the mailer is created below, once the settings store exists)
 // Fails closed until the real Apple identity-token check (Apple's public keys + our app id) is added.
-const apple: AppleVerifier = { verify: async () => { throw new Error('Sign in with Apple is not configured yet'); } };
+const apple: AppleVerifier = createAppleVerifier();
 
 const pool = createPool(need('DATABASE_URL'));
 const settings = createSettings(pool, createSealer(process.env.SETTINGS_KEY || pepper));

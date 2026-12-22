@@ -18,6 +18,17 @@ export function haptic(kind: 'light' | 'medium' | 'success' = 'light') {
   } catch { /* no haptics on this build */ }
 }
 
+/* ───────────── Sign in with Apple (the phone's own sheet) ───────────── */
+export const hasAppleSheet = (): boolean => { const c = cap(); return !!plugin('SignInWithApple') && c?.isPluginAvailable?.('SignInWithApple') !== false; };
+/** Opens Apple's sheet and signs in on our server. Resolves to false when the customer closes the sheet. */
+export async function appleSheet(): Promise<boolean> {
+  let r: any;
+  try { r = (await plugin('SignInWithApple').authorize({ clientId: 'com.primeprintco.app', redirectURI: 'https://primekw.net/auth/apple/callback', scopes: 'name email' }))?.response; }
+  catch (e) { if (/1001/.test(String((e as Error)?.message ?? e))) return false; throw e; }   // 1001: closed by the customer
+  await api.post('/auth/apple', { identityToken: r.identityToken, authorizationCode: r.authorizationCode ?? undefined, firstName: r.givenName ?? undefined, lastName: r.familyName ?? undefined });
+  return true;
+}
+
 /* ───────────── push notifications ───────────── */
 const TOKEN_KEY = 'prime-push-token';
 let token: string | null = (() => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } })();

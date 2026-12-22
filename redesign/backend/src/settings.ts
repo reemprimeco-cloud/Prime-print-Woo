@@ -1,3 +1,4 @@
+import { parseP8 } from './apns.ts';
 import type { Pool } from 'pg';
 import type { Sealer } from './secrets.ts';
 
@@ -63,6 +64,14 @@ PROVIDERS.push({ id: 'googlelogin', name: 'Google sign-in', usedBy: 'website',
     { key: 'client_id', label: { en: 'Client ID (ends with .apps.googleusercontent.com)', ar: 'Client ID (ينتهي بـ .apps.googleusercontent.com)' }, placeholder: '…apps.googleusercontent.com' },
     { key: 'client_secret', label: { en: 'Client secret', ar: 'Client secret' }, secret: true },
   ] });
+PROVIDERS.push({ id: 'applelogin', name: 'Apple sign-in', usedBy: 'website',
+  purpose: { en: 'Lets customers sign in with their Apple account, on the site and in the iPhone app. In developer.apple.com > Identifiers, create a Services ID with the domain primekw.net and this return address: https://primekw.net/auth/apple/callback. It uses the key saved under "Apple push"; fill in the key fields here only if this uses a different key.', ar: 'يتيح للعملاء الدخول بحساب Apple في الموقع وتطبيق الآيفون. في developer.apple.com > Identifiers أنشئي Services ID بالنطاق primekw.net وعنوان الرجوع: https://primekw.net/auth/apple/callback. يستخدم المفتاح المحفوظ في "Apple push"، وخانات المفتاح هنا فقط إذا كان المفتاح مختلفاً.' },
+  fields: [
+    { key: 'services_id', label: { en: 'Services ID (identifier)', ar: 'Services ID (المعرّف)' }, placeholder: 'com.primeprintco.web' },
+    { key: 'key_id', label: { en: 'Key ID (only for a different key)', ar: 'Key ID (فقط لمفتاح مختلف)' }, optional: true },
+    { key: 'team_id', label: { en: 'Team ID (only for a different key)', ar: 'Team ID (فقط لمفتاح مختلف)' }, optional: true },
+    { key: 'private_key', label: { en: 'The .p8 key (only for a different key)', ar: 'مفتاح ‎.p8 (فقط لمفتاح مختلف)' }, secret: true, optional: true },
+  ] });
 PROVIDERS.push({ id: 'apns', name: 'Apple push (iPhone app)', usedBy: 'website',
   purpose: { en: 'Push notifications to the Prime iPhone app: "we received your order" and "your order is complete". In developer.apple.com > Keys, create a key with Apple Push Notifications service (APNs), download the .p8 file once, and paste its whole text here.', ar: 'إشعارات تطبيق Prime على الآيفون: «تم استلام طلبك» و«طلبك اكتمل». من developer.apple.com ثم Keys أنشئي مفتاحاً مع خدمة Apple Push Notifications (APNs)، حمّلي ملف ‎.p8 مرة واحدة، والصقي نصه كاملاً هنا.' },
   fields: [
@@ -120,9 +129,10 @@ export function createSettings(pool: Pool, sealer: Sealer) {
       const changed: string[] = [];
       for (const [k, raw] of Object.entries(set)) {
         const f = def.fields.find(x => x.key === k); if (!f) throw new Error(`Unknown field ${k}`);
-        const val = raw.trim();
+        const val = k === 'private_key' ? raw.replace(/\s*[\r\n]+\s*/g, '').trim() : raw.trim();   // a .p8 file is pasted with its line breaks
         if (!val) continue;
         if (val.length > 600 || /[\r\n\0]/.test(val)) throw new Error(`${f.label.en} is not valid`);
+        if (k === 'private_key') { try { parseP8(val); } catch { throw new Error('This is not the text of a .p8 key. Open the file in a text editor and paste all of it, from BEGIN PRIVATE KEY to END PRIVATE KEY'); } }
         if (provider === 'testorders' && !/^[A-Za-z0-9-]{6,40}$/.test(val)) throw new Error('The test code needs 6 to 40 letters, numbers or dashes');
         if (f.options && !f.options.includes(val)) throw new Error(`${f.label.en} must be one of ${f.options.join(', ')}`);
         await pool.query(

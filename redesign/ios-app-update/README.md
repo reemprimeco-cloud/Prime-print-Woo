@@ -14,20 +14,36 @@ What the new build adds:
 3. **An offline page when the app opens with no internet**, instead of a blank screen. (When the connection
    drops while the app is open, the site's own screen already covers that.)
 
+4. **Sign in with Apple inside the app** (the phone's own Face ID sheet). The button appears on the account page
+   only in builds that have the plugin, so older installs are unaffected.
+
 ## Before you start (once)
 
-- In the Apple Developer site: **Certificates, Identifiers & Profiles > Keys > +**, tick **Apple Push
-  Notifications service (APNs)**, continue, download the `.p8` file (Apple lets you download it only once).
-  Note the **Key ID** shown next to it and your **Team ID** (top right of the developer site).
-- In the store admin: **Integrations > Website > Apple push (iPhone app)**: enter the Key ID, Team ID, paste
-  the whole text of the `.p8` file, keep **Builds = production** (TestFlight and App Store builds both use
-  production), save, then press **Test**. "Apple accepted the key" means it is right.
+In the Apple Developer site, **Certificates, Identifiers & Profiles**:
+
+1. **Identifiers > App IDs > `com.primeprintco.app`:** tick **Push Notifications** and **Sign in with Apple**
+   (enable as a primary App ID). Save.
+2. **Identifiers > + > Services IDs:** description `Prime Printing`, identifier `com.primeprintco.web`. Open it,
+   tick **Sign in with Apple > Configure**: primary App ID `com.primeprintco.app`, domain `primekw.net`, return
+   URL `https://primekw.net/auth/apple/callback`. Save.
+3. **Services > Sign in with Apple for Email Communication:** add the domain `primekw.net` and the address
+   `sales@primekw.net`. Without this, customers who hide their email never receive our emails.
+4. **Keys > +:** one key with **Apple Push Notifications service (APNs)** (Sandbox & Production) and **Sign in with
+   Apple** (configure: primary App ID `com.primeprintco.app`). Download the `.p8` file (possible only once) and
+   note the Key ID.
+
+In the store admin, **Integrations > Website**:
+
+- **Apple push (iPhone app):** Key ID, Team ID, the whole text of the `.p8` file, **Builds = production** (TestFlight
+  and App Store builds both use production). Save, then **Test connection**.
+- **Apple sign-in:** Services ID `com.primeprintco.web`, the other boxes stay empty (it uses the same key). Save,
+  then **Test connection**. The button then shows on the website.
 
 ## Steps on the Mac
 
 ```sh
 cd ios-app
-npm install @capacitor/haptics@^7
+npm install @capacitor/haptics@^7 @capacitor-community/apple-sign-in@^7.1.0
 ```
 
 1. **AppDelegate:** open `ios/App/App/AppDelegate.swift` and paste the two methods from
@@ -42,16 +58,18 @@ npm install @capacitor/haptics@^7
      ...
    }
    ```
-3. Sync and open:
+3. **Entitlements:** copy `App.entitlements` (this folder) over `ios-app/ios/App/App/App.entitlements`. It adds Sign in
+   with Apple next to push.
+4. Sync and open:
 
    ```sh
    npx cap sync ios
    npx cap open ios
    ```
-4. In Xcode: select the **App** target > **General**, raise **Version** (for example 1.1) and **Build**.
-   Check **Signing & Capabilities** still lists **Push Notifications** (it is already in `App.entitlements`).
-5. **Product > Archive**, then **Distribute App > App Store Connect > Upload**.
-6. In App Store Connect: send the build to **TestFlight** first, try it on your phone, then submit it for review.
+5. In Xcode: select the **App** target > **General**, set **Version** 1.2 and **Build** 3 (the current app is 1.1, build 2).
+   Check that **Signing & Capabilities** lists **Push Notifications** and **Sign in with Apple** with no red message.
+6. **Product > Archive**, then **Distribute App > App Store Connect > Upload**.
+7. In App Store Connect: send the build to **TestFlight** first, try it on your phone, then submit it for review.
 
 ## How to check it works
 
@@ -61,4 +79,6 @@ npm install @capacitor/haptics@^7
    tapping it opens the order.
 4. Account > Profile in the app shows **Order notifications: On for this phone**.
 
-Sign in with Apple is left for a later update, as agreed.
+5. Sign out, then tap **Continue with Apple**: the phone's own sheet opens and you return signed in.
+6. Account > Profile > delete account with a test Apple account: the app disappears from iPhone Settings > your name >
+   Sign in with Apple (our server tells Apple to revoke it).

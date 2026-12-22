@@ -1,3 +1,6 @@
+import { APP_BUNDLE_ID } from '../apns.ts';
+import { appleConsentUrl, appleKeys, appleRevoke, appleToken, readAppleToken, testApple } from '../auth/apple.ts';
+import { createSealer } from '../secrets.ts';
 import { isPhotoSize, photoCopy, safePhotoKey } from '../photo.ts';
 import { consentUrl, newTrip, openTrip, redeemCode, sealTrip, type GoogleKeys } from '../auth/google.ts';
 import { answerQuote, applyQuotes, createQuote, declineQuote, quoteByToken, staffQuotes } from '../quotes.ts';
@@ -67,6 +70,7 @@ export type AppConfig = {
   cronSecret?: string;            // lets the scheduler call /internal/purge-files
   photoStore?: PhotoStore;        // public bucket for product photos (copied from the old site)
   mail?: { flush(): Promise<unknown>; resendOrder?(number: string, who: 'customer' | 'owners' | 'both'): Promise<unknown>; send?(to: string, mail: import('../mail/templates.ts').Mail): Promise<string> };   // sends queued order emails (Resend)
+  appleFetch?: Parameters<typeof appleToken>[4];
   googleFetch?: Parameters<typeof redeemCode>[4];   // tests stand in for Google
   settings?: Settings;            // keys entered in the admin page (encrypted in the database)
   payments?: PaymentsConfig;      // real payment gateways; absent = only the test button / staff-recorded payments
@@ -142,11 +146,12 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
       const origin = c.req.header('origin');
       const sameOrigin = (() => { try { return !!origin && new URL(origin).host === c.req.header('host'); } catch { return false; } })();   // site and API served together
-      if (origin && !sameOrigin && !config.allowedOrigins.includes(origin)) return c.json({ error: 'BAD_ORIGIN', message: 'Request not allowed from this origin' }, 403);
+      const fromApple = c.req.method === 'POST' && c.req.path === '/auth/apple/callback' && (!origin || origin === 'https://appleid.apple.com' || origin === 'null');   // Apple's form; the signed trip cookie and state decide
+      if (origin && !sameOrigin && !fromApple && !config.allowedOrigins.includes(origin)) return c.json({ error: 'BAD_ORIGIN', message: 'Request not allowed from this origin' }, 403);
       const ct = c.req.header('content-type') ?? '';
       const rawUpload = c.req.method === 'PUT' && (/^\/staff\/products\/\d+\/digital-file\/content$/.test(c.req.path) || /^\/staff\/orders\/\d+\/proof\/content$/.test(c.req.path) || /^\/orders\/[\w-]+\/items\/\d+\/files\/content$/.test(c.req.path) || c.req.path === '/uploads/content') && c.req.header('x-prime-upload') === '1';   // a custom header cannot be sent cross-site without a CORS preflight, so this is as safe as JSON-only
       const unsubPost = c.req.method === 'POST' && c.req.path === '/unsubscribe';   // signed link, no cookies: mail apps post it as a form
-      if (!rawUpload && !unsubPost && !ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
+      if (!rawUpload && !unsubPost && !fromApple && !ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
     }
     await next();
   });
@@ -266,7 +271,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const ready = async (id: string) => !!(config.payments && config.settings && (await config.settings.get(id, 'api_key')));
     const mapsKey = ((await config.settings?.get('googlemaps', 'browser_key')) ?? '').trim();   // a browser key is public by design (restricted to our domain in Google Cloud)
     const land = (c.req.header('x-vercel-ip-country') ?? '').toUpperCase();   // set by the host; when it is missing we ask first
-    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, askConsent: !/^[A-Z]{2}$/.test(land) || ASK_FIRST.has(land), googleLogin: !!(await googleKeys()), googleMapsKey: /^AIza[\w-]{30,60}$/.test(mapsKey) ? mapsKey : null, testMode: !!config.testMode, maxUploadMb: Math.floor(MAX_BYTES / 1048576), payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
+    return c.json({ metaPixelId: (await marketingNow())?.metaPixelId ?? null, askConsent: !/^[A-Z]{2}$/.test(land) || ASK_FIRST.has(land), googleLogin: !!(await googleKeys()), appleLogin: !!(await appleKeys(config.settings))?.servicesId, googleMapsKey: /^AIza[\w-]{30,60}$/.test(mapsKey) ? mapsKey : null, testMode: !!config.testMode, maxUploadMb: Math.floor(MAX_BYTES / 1048576), payments: { upayments: await ready('upayments'), deema: await ready('deema') } });
   });
   /** The browser reports each pixel event here too (only after the visitor accepted tracking), and we pass it to Meta's Conversions API with the same id. */
   app.post('/marketing/event', async c => {
@@ -354,24 +359,6 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await startCustomerSession(c, row.id);
     return c.json({ customer: await me(row.id) });
   });
-  app.post('/auth/apple', async c => {
-    if (limited(c, 'auth', 10)) return tooMany(c);
-    const { identityToken } = z.object({ identityToken: z.string().max(5000) }).parse(await c.req.json());
-    let who: { sub: string; email?: string };
-    try { who = await apple.verify(identityToken); } catch { throw new AuthError('INVALID_TOKEN', 'Apple sign-in could not be verified'); }
-    const id = await withTx(pool, async db => {
-      const bySub = (await db.query<{ id: number }>('SELECT id FROM customers WHERE apple_sub = $1', [who.sub])).rows[0];
-      if (bySub) return bySub.id;
-      const mail = who.email?.toLowerCase();
-      if (!mail) throw new OrderError('BAD_CONTACT', 'Apple did not share an email address', 'email');
-      const row = (await db.query<{ id: number }>(
-        'INSERT INTO customers (email, email_verified, apple_sub) VALUES ($1, true, $2) ON CONFLICT (email) DO UPDATE SET apple_sub = $2, email_verified = true RETURNING id', [mail, who.sub])).rows[0];
-      await attachGuestOrders(db as never, row.id, mail);
-      return row.id;
-    });
-    await startCustomerSession(c, id);
-    return c.json({ customer: await me(id) });
-  });
   /** Continue with Google: off until both values are saved in the admin. */
   const googleKeys = async (): Promise<GoogleKeys | null> => { const v = await config.settings?.values('googlelogin'); const id = v?.client_id?.trim() ?? '', secret = v?.client_secret?.trim() ?? ''; return /^[\w.-]+\.apps\.googleusercontent\.com$/.test(id) && secret ? { clientId: id, clientSecret: secret } : null; };
   const googleSite = () => (config.payments?.publicUrl || config.marketing?.siteUrl || 'https://primekw.net').replace(/\/+$/, '');
@@ -408,6 +395,68 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       await startCustomerSession(c, id);
       return c.redirect(`${site}/#/${t.back}`, 302);
     } catch (e) { console.error('google sign-in failed', e instanceof Error ? e.message : e); return c.redirect(`${site}/#/account?google=failed`, 302); }
+  });
+  /** One customer per Apple account; an email that already has an account is linked to it. */
+  const appleCustomer = (who: { sub: string; email?: string }, name: string | null) => withTx(pool, async db => {
+    const bySub = (await db.query<{ id: number }>('UPDATE customers SET last_seen_at = now() WHERE apple_sub = $1 RETURNING id', [who.sub])).rows[0];
+    if (bySub) return bySub.id;
+    const mail = who.email?.toLowerCase();
+    if (!mail) throw new OrderError('BAD_CONTACT', 'Apple did not share an email address', 'email');
+    const row = (await db.query<{ id: number }>(
+      "INSERT INTO customers (email, email_verified, apple_sub, name) VALUES ($1, true, $2, $3) ON CONFLICT (email) DO UPDATE SET apple_sub = $2, email_verified = true, name = coalesce(nullif(trim(customers.name), ''), $3), last_seen_at = now() RETURNING id", [mail, who.sub, name])).rows[0];
+    await attachGuestOrders(db as never, row.id, mail);
+    return row.id;
+  });
+  const appleFetch = config.appleFetch ?? (fetch as never);
+  const refreshSeal = createSealer(`prime-store-apple-refresh:${config.codePepper}`);
+  const keepRefresh = async (id: number, clientId: string, token?: string) => { if (token) await pool.query('UPDATE customers SET apple_refresh = $2 WHERE id = $1', [id, refreshSeal.seal(JSON.stringify([clientId, token]))]); };
+  /** Before an account is erased: Apple is told to forget the sign-in. */
+  const forgetApple = async (mail: string) => {
+    try {
+      const r = (await pool.query<{ apple_refresh: string | null }>('SELECT apple_refresh FROM customers WHERE email = $1', [mail])).rows[0]?.apple_refresh, k = r ? await appleKeys(config.settings) : null;
+      if (r && k) { const [clientId, token] = JSON.parse(refreshSeal.open(r)) as [string, string]; await appleRevoke(k, clientId, token, appleFetch); }
+    } catch (e) { console.error('Apple was not told about a deleted account', e instanceof Error ? e.message : e); }
+  };
+  const appleName = (v: unknown) => { const n = (v ?? {}) as { firstName?: unknown; lastName?: unknown }; return [n.firstName, n.lastName].filter(x => typeof x === 'string').join(' ').trim().slice(0, 100) || null; };
+  /** The iPhone app: the phone's own Apple sheet gives an identity token. */
+  app.post('/auth/apple', async c => {
+    if (limited(c, 'auth', 10)) return tooMany(c);
+    const b = z.object({ identityToken: z.string().max(5000), authorizationCode: z.string().max(500).optional(), firstName: z.string().max(60).nullish(), lastName: z.string().max(60).nullish() }).parse(await c.req.json());
+    let who: { sub: string; email?: string };
+    try { who = await apple.verify(b.identityToken); } catch { throw new AuthError('INVALID_TOKEN', 'Apple sign-in could not be verified'); }
+    const id = await appleCustomer(who, appleName(b));
+    if (b.authorizationCode) try { const k = await appleKeys(config.settings); if (k) await keepRefresh(id, APP_BUNDLE_ID, (await appleToken(k, APP_BUNDLE_ID, b.authorizationCode, null, appleFetch)).refresh_token); } catch (e) { console.error('Apple refresh token not kept', e instanceof Error ? e.message : e); }
+    await startCustomerSession(c, id);
+    return c.json({ customer: await me(id) });
+  });
+  /** The website: Apple's page, which then posts the answer back here from its own site (hence the SameSite=None trip cookie and the state check). */
+  const appleTrip = { httpOnly: true, secure: true, sameSite: 'None' as const, path: '/auth/apple' }, appleBack = () => `${googleSite()}/auth/apple/callback`;
+  app.get('/auth/apple/start', async c => {
+    if (limited(c, 'auth', 20)) return tooMany(c);
+    const site = googleSite(), host = c.req.header('host');
+    if (host && site.startsWith('https://') && host === `www.${new URL(site).host}`) return c.redirect(`${site}/auth/apple/start?${new URL(c.req.url).searchParams}`, 302);
+    const k = await appleKeys(config.settings); if (!k?.servicesId) return c.redirect(`${site}/#/account`, 302);
+    const t = newTrip(c.req.query('back') === 'checkout' ? 'checkout' : 'account');
+    setCookie(c, 'ps_apple', sealTrip(t, config.codePepper), { ...appleTrip, maxAge: 600 });
+    c.header('cache-control', 'no-store');
+    return c.redirect(appleConsentUrl(k.servicesId, appleBack(), t), 302);
+  });
+  app.post('/auth/apple/callback', async c => {
+    if (limited(c, 'auth', 20)) return tooMany(c);
+    const site = googleSite(), t = openTrip(getCookie(c, 'ps_apple'), config.codePepper), k = await appleKeys(config.settings);
+    const b = await c.req.parseBody().catch(() => ({} as Record<string, unknown>)), text = (x: unknown) => (typeof x === 'string' ? x.slice(0, 2000) : '');
+    deleteCookie(c, 'ps_apple', appleTrip);
+    c.header('cache-control', 'no-store');
+    if (text(b.error) === 'user_cancelled_authorize') return c.redirect(`${site}/#/account`, 303);
+    if (!t || !k?.servicesId || !text(b.code) || text(b.state) !== t.state) return c.redirect(`${site}/#/account?apple=failed`, 303);
+    try {
+      const tok = await appleToken(k, k.servicesId, text(b.code), appleBack(), appleFetch), who = readAppleToken(tok.id_token, k.servicesId, t.nonce);
+      let name: string | null = null; try { name = appleName((JSON.parse(text(b.user) || '{}') as { name?: unknown }).name); } catch { /* Apple sends the name only the first time */ }
+      const id = await appleCustomer(who, name);
+      await keepRefresh(id, k.servicesId, tok.refresh_token);
+      await startCustomerSession(c, id);
+      return c.redirect(`${site}/#/${t.back}`, 303);
+    } catch (e) { console.error('Apple sign-in failed', e instanceof Error ? e.message : e); return c.redirect(`${site}/#/account?apple=failed`, 303); }
   });
   app.post('/auth/logout', async c => {
     const t = getCookie(c, CUSTOMER_COOKIE); if (t) await destroySession(pool, t);
@@ -491,6 +540,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     z.object({ confirm: z.literal('DELETE') }).strict().parse(await c.req.json());
     const row = (await pool.query<{ email: string }>('SELECT email FROM customers WHERE id = $1', [id])).rows[0];
     if (!row) throw new FlowError('NOT_FOUND', 'Account not found');
+    await forgetApple(row.email);
     await eraseCustomer(pool, row.email, { orderFiles: ofStore });
     await pool.query("INSERT INTO audit_log (action, entity, entity_id, after) VALUES ('customer.delete', 'customer', 'self-erased', $1)", [JSON.stringify({ customer: id })]);
     deleteCookie(c, CUSTOMER_COOKIE, { path: '/' });
@@ -1754,6 +1804,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const actor = await needOwner(c, 'customers');
     if (limited(c, 'delete', 30)) return tooMany(c);
     const b = z.object({ email }).strict().parse(await c.req.json());
+    await forgetApple(b.email);
     const r = await eraseCustomer(pool, b.email, { orderFiles: ofStore });
     await auditDelete(actor.id, 'customer', 'erased', r);   // the email itself is not kept
     return c.json(r);
@@ -1893,6 +1944,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       const [r] = await sendPush(cfg, ['0'.repeat(64)], { title: 'Test', body: 'Test' });
       const keyOk = deadToken(r) || r.ok;
       return c.json({ mode: cfg.production ? 'production' : 'sandbox', results: [{ name: 'Apple push', ok: keyOk, message: keyOk ? 'Apple accepted the key' : `Apple refused: ${r.reason ?? r.status}` }] });
+    }
+    if (id === 'applelogin') {
+      const k = await appleKeys(settings);
+      if (!k?.servicesId) return c.json({ mode: null, results: [{ name: 'Apple sign-in', ok: false, message: k ? 'Enter the Services ID first (it is not the same as the app ID)' : 'Save the key under "Apple push" first' }] });
+      return c.json({ mode: null, results: [{ name: 'Apple sign-in', ...await testApple(k, appleBack(), appleFetch) }] });
     }
     if (!config.payments || (id !== 'upayments' && id !== 'deema')) throw new FlowError('NOT_FOUND', 'No test for this integration');
     const keys = await settings.values(id);

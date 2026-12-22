@@ -1,3 +1,4 @@
+import { createAppleVerifier } from './auth/apple.ts';
 // Entry point for the Vercel deployment of the TEST site. The long-running server (src/server.ts) is for a normal host;
 // this wraps the same app as a serverless function. Configuration comes from environment variables set in the Vercel project.
 import { getRequestListener } from '@hono/node-server';
@@ -31,7 +32,7 @@ const pool = new pg.Pool({
 });
 
 // (the mailer is created below, once the settings store exists)
-const apple: AppleVerifier = { verify: async () => { throw new Error('Sign in with Apple is not configured yet'); } };
+const apple: AppleVerifier = createAppleVerifier();
 
 const settings = createSettings(pool as never, createSealer(process.env.SETTINGS_KEY || need('CODE_PEPPER')));
 const siteUrl = (process.env.SITE_URL ?? '').replace(/\/+$/, '');
