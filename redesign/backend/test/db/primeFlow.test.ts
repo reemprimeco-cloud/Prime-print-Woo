@@ -6,6 +6,8 @@ import { createPool, withTx } from '../../src/db/pool.ts';
 import { createOrder } from '../../src/orders.ts';
 import { createSealer } from '../../src/secrets.ts';
 import { createSettings } from '../../src/settings.ts';
+import { buildApp } from '../../src/http/app.ts';
+import { cancelOrder } from '../../src/orderFlow.ts';
 import { buildPayload, checkFileLink, fileLink, primeFlowStatus, queuePrimeFlow, runPrimeFlow } from '../../src/primeFlow.ts';
 import { ensureSeed } from './seed.ts';
 
@@ -114,4 +116,48 @@ test('a delivery with a map pin carries a Google Maps link in the note and the o
   const p = buildPayload({ ...base, delivery_method: 'pickup', address }, [], () => 'x') as { customer_note: string; meta_data?: unknown };
   assert.doesNotMatch(p.customer_note, /Location:/);
   assert.equal(p.meta_data, undefined);
+});
+
+test('a signed "ready" notice moves the order from production to Completed once, and tells the customer it is ready', { skip }, async () => {
+  await settings.save('primeflow', 1, { webhook_url: 'https://flow.example/api/webhooks/woocommerce', secret: SECRET, sync_from: '2020-01-01' }, []);
+  const app = buildApp({ pool: pool!, mailer: {} as never, apple: {} as never, config: { settings, allowedOrigins: [], codePepper: 'x', rateLimit: false } as never });
+  const sign = (raw: string, secret = SECRET) => createHmac('sha256', secret).update(`status.${raw}`, 'utf8').digest('base64');
+  const send = async (number: string, status: string, o: { sentAt?: number; sig?: (raw: string) => string } = {}) => {
+    const raw = JSON.stringify({ order: Number(number.replace(/\D/g, '')), status, sentAt: o.sentAt ?? Date.now() });
+    const r = await app.request('/pf/order-status', { method: 'POST', headers: { 'content-type': 'application/json', 'x-prime-flow-signature': (o.sig ?? sign)(raw) }, body: raw });
+    return { status: r.status, body: await r.json() as { moved?: boolean; stage?: string } };
+  };
+  const stage = async (id: number) => (await pool!.query('SELECT stage FROM orders WHERE id = $1', [id])).rows[0].stage;
+  const told = async (id: number) => (await pool!.query("SELECT template FROM notifications WHERE order_id = $1 AND channel <> 'push' ORDER BY id", [id])).rows.map(r => r.template);
+  const inProduction = async (m: 'delivery' | 'pickup') => { const o = await paidOrder(m); await sentToProduction(o); await pool!.query("UPDATE orders SET stage = 'production' WHERE id = $1", [o.orderId]); await pool!.query('DELETE FROM notifications WHERE order_id = $1', [o.orderId]); return o; };
+
+  const o = await inProduction('pickup');
+  assert.equal((await send(o.number, 'ready_pickup', { sig: raw => sign(raw, 'some-other-secret') })).status, 403);
+  assert.equal((await send(o.number, 'ready_pickup', { sig: raw => createHmac('sha256', SECRET).update(raw, 'utf8').digest('base64') })).status, 403);   // an order push signature is not a notice signature
+  assert.equal((await send(o.number, 'ready_pickup', { sig: () => '' })).status, 403);
+  assert.equal((await send(o.number, 'ready_pickup', { sentAt: Date.now() - 3600_000 })).status, 400);   // an old notice
+  assert.equal((await send(o.number, 'cancelled')).status, 400);
+  assert.equal(await stage(o.orderId), 'production');
+
+  assert.deepEqual((await send(o.number, 'ready_pickup')).body, { moved: true, stage: 'delivered' });
+  assert.deepEqual((await send(o.number, 'ready_pickup')).body, { moved: false, stage: 'delivered' });
+  assert.equal(await stage(o.orderId), 'delivered');
+  assert.deepEqual(await told(o.orderId), ['order_ready_pickup']);
+  await send(o.number, 'done'); await send(o.number, 'done');
+  assert.deepEqual(await told(o.orderId), ['order_ready_pickup', 'order_completed']);
+  assert.equal((await pool!.query("SELECT 1 FROM order_events WHERE order_id = $1 AND to_stage = 'delivered'", [o.orderId])).rowCount, 1);
+
+  const d = await inProduction('delivery');
+  await send(d.number, 'ready_delivery');
+  assert.deepEqual([await stage(d.orderId), await told(d.orderId)], ['delivered', ['order_ready_delivery']]);
+  const c = await inProduction('pickup');
+  await send(c.number, 'closed');
+  assert.deepEqual([await stage(c.orderId), await told(c.orderId)], ['delivered', []]);
+
+  const x = await inProduction('pickup');
+  await withTx(pool!, db => cancelOrder(db, { kind: 'staff', id: 1, role: 'owner' }, x.orderId, 'test'));
+  assert.deepEqual((await send(x.number, 'ready_pickup')).body, { moved: false, stage: 'cancelled' });   // never revived
+  const never = await paidOrder();
+  assert.equal((await send(never.number, 'ready_pickup')).status, 404);                                     // never sent to Prime Flow
+  assert.equal((await send('PP-7', 'ready_pickup')).status, 404);                                           // an old-store id
 });

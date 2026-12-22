@@ -44,7 +44,7 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
   }
 
   // 1. contact and destination
-  const email = clean(input.contact.email).toLowerCase(), name = clean(input.contact.name), phone = clean(input.contact.phone).replace(/[\s-]/g, '');
+  const email = clean(input.contact.email?.replace(/\p{Cf}/gu, '')).toLowerCase(), name = clean(input.contact.name), phone = clean(input.contact.phone).replace(/[\s-]/g, '');
   if (!EMAIL.test(email)) throw new OrderError('BAD_CONTACT', 'Enter a valid email address', 'email');
   if (!name) throw new OrderError('BAD_CONTACT', 'Enter your name', 'name');
   if (!KW_PHONE.test(phone)) throw new OrderError('BAD_CONTACT', 'Enter a Kuwait mobile number starting with +965', 'phone');

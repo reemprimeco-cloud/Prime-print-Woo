@@ -1,3 +1,4 @@
+import { cleanEmail } from '../../shared/email';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, Building2, Check, CheckCircle2, FileDown, FileText, FlaskConical, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck } from 'lucide-react';
@@ -176,7 +177,7 @@ export function CheckoutPage() {
       const gi = address ? governorates.findIndex(g => g.id === address!.governorate) : -1;
       const ai = gi >= 0 && address ? governorates[gi].areas.findIndex(x => x.en === address!.area) : -1;
       const { order } = await api.post('/orders', {
-        contact: { email: f.email.trim(), name: f.name.trim(), phone },
+        contact: { email: cleanEmail(f.email), name: f.name.trim(), phone },
         lines: cart.map(toOrderLine),
         delivery: digitalOnly ? { method: 'digital' } : pickup || !address ? { method: 'pickup' } : { method: 'delivery', address: { governorateId: gi + 1, areaId: (gi + 1) * 100 + ai + 1, block: address.block, street: address.street, avenue: address.avenue || undefined, house: address.house || undefined, floor: address.floor || undefined, apartment: address.apartment || undefined, notes: address.notes || undefined, recipient: f.name.trim(), phone, ...(Number.isFinite(address.lat) && Number.isFinite(address.lng) ? { lat: address.lat, lng: address.lng } : {}) } },
         couponCode: testCode ? undefined : coupon ?? undefined, paymentMethod: !testCode && f.pay === 'deema' ? 'deema' : 'knet', whatsappOptin: f.whatsapp, testCode: testCode ?? undefined,
@@ -234,7 +235,7 @@ export function CheckoutPage() {
   const validate = (): Errors => {
     const e: Errors = {};
     if (f.name.trim().length < 2) e.name = t('Enter your full name.', 'اكتب اسمك الكامل.');
-    if (!/^\S+@\S+\.\S+$/.test(f.email)) e.email = t('Enter a valid email so we can send your receipt.', 'اكتب إيميلاً صحيحاً لنرسل لك الفاتورة.');
+    if (!/^\S+@\S+\.\S+$/.test(cleanEmail(f.email))) e.email = t('Enter a valid email so we can send your receipt.', 'اكتب إيميلاً صحيحاً لنرسل لك الفاتورة.');
     const digits = f.phone.replace(/\D/g, '');
     if (!/^[2569]\d{7}$/.test(digits)) e.phone = t('Kuwaiti numbers have 8 digits and start with 5, 6, 9 or 2.', 'رقم الكويت من 8 أرقام ويبدأ بـ 5 أو 6 أو 9 أو 2.');
     if (!pickup && useSaved === 'new') {

@@ -444,3 +444,12 @@ test('iPhone app push: a phone registers, links to a guest order, and paying que
   const n = (await pool!.query<{ channel: string; template: string }>("SELECT channel, template FROM notifications WHERE order_id = $1 ORDER BY id", [id])).rows;
   assert.deepEqual(n.filter(x => x.template === 'payment_received').map(x => x.channel).sort(), ['email', 'push']);
 });
+
+test('an email that carries invisible characters (copied or auto-filled) signs in to the same account; a wrong address is still refused', { skip }, async () => {
+  const seen = '\u2068hidden-mark@example.com\u2069\u200b ';
+  assert.equal((await post('/auth/code/request', { email: seen })).status, 200);
+  const r = await post('/auth/code/verify', { email: '\u200ehidden-mark@example.com', code: mails.get('hidden-mark@example.com') });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.customer.email, 'hidden-mark@example.com');
+  for (const bad of ['no-at-sign', 'a b@example.com', '\u200e', '']) assert.equal((await post('/auth/code/request', { email: bad })).status, 400);
+});

@@ -117,9 +117,8 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
   const perSheet = d.sheetPrice !== undefined ? Number(d.sheetPrice) : Number(d.baseCost) / Number(d.sheets);
   const rows: StickerResult['rows'] = res.ok ? (uv ? [
     { l: t('Film length', 'طول الفيلم'), v: `${d.lengthCm} ${t('cm', 'سم')}` },
-    { l: t('Film and printing', 'الفيلم والطباعة'), v: money(Number(d.sheetTotal)) },
-    ...(d.minApplied ? [{ l: t('Minimum order applies', 'يُطبَّق الحد الأدنى للطلب'), v: money(5) }] : []),
-    ...(i.extra ? [{ l: t('Cutting', 'القص'), v: money(Number(d.cutting)) }] : []),
+    // the customer sees the total only: no separate cutting price, and no other amount it could be worked out from
+    ...(d.minApplied && !i.extra ? [{ l: t('Minimum order applies', 'يُطبَّق الحد الأدنى للطلب'), v: money(5) }] : []),
   ] : die ? [
     { l: t(`${d.sheets} sheet(s)`, `${d.sheets} شيت`), v: money(res.total) },
     ...(d.minApplied ? [{ l: t('Minimum order applies', 'يُطبَّق الحد الأدنى للطلب'), v: money(5) }] : []),
@@ -184,7 +183,7 @@ export default function StickerCalculator({ model, onChange }: { model: StickerM
         {!die && (
           <label className="check-row">
             <input type="checkbox" checked={i.extra} onChange={e => set({ extra: e.target.checked })} />
-            <span>{uv ? t('Cut each piece', 'قص كل قطعة') : t('Add lamination', 'إضافة تغليف')} <small className="muted num">+{money(EXTRA_PRICE[model])} {uv ? t('per piece', 'للقطعة') : t('per sheet', 'للشيت')}</small></span>
+            <span>{uv ? t('I need cutting', 'أحتاج إلى قص كل قطعة') : <>{t('Add lamination', 'إضافة تغليف')} <small className="muted num">+{money(EXTRA_PRICE[model])} {t('per sheet', 'للشيت')}</small></>}</span>
           </label>
         )}
       </div>

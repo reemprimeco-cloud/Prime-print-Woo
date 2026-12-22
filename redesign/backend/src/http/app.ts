@@ -11,7 +11,7 @@ import { loadCatalog } from '../catalog.ts';
 import { createOrder, OrderError } from '../orders.ts';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '../storage.ts';
-import { advance, assignDriver, cancelOrder, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
+import { advance, assignDriver, cancelOrder, completeFromPrimeFlow, decideProof, FlowError, markPaid, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
 import { staffBoard, staffProducts } from '../staffViews.ts';
 import { productSales, salesOrders, salesReport, validRange, validUnit } from '../reports.ts';
@@ -41,7 +41,7 @@ import { AddressError, addAddress, listAddresses, removeAddress, setDefaultAddre
 import { checkStaffFileLink, staffFileLink } from '../staffFileLink.ts';
 import { preparePopFiles } from '../popPrep.ts';
 import { alertNewOrder, pushToStaff, validPushEndpoint, vapidKeys } from '../webPush.ts';
-import { checkFileLink, primeFlowStatus, queuePrimeFlow, runPrimeFlow } from '../primeFlow.ts';
+import { checkFileLink, primeFlowStatus, queuePrimeFlow, readStatusNotice, runPrimeFlow } from '../primeFlow.ts';
 import { authUrl, disconnect as qbDisconnect, finishConnect, makeState, qbStatus, readState, runSync as qbRun } from '../quickbooks.ts';
 import { copyPhotos, imageType, photoStatus, removePhotoObject, uploadPhoto, type PhotoStore } from '../mediaCopy.ts';
 
@@ -71,7 +71,9 @@ export type AppDeps = { pool: Pool; mailer: Mailer; apple: AppleVerifier; config
 const CUSTOMER_COOKIE = 'ps', STAFF_COOKIE = 'ps_staff', CART_COOKIE = 'ps_cart';
 
 // ───────────── request shapes ─────────────
-const email = z.string().trim().toLowerCase().email().max(200);
+/** Invisible characters (text-direction marks, zero-width spaces) come along with copied or auto-filled addresses; they are dropped, never refused. */
+const visible = (v: string) => v.replace(/\p{Cf}/gu, '');
+const email = z.string().max(400).transform(visible).pipe(z.string().trim().toLowerCase().email().max(200));
 /** Arabic-Indic and Persian digits are accepted anywhere a number is typed and stored as 0-9. */
 const latinDigits = (v: string) => v.replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[\u06f0-\u06f9]/g, c => String(c.charCodeAt(0) - 0x6f0));
 const phone = z.string().trim().max(30).transform(latinDigits);
@@ -686,7 +688,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.post('/contact', async c => {
     if (limited(c, 'contact', 3)) return tooMany(c);
     const b = z.object({
-      name: z.string().trim().min(1).max(100), email: z.string().trim().email().max(200), topic: z.enum(['quote', 'order', 'artwork']),
+      name: z.string().trim().min(1).max(100), email, topic: z.enum(['quote', 'order', 'artwork']),
       message: z.string().trim().min(5).max(3000), website: z.string().max(200).optional(), elapsedMs: z.number().int().min(0).optional(),
     }).parse(await c.req.json());
     if (b.website || (b.elapsedMs !== undefined && b.elapsedMs < 2500)) return c.json({ ok: true });   // a bot: filled the hidden field or submitted instantly
@@ -1645,6 +1647,19 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
     const d = pfDeps(); if (!d || !d.siteUrl) return c.json({ skipped: 'no_settings' });
     return c.json(await runPrimeFlow(d, { limit: 10 }));
+  });
+  /** Prime Flow: "this job is ready". Signed with the shared secret; moves the order from In production to Completed (once) and tells the customer. */
+  app.post('/pf/order-status', async c => {
+    if (limited(c, 'pf-status', 120)) return tooMany(c);
+    if (!config.settings) return c.json({ error: 'NOT_READY', message: 'Not set up' }, 503);
+    const raw = await c.req.text();
+    if (raw.length > 2000) return c.json({ error: 'BAD_NOTICE', message: 'Not a valid notice' }, 400);
+    const n = await readStatusNotice(config.settings, raw, c.req.header('x-prime-flow-signature'));
+    if ('error' in n) return c.json({ error: n.error, message: 'Not accepted' }, n.error === 'BAD_NOTICE' ? 400 : n.error === 'NOT_READY' ? 503 : 403);
+    const r = await withTx(pool, db => completeFromPrimeFlow(db, n.number, n.status));
+    if (!r) return c.json({ error: 'NOT_FOUND', message: 'No such order here' }, 404);   // for example an order from the old store
+    await flushMail(); await flushPhones();
+    return c.json(r);
   });
   /** A design file for Prime Flow: no sign-in, but only through a signed link that we put in the order we sent, and only for a limited time. */
   app.get('/pf/files/:fileId/:exp/:sig/:name', async c => {

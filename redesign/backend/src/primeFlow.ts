@@ -1,7 +1,7 @@
 /**
  * Prime Flow (the shop's production board). Every paid order is pushed to it once, in the WooCommerce "order" shape it already reads,
  * signed with the shared secret (HMAC-SHA256 of the exact body, base64, in X-WC-Webhook-Signature).
- * Prime Flow never calls back. It answers 200 when it took the order or chose to ignore it, and 403 when the signature is wrong.
+ * When a job is ready, Prime Flow tells us on POST /pf/order-status, signed with the same secret (readStatusNotice). To a push it answers 200 when it took the order or chose to ignore it, and 403 when the signature is wrong.
  * - The order id sent is the number in "PP-10504" (10504): unique, stable, and above the ids Prime Flow already holds from the old store.
  * - Design files are private here, so each one is offered through a signed link on our own host that works for a limited time.
  * - Download-only orders are not sent: there is nothing to produce.
@@ -9,6 +9,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { Settings } from './settings.ts';
+import type { PrimeFlowStatus } from './orderFlow.ts';
 
 const MAX_ATTEMPTS = 10;
 const LINK_DAYS = 14;
@@ -71,6 +72,26 @@ export function buildPayload(o: PfOrder, items: PfItem[], link: (fileId: number,
       };
     }),
   };
+}
+
+// ───────────── "ready" notices from Prime Flow ─────────────
+const NOTICE_MAX_AGE_MS = 10 * 60_000;
+export type StatusNotice = { number: string; status: PrimeFlowStatus };
+/**
+ * Checks and reads a notice. The signature covers "status." + the exact body, so a captured order push can never pass as a notice,
+ * and `sentAt` keeps an old notice from being played again.
+ */
+export async function readStatusNotice(settings: Settings, raw: string, given: string | undefined, now = Date.now()): Promise<StatusNotice | { error: 'NOT_READY' | 'BAD_SIGNATURE' | 'BAD_NOTICE' }> {
+  const k = await keys(settings);
+  if (k.secret.length < 8) return { error: 'NOT_READY' };
+  const want = Buffer.from(createHmac('sha256', k.secret).update(`status.${raw}`, 'utf8').digest('base64')), got = Buffer.from(given ?? '');
+  if (want.length !== got.length || !timingSafeEqual(want, got)) return { error: 'BAD_SIGNATURE' };
+  let b: { order?: unknown; status?: unknown; sentAt?: unknown };
+  try { b = JSON.parse(raw) ?? {}; } catch { return { error: 'BAD_NOTICE' }; }
+  const id = Number(b.order);
+  if (!Number.isSafeInteger(id) || id <= 0 || !['ready_pickup', 'ready_delivery', 'done', 'closed'].includes(String(b.status))) return { error: 'BAD_NOTICE' };
+  if (typeof b.sentAt !== 'number' || Math.abs(now - b.sentAt) > NOTICE_MAX_AGE_MS) return { error: 'BAD_NOTICE' };
+  return { number: `PP-${id}`, status: b.status as StatusNotice['status'] };
 }
 
 async function loadOrder(pool: Pool, orderId: number): Promise<{ order: PfOrder; items: PfItem[] } | null> {

@@ -12,7 +12,7 @@ export type CalcOut = { ok: true; total: number; unit: number; d: Record<string,
 
 const kwd = (n: number) => Math.round(n * 1000) / 1000;
 export const DIECUT_MIN_QTY = SELL.diecut.minQty;
-export const EXTRA_PRICE = { paper_sticker: SELL.paper.lamination, pp_sticker: SELL.pp.lamination, uv_dtf: SELL.uv.cuttingPerPiece, diecut_cards: 0.05 } as const;
+export const EXTRA_PRICE = { paper_sticker: SELL.paper.lamination, pp_sticker: SELL.pp.lamination, uv_dtf: 0, diecut_cards: 0.05 } as const;
 
 export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
   if (!(Number.isFinite(i.w) && i.w >= 0.1 && Number.isFinite(i.h) && i.h >= 0.1)) return { ok: false, code: 'SIZE' };

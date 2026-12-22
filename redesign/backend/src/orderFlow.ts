@@ -80,6 +80,32 @@ export async function advance(db: Db, actor: Actor, orderId: number, opts: { exp
   return { from: o.stage, to: target };
 }
 
+export type PrimeFlowStatus = 'ready_pickup' | 'ready_delivery' | 'done' | 'closed';
+const PF_NOTE: Record<PrimeFlowStatus, string> = { ready_pickup: 'Prime Flow: ready for pickup', ready_delivery: 'Prime Flow: ready for delivery', done: 'Prime Flow: handed to the customer', closed: 'Prime Flow: marked completed' };
+/**
+ * Prime Flow says how far the job is. Any of these takes an order that is in production to Completed, once.
+ * - ready_pickup / ready_delivery: the customer is told it is READY, not finished (they do not have it in their hands yet).
+ * - done (collected or delivered): the thank-you with the feedback ask goes out, once.
+ * - closed (tidied off the board): nobody is told.
+ * An order that is cancelled, back in Received, or was never sent to Prime Flow is left alone.
+ */
+export async function completeFromPrimeFlow(db: Db, number: string, status: PrimeFlowStatus): Promise<{ moved: boolean; stage: Stage } | null> {
+  const id = (await db.query<{ id: number }>('SELECT o.id FROM orders o JOIN primeflow_sync s ON s.order_id = o.id WHERE o.number = $1 AND NOT o.is_test', [number])).rows[0]?.id;
+  if (!id) return null;
+  const o = await lock(db, id);
+  const moved = o.stage === 'production';
+  if (!moved && o.stage !== 'delivered') return { moved, stage: o.stage };
+  if (moved) {
+    await db.query("UPDATE orders SET stage = 'delivered' WHERE id = $1", [o.id]);
+    await db.query("UPDATE shipments SET status = 'delivered', delivered_at = now() WHERE order_id = $1", [o.id]);
+    await db.query("INSERT INTO order_events (order_id, kind, from_stage, to_stage, note, data) VALUES ($1,'stage_changed','production','delivered',$2,$3)", [o.id, PF_NOTE[status], JSON.stringify({ source: 'primeflow', status })]);
+  }
+  if (moved && status === 'ready_pickup') await notify(db, o, 'order_ready_pickup');
+  if (moved && status === 'ready_delivery') await notify(db, o, 'order_ready_delivery');
+  if (status === 'done' && !(await db.query("SELECT 1 FROM notifications WHERE order_id = $1 AND template = 'order_completed' LIMIT 1", [o.id])).rows[0]) await notify(db, o, 'order_completed');
+  return { moved, stage: 'delivered' };
+}
+
 /** Assigns one of the shop's own drivers (Kuwait delivery). Required before an order can go out. */
 export async function assignDriver(db: Db, actor: Actor, orderId: number, driverId: number) {
   const a = staff(actor);

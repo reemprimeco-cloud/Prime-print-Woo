@@ -68,6 +68,8 @@ export const deadToken = (r: PushResult) => r.status === 410 || r.reason === 'Ba
 
 const TEXT: Record<string, { ar: (n: string) => PushMessage; en: (n: string) => PushMessage }> = {
   payment_received: { ar: n => ({ title: `تم استلام طلبك ${n}`, body: 'شكراً لك! بدأنا تجهيز طلبك.' }), en: n => ({ title: `We received your order ${n}`, body: 'Thank you! We have started on your order.' }) },
+  order_ready_pickup: { ar: n => ({ title: `طلبك ${n} جاهز للاستلام`, body: 'بانتظارك في برايم للطباعة.' }), en: n => ({ title: `Your order ${n} is ready for pickup`, body: 'It is waiting for you at Prime Printing.' }) },
+  order_ready_delivery: { ar: n => ({ title: `طلبك ${n} جاهز للتوصيل`, body: 'سيصلك قريباً. يرجى إبقاء هاتفك قريباً.' }), en: n => ({ title: `Your order ${n} is ready for delivery`, body: 'It will be on its way to you. Please keep your phone close.' }) },
   order_completed: { ar: n => ({ title: `طلبك ${n} اكتمل`, body: 'شكراً لاختيارك برايم. يسعدنا سماع رأيك.' }), en: n => ({ title: `Your order ${n} is complete`, body: 'Thank you for choosing Prime. We would love your feedback.' }) },
 };
 

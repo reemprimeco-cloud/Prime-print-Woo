@@ -1,3 +1,4 @@
+import { cleanEmail } from '../../shared/email';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, Apple, RefreshCw, ArrowLeft, Bell, Check, ChevronRight, Eye, EyeOff, LogOut, Mail, MapPin, Package, Pencil, Plus, Star, Trash2, Truck, User as UserIcon, X } from 'lucide-react';
@@ -39,15 +40,15 @@ function Auth() {
     e.preventDefault(); setErr('');
     try {
       if (step === 'email') {
-        if (!/^\S+@\S+\.\S+$/.test(email)) { setErr(t('Enter a valid email address.', 'اكتب إيميلاً صحيحاً.')); return; }
+        if (!/^\S+@\S+\.\S+$/.test(cleanEmail(email))) { setErr(t('Enter a valid email address.', 'اكتب إيميلاً صحيحاً.')); return; }
         setBusy(true);
-        await api.post('/auth/code/request', { email: email.trim().toLowerCase(), language: document.documentElement.lang === 'en' ? 'en' : 'ar' });
+        await api.post('/auth/code/request', { email: cleanEmail(email), language: document.documentElement.lang === 'en' ? 'en' : 'ar' });
         setStep('code');
       } else {
         const digits = code.join('');
         if (digits.length < 6) { setErr(t('Enter all 6 digits.', 'اكتب الأرقام الستة.')); return; }
         setBusy(true);
-        await api.post('/auth/code/verify', { email: email.trim().toLowerCase(), code: digits });
+        await api.post('/auth/code/verify', { email: cleanEmail(email), code: digits });
         const { customer } = await api.get<{ customer: { name: string | null; email: string; phone: string | null } }>('/me');
         signIn({ name: customer.name || customer.email.split('@')[0], email: customer.email, phone: (customer.phone ?? '').replace(/^\+965/, ''), via: 'email-code' });
         showToast(t('Welcome', 'أهلاً بك'));
