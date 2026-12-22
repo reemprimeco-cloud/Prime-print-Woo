@@ -65,6 +65,7 @@ function load() {
   const f = (window.fbq = function (...a: unknown[]) { (f.callMethod ? f.callMethod(...a) : (f.queue ??= []).push(a)); } as Fbq);
   if (!window._fbq) window._fbq = f;
   f.push = f; f.loaded = true; f.version = '2.0'; f.queue = [];
+  (f as Fbq & { disablePushState?: boolean }).disablePushState = true;   // Meta's script also counts a page view whenever the address changes; trackPage already does, with an id the server copy shares
   const s = document.createElement('script'); s.async = true; s.src = 'https://connect.facebook.net/en_US/fbevents.js';
   document.head.appendChild(s);
   f('init', pixelId); lastPage = here(); track('PageView');
