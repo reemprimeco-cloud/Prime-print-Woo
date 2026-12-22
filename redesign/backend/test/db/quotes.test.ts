@@ -26,7 +26,7 @@ before(async () => {
   await ensureSeed(pool);
   for (const [e, role] of [['q-owner@example.com', 'owner'], ['q-staff@example.com', 'employee']]) await pool.query('INSERT INTO staff (id, email, name, role, password_hash) VALUES ($5,$1,$2,$3,$4) ON CONFLICT (email) DO NOTHING', [e, 'Q', role, await hashPassword('a-long-password'), role === 'owner' ? 9001 : 9002]);
   const mail = { flush: async () => 0, send: async (to: string | string[], m: Mail) => { sent.push({ to, mail: m }); return 'x'; } };
-  app = buildApp({ pool, mailer: { sendLoginCode: async () => {} }, apple: { verify: async () => { throw new Error('no'); } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'p', sessionDays: 30, rateLimit: false, trustProxy: false, orderFileStore: localStore(dir), mail: mail as never, marketing: { siteUrl: 'https://shop.test' } } } as never);
+  app = buildApp({ pool, mailer: { sendLoginCode: async () => {} }, apple: { verify: async (t: string) => { const [, sub, email] = t.split(':'); return { sub: `q-${sub}`, email }; } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'p', sessionDays: 30, rateLimit: false, trustProxy: false, orderFileStore: localStore(dir), mail: mail as never, marketing: { siteUrl: 'https://shop.test' } } } as never);
   const login = async (email: string) => (await app.request('/staff/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'a-long-password' }) })).headers.get('set-cookie')!.split(';')[0];
   owner = await login('q-owner@example.com'); worker = await login('q-staff@example.com');
 });
@@ -74,6 +74,28 @@ test('an expired or declined quote cannot be bought; a wrong token or a bad phon
   assert.equal((await call('GET', '/quotes/nope')).status, 404);
   assert.ok((await order([{ productId: 1, qty: 1, quote: 'nope' }])).status >= 400);
   assert.equal((await ask({ phone: '123' })).status, 400);
+});
+
+test('the account shows its own quotes, also those asked for before signing in, and nobody else\'s; deleting the account removes them', { skip }, async () => {
+  const signIn = async (mail: string, verified = true) => {
+    const id = (await pool!.query('INSERT INTO customers (email, email_verified) VALUES ($1, $2) ON CONFLICT (email) DO UPDATE SET email_verified = $2 RETURNING id', [mail, verified])).rows[0].id;
+    const r = await app.request('/auth/apple', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identityToken: `t:${id}:${mail}` }) });
+    assert.equal(r.status, 200); return /(?:^|, )(ps=[^;]+)/.exec(r.headers.get('set-cookie')!)![1];
+  };
+  const mail = 'quotes-mine@example.com', token = (await ask({ email: 'Quotes-Mine@example.com' })).body.quote.token as string;   // asked as a guest
+  const foreign = (await ask({ email: 'quotes-other@example.com' })).body.quote.token as string;
+  assert.equal((await call('GET', '/me/quotes')).status, 401);
+  const me = await signIn(mail), mine = async () => (await call('GET', '/me/quotes', undefined, me)).body.quotes as { token: string; state: string; total: number | null }[];
+  assert.deepEqual((await mine()).map(q => [q.token, q.state, q.total]), [[token, 'open', null]]);
+  const id = (await call('GET', '/staff/quotes', undefined, owner)).body.quotes.find((q: { token: string }) => q.token === token).id;
+  await call('POST', `/staff/quotes/${id}/answer`, { total: 300, days: 14 }, owner);
+  assert.deepEqual((await mine()).map(q => [q.state, q.total]), [['quoted', 300]]);
+  const inside = (await call('POST', '/quotes', { ...contact, email: 'quotes-third@example.com', language: 'ar', line: { productId: 1, qty: 500, options: { sides: 's1', finish: 'none' } } }, me)).body.quote.token;
+  assert.deepEqual((await mine()).map(q => q.token), [inside, token]);                                       // signed in, answered to another address
+  await pool!.query('UPDATE customers SET email_verified = false WHERE email = $1', [mail]);
+  assert.deepEqual((await mine()).map(q => q.token), [inside]);                                              // an address nobody has proved is theirs opens nothing
+  assert.equal((await call('POST', '/me/delete', { confirm: 'DELETE' }, me)).status, 200);
+  assert.deepEqual((await pool!.query('SELECT token FROM quote_requests WHERE token = ANY($1)', [[token, inside, foreign]])).rows.map(r => r.token), [foreign]);
 });
 
 test('a proof: sent from the back office, seen on the order page, changes asked, approved; printing waits for the answer', { skip }, async () => {

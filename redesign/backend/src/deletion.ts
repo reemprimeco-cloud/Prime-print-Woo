@@ -57,6 +57,7 @@ export async function eraseCustomer(pool: Pool, email: string, o: { orderFiles?:
     await pool.query("UPDATE orders SET contact_name = 'Deleted customer', contact_phone = NULL, guest_email = 'erased-' || id || '@erased.invalid', customer_id = NULL, address_snapshot = NULL, customer_note = NULL, company_name = NULL, tax_number = NULL, gift_name = NULL, gift_phone = NULL, gift_note = NULL, tracking = NULL WHERE id = ANY($1)", [ids]);
     await pool.query('DELETE FROM notifications WHERE order_id = ANY($1)', [ids]);
   }
+  await pool.query('DELETE FROM quote_requests WHERE lower(email) = lower($1) OR customer_id = $2', [email, account?.id ?? null]);   // name, phone, email and what they asked for; a paid one lives on as its order
   if (account) await pool.query('DELETE FROM customers WHERE id = $1', [account.id]);
   return { orders: ids.length, account: !!account };
 }

@@ -3,7 +3,7 @@ import { appleConsentUrl, appleKeys, appleRevoke, appleToken, readAppleToken, te
 import { createSealer } from '../secrets.ts';
 import { isPhotoSize, photoCopy, safePhotoKey } from '../photo.ts';
 import { consentUrl, newTrip, openTrip, redeemCode, sealTrip, type GoogleKeys } from '../auth/google.ts';
-import { answerQuote, applyQuotes, createQuote, declineQuote, quoteByToken, staffQuotes } from '../quotes.ts';
+import { answerQuote, applyQuotes, createQuote, customerQuotes, declineQuote, quoteByToken, staffQuotes } from '../quotes.ts';
 import { reverseGeocode } from '../geo.ts';
 import { quoteMail, staffQuoteMail, type Mail } from '../mail/templates.ts';
 import { Hono, type Context } from 'hono';
@@ -563,6 +563,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json({ orders: rows.map(o => ({ number: o.number, stage: o.stage, total: o.total, placedAt: o.placed_at, deliveryMethod: o.delivery_method,
       items: items.filter(i => i.order_id === o.id).map(i => ({ name: { en: i.name_en, ar: i.name_ar ?? i.name_en }, qty: i.qty, image: i.image ? (i.image.startsWith('woo/') && i.source_url ? i.source_url : i.image) : null })) })) });
   });
+
+  app.get('/me/quotes', async c => c.json({ quotes: await customerQuotes(pool, await requireCustomer(c)) }));
 
   // ───────────── catalogue and live price (public) ─────────────
   app.get('/categories', async c => {

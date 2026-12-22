@@ -50,7 +50,7 @@ export function QuoteButton({ p, line, spec, className = 'btn ghost block', chil
         <div className="policy-in">
           <header><h2>{t('Request a quote', 'اطلب عرض سعر')}</h2><button type="button" className="icon-btn" aria-label={t('Close', 'إغلاق')} onClick={() => box.current?.close()}><X size={20} /></button></header>
           {done ? <div className="sent" role="status"><CheckCircle2 size={34} /><h3>{t('Your request is in.', 'وصلنا طلبك.')} <span className="num" dir="ltr">{done.number}</span></h3>
-            <p className="muted">{t('We email you the price with a link to accept it and pay on the site.', 'نرسل لك السعر على الإيميل مع رابط لقبوله والدفع من الموقع.')}</p>
+            <p className="muted">{t('We email you the price with a link to accept it and pay on the site. It also shows in your account, under Quotes.', 'نرسل لك السعر على الإيميل مع رابط لقبوله والدفع من الموقع، ويظهر أيضاً في حسابك ضمن «عروض الأسعار».')}</p>
             <button type="button" className="btn primary" onClick={() => { box.current?.close(); go(`quote/${done.token}`); }}>{t('Follow the request', 'متابعة الطلب')}</button></div>
           : <form className="quote-f" onSubmit={e => { void submit(e); }} noValidate>
             <div className="quote-p"><img src={img(p.images[0])} alt="" /><span><b>{tx(p.name)}</b>{spec && <small className="muted">{spec}</small>}</span></div>

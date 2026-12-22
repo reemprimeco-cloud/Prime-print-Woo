@@ -53,6 +53,12 @@ export async function quoteByToken(db: Db, token: string) {
   };
 }
 
+/** The signed-in customer's quotes: asked for while signed in, or with the same email address (which their sign-in has proved is theirs). */
+export async function customerQuotes(db: Db, customerId: number) {
+  const rows = (await db.query<Row>(`${SELECT} WHERE q.token IS NOT NULL AND (q.customer_id = $1 OR lower(q.email) = (SELECT lower(c.email::text) FROM customers c WHERE c.id = $1 AND c.email_verified)) ORDER BY q.id DESC LIMIT 100`, [customerId])).rows;
+  return rows.map(r => { const state = stateOf(r); return { number: quoteNumber(r.id), token: r.token, state, product: { en: r.product_en ?? '', ar: r.product_ar ?? '' }, image: r.image, qty: r.qty, total: state === 'quoted' || state === 'paid' ? r.quoted_total : null, validUntil: r.valid_until, createdAt: r.created_at, order: r.paid_order }; });
+}
+
 export async function staffQuotes(db: Db) {
   const rows = (await db.query<Row>(`${SELECT} ORDER BY (q.status = 'open') DESC, q.id DESC LIMIT 300`)).rows;
   const catalog = await loadCatalog(db, [...new Set(rows.flatMap(r => (r.product_id ? [Number(r.product_id)] : [])))]);

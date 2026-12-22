@@ -2,7 +2,7 @@ import { PolicyLink } from './Policies';
 import { cleanEmail } from '../../shared/email';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertCircle, Apple, RefreshCw, ArrowLeft, Bell, Check, ChevronRight, Eye, EyeOff, LogOut, Mail, MapPin, Package, Pencil, Plus, Star, Trash2, Truck, User as UserIcon, X, Download } from 'lucide-react';
+import { AlertCircle, Apple, RefreshCw, ArrowLeft, Bell, Check, ChevronRight, Eye, EyeOff, FileText, LogOut, Mail, MapPin, Package, Pencil, Plus, Star, Trash2, Truck, User as UserIcon, X, Download } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { governorates, img, orders as allOrders, products, type Address, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -280,6 +280,29 @@ function OrderDetail({ o, onBack, onCancel, onApprove }: { o: Order; onBack: () 
 
 type LiveOrder = { deliveryMethod?: string; number: string; stage: string; total: number; placedAt: string; items: { name: { en: string; ar: string }; qty: number; image: string | null }[] };
 
+type LiveQuote = { number: string; token: string; state: 'open' | 'quoted' | 'expired' | 'paid' | 'declined'; product: { en: string; ar: string }; image: string | null; qty: number; total: number | null; validUntil: string | null; createdAt: string; order: string | null };
+/** One quote. A paid one opens its order; the others open the quote page (the price and "Accept and pay"). */
+function QuoteCard({ q }: { q: LiveQuote }) {
+  const { t, tx } = useLang();
+  const money = useMoney();
+  const date = useDate();
+  const [label, tone] = { open: [t('Preparing the price', 'نجهّز السعر'), 'info'], quoted: [t('Price ready', 'السعر جاهز'), 'ok'], expired: [t('Expired', 'انتهت صلاحيته'), 'muted'], paid: [t('Paid', 'مدفوع'), 'ok'], declined: [t('Not available', 'غير متاح'), 'muted'] }[q.state];
+  return (
+    <div className="ocard-w">
+      <A to={q.state === 'paid' && q.order ? `track/${q.order}/-` : `quote/${q.token}`} className="ocard">
+        <div className="ocard-imgs"><img src={img(q.image ?? 'logo-navy.png')} alt="" /></div>
+        <div className="ocard-b">
+          <div className="ocard-top"><b className="num">{q.number}</b><span className={`pill-s ${tone}`}>{label}</span></div>
+          <p className="muted small clamp1" dir="auto">{tx(q.product)} × {q.qty.toLocaleString('en-US')}</p>
+          <p className="small"><span className="muted">{q.state === 'quoted' && q.validUntil ? `${t('Valid until', 'صالح حتى')} ${date(`${q.validUntil}T12:00:00Z`)}` : date(q.createdAt)}</span>{q.total != null && <> · <b className="num">{money(q.total)}</b></>}</p>
+        </div>
+        <ChevronRight size={18} className="flip muted" />
+      </A>
+      {q.state === 'quoted' && <button type="button" className="btn primary sm" onClick={() => go(`quote/${q.token}`)}>{t('Open and pay', 'افتح العرض وادفع')}</button>}
+    </div>
+  );
+}
+
 /** The signed-in customer's real orders, each with "Order again". */
 function LiveOrders() {
   const { t, lang } = useLang();
@@ -299,7 +322,7 @@ function LiveOrders() {
             <div className="ocard-imgs">{o.items.slice(0, 2).map((it, i) => <img key={i} src={img(it.image ?? 'logo-navy.png')} alt="" />)}</div>
             <div className="ocard-b">
               <div className="ocard-top"><b className="num">{o.number}</b><Pill s={o.stage as Stage} /></div>
-              <p className="muted small clamp1">{o.items.map(i => (lang === 'ar' ? i.name.ar : i.name.en)).join(' · ')}</p>
+              <p className="muted small clamp1" dir="auto">{o.items.map(i => (lang === 'ar' ? i.name.ar : i.name.en)).join(' · ')}</p>
               <p className="small"><span className="muted">{date(o.placedAt)}</span> · <b className="num">{money(o.total)}</b></p>
             </div>
             <ChevronRight size={18} className="flip muted" />
@@ -464,22 +487,32 @@ function Profile() {
 export default function AccountPage({ tab, id }: { tab?: string; id?: string }) {
   const { t } = useLang();
   const { user } = useStore();
+  const [quotes, setQuotes] = useState<LiveQuote[] | null>(null);
+  const [qErr, setQErr] = useState(false);
+  const email = user?.email;
+  useEffect(() => { if (!connected || !email) return; setQErr(false); api.get<{ quotes: LiveQuote[] }>('/me/quotes').then(r => setQuotes(r.quotes)).catch(() => setQErr(true)); }, [email, tab]);   // asked again on each tab, so a new price shows without a reload
   if (!user) return <div className="wrap page"><Auth /></div>;
+  const ready = (quotes ?? []).filter(q => q.state === 'quoted');
   const tabs = [
     { id: 'orders', icon: <Package size={17} />, l: t('Orders', 'الطلبات') },
+    ...(connected ? [{ id: 'quotes', icon: <FileText size={17} />, l: t('Quotes', 'عروض الأسعار'), n: ready.length }] : []),
     { id: 'addresses', icon: <MapPin size={17} />, l: t('Addresses', 'العناوين') },
-    { id: 'profile', icon: <UserIcon size={17} />, l: t('Profile', 'الملف الشخصي') },
+    { id: 'profile', icon: <UserIcon size={17} />, l: t('Profile', 'بياناتي') },
   ];
   const cur = tab ?? 'orders';
   return (
     <div className="wrap page">
       <div className="page-h"><h1>{t(`Hi, ${user.name}`, `أهلاً ${user.name}`)}</h1></div>
-      <div className="acc-tabs" role="tablist">
-        {tabs.map(x => <A key={x.id} to={`account/${x.id}`} className={cur === x.id ? 'on' : ''} role="tab" aria-selected={cur === x.id}>{x.icon}{x.l}{cur === x.id && <motion.i layoutId="acc-u" className="acc-u" />}</A>)}
+      <div className={`acc-tabs ${connected ? 'four' : ''}`} role="tablist">
+        {tabs.map(x => <A key={x.id} to={`account/${x.id}`} className={cur === x.id ? 'on' : ''} role="tab" aria-selected={cur === x.id}>{x.icon}{x.l}{'n' in x && !!x.n && <span className="acc-n num">{x.n}</span>}{cur === x.id && <motion.i layoutId="acc-u" className="acc-u" />}</A>)}
       </div>
       <AnimatePresence mode="wait">
         <motion.div key={cur + (id ?? '')} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: .25 }}>
-          {cur === 'orders' && (connected ? <LiveOrders /> : <Orders openId={id} />)}
+          {cur === 'orders' && (connected ? <>{ready.length > 0 && <section><h2 className="acc-h">{t('Quotes ready to pay', 'عروض أسعار جاهزة للدفع')}</h2><div className="ocards">{ready.map(q => <QuoteCard key={q.token} q={q} />)}</div><h2 className="acc-h">{t('Orders', 'الطلبات')}</h2></section>}<LiveOrders /></> : <Orders openId={id} />)}
+          {cur === 'quotes' && (quotes?.length ? <div className="ocards">{quotes.map(q => <QuoteCard key={q.token} q={q} />)}</div>
+            : qErr ? <p className="field-err" role="alert"><AlertCircle size={14} />{t('Could not load your quotes. Try again.', 'تعذّر تحميل عروض الأسعار. حاول مرة أخرى.')}</p>
+            : !quotes ? <p className="muted">{t('Loading…', 'جارٍ التحميل…')}</p>
+            : <p className="muted">{t('No quotes yet. Press “Request a quote” on a product page and the price shows here.', 'لا توجد عروض أسعار بعد. اضغط «اطلب عرض سعر» في صفحة المنتج ويظهر لك السعر هنا.')}</p>)}
           {cur === 'addresses' && <Addresses />}
           {cur === 'profile' && <Profile />}
         </motion.div>

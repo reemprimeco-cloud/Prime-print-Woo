@@ -471,6 +471,9 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 .acc-u { position: absolute; inset-inline: 8px; bottom: -1px; height: 2px; background: var(--navy); border-radius: 2px; }
 .acc-h { font-size: 18px; font-weight: 600; margin: 8px 0 12px; }
 .acc-hrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.acc-n { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--navy); color: #fff; font-size: 12px; font-weight: 600; }
+@media (max-width: 560px) { .acc-tabs.four { justify-content: space-between; gap: 0; } .acc-tabs.four a { padding-inline: 8px; gap: 6px; font-size: 15px; } .acc-tabs.four a svg { display: none; } }
+.ocard-b .clamp1 { text-align: match-parent; }
 .ocards { display: grid; gap: 10px; margin-bottom: 24px; }
 .ocard { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: var(--r-lg); background: #fff; box-shadow: var(--sh-1); text-decoration: none; color: inherit; transition: box-shadow .3s, transform .3s var(--ease); }
 @media (hover: hover) { .ocard:hover { box-shadow: var(--sh-2); transform: translateY(-2px); } }
