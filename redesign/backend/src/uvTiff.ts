@@ -210,18 +210,21 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   const opened = sharp(source, { limitInputPixels: 120_000_000, failOn: 'error' }).rotate();
   const meta = await opened.metadata();
   if (!meta.width || !meta.height) throw new UvTiffError('UNREADABLE', 'The image could not be read');
-  const hadTransparency = !!meta.hasAlpha;
   const toCmyk = cmykConverter(o.icc);
   // 1) sRGB pixels with an alpha channel (very large sources are scaled down first: the print file is never above UV_MAX_PIXELS)
   let pipe = opened.toColourspace('srgb').ensureAlpha();
   if (meta.width * meta.height > 16_000_000) pipe = pipe.resize({ width: Math.floor(meta.width * Math.sqrt(16_000_000 / (meta.width * meta.height))), kernel: 'lanczos3' });
   const src = await pipe.raw().toBuffer({ resolveWithObject: true });
   const sw = src.info.width, sh = src.info.height, px = src.data;
+  // an alpha channel counts only when something is see-through (a PDF page painted edge to edge has one, all opaque)
+  let hadTransparency = false;
+  if (meta.hasAlpha) for (let j = 3; j < px.length; j += 4) if (px[j] < 250) { hadTransparency = true; break; }
   // no transparency in the file: take out its flat background, like the shop does in Photoshop
-  let backgroundRemoved = false;
-  if (!bg && !hadTransparency) {
+  let backgroundRemoved = false, flatBackground = false;
+  if (!hadTransparency) {
     const mask = flatBackgroundMask(px, sw, sh, toCmyk);
-    if (mask) { for (let i = 0, j = 3; i < mask.length; i++, j += 4) px[j] = mask[i]; backgroundRemoved = true; }
+    flatBackground = !!mask;
+    if (mask && !bg) { for (let i = 0, j = 3; i < mask.length; i++, j += 4) px[j] = mask[i]; backgroundRemoved = true; }
   }
   const useAlpha = !bg && (hadTransparency || backgroundRemoved);       // otherwise the whole rectangle prints
   const a0 = new Uint8Array(sw * sh);
@@ -229,12 +232,20 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   // a removed background keeps the full frame (like the shop's Photoshop files), so it lines up with the with-background file
   const box = backgroundRemoved ? { left: 0, top: 0, width: sw, height: sh } : bounds(a0, sw, sh);
   if (!box) throw new UvTiffError('EMPTY', 'The image has no visible artwork');
-  // 2) crop to the artwork, then fill the ordered size (centre crop of any difference in proportions)
-  const scale = Math.max(W / box.width, H / box.height);
+  // 2) trim to the artwork, then fit ALL of it inside the ordered size, as large as it goes and centred: a design is never cut. What is left
+  //    over is empty (or more of the same flat background). Only a photo without a flat background fills the size, centre-cropped.
+  const whole = hadTransparency || flatBackground;
+  const scale = (whole ? Math.min : Math.max)(W / box.width, H / box.height);
   const sourceDpi = Math.round(DPI / scale);
-  const croppedMm = Math.round(Math.max(box.width * scale - W, box.height * scale - H) / DPI * 25.4 * 10) / 10;
-  const fitted = await sharp(px, { raw: { width: sw, height: sh, channels: 4 } }).extract(box)
-    .resize(W, H, { fit: 'cover', position: 'centre', kernel: 'lanczos3' }).raw().toBuffer();
+  const croppedMm = whole ? 0 : Math.round(Math.max(box.width * scale - W, box.height * scale - H) / DPI * 25.4 * 10) / 10;
+  const art = sharp(px, { raw: { width: sw, height: sh, channels: 4 } }).extract(box);
+  let sized = art;
+  if (whole) {
+    const tw = Math.max(1, Math.min(W, Math.round(box.width * scale))), th = Math.max(1, Math.min(H, Math.round(box.height * scale)));
+    const left = (W - tw) >> 1, top = (H - th) >> 1, room = { left, right: W - tw - left, top, bottom: H - th - top };
+    sized = art.resize(tw, th, { fit: 'fill', kernel: 'lanczos3' }).extend(bg && flatBackground ? { ...room, extendWith: 'copy' } : { ...room, background: { r: 0, g: 0, b: 0, alpha: 0 } });
+  } else sized = art.resize(W, H, { fit: 'cover', position: 'centre', kernel: 'lanczos3' });
+  const fitted = await sized.raw().toBuffer();
   // 3) flatten on white and convert to the press profile
   const alpha = new Uint8Array(W * H), cmyk = Buffer.alloc(W * H * 4);
   for (let i = 0, s = 0, d = 0; i < alpha.length; i++, s += 4, d += 4) {
