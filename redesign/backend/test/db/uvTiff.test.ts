@@ -59,10 +59,13 @@ test('a PNG on a UV DTF line becomes two 300 DPI CMYK TIFFs (transparent and wit
 test('other products, other file types and oversize orders are left alone, with the reason kept for staff', { skip }, async () => {
   const a = await upload(1, { qty: 100 }, 'card.png');
   assert.equal((await prepareUvFile(pool!, store, a.id)).status, 'skipped');
-  const b = await upload(3, { qty: 10, sticker: { w: 5, h: 4 } }, 'logo.pdf');
+  const b = await upload(3, { qty: 10, sticker: { w: 5, h: 4 } }, 'logo.psd');
   const rb = await prepareUvFile(pool!, store, b.id);
   assert.equal(rb.status, 'skipped');
-  assert.match((await pool!.query('SELECT meta FROM order_files WHERE id = $1', [b.id])).rows[0].meta.uv.reason, /PNG and JPG/);
+  assert.match((await pool!.query('SELECT meta FROM order_files WHERE id = $1', [b.id])).rows[0].meta.uv.reason, /PNG, JPG, PDF and AI/);
+  const d = await upload(3, { qty: 10, sticker: { w: 5, h: 4 } }, 'not-really.ai');   // an .ai saved without PDF compatibility
+  const rd = await prepareUvFile(pool!, store, d.id);
+  assert.equal(rd.status, 'failed'); assert.match(rd.status === 'failed' ? rd.reason : '', /PDF compatible/);
   const c = await upload(3, { qty: 1, sticker: { w: 40, h: 40 } }, 'big.png');
   const rc = await prepareUvFile(pool!, store, c.id);
   assert.equal(rc.status, 'failed'); assert.match(rc.status === 'failed' ? rc.reason : '', /too large/);

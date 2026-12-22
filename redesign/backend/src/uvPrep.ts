@@ -1,7 +1,8 @@
 import type { Pool } from 'pg';
 import type { FileStore } from './storage.ts';
 import { safeName } from './storage.ts';
-import { makeUvTiff, UvTiffError, UV_SOURCE_EXT } from './uvTiff.ts';
+import { DPI, makeUvTiff, UvTiffError, UV_SOURCE_EXT, UV_MAX_PIXELS } from './uvTiff.ts';
+import { PdfError } from './pdfRaster.ts';
 import { PRESS_ICC_B64 } from './data/pressIcc.ts';
 
 const MAX_SOURCE_BYTES = 40 * 1024 * 1024;
@@ -22,12 +23,20 @@ export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number
   if (f.model !== 'uv_dtf') return { status: 'skipped', reason: 'Not a UV DTF item' };
   if (f.purged) return note({ status: 'skipped', reason: 'The artwork is no longer stored' });
   const ext = f.original_name.toLowerCase().split('.').pop() ?? '';
-  if (!UV_SOURCE_EXT.includes(ext)) return note({ status: 'skipped', reason: `Only PNG and JPG are prepared automatically (this is .${ext})` });
+  if (!UV_SOURCE_EXT.includes(ext)) return note({ status: 'skipped', reason: `Only PNG, JPG, PDF and AI files are prepared automatically (this is .${ext})` });
   const w = Number(f.config?.sticker?.w), h = Number(f.config?.sticker?.h);
   if (!(w > 0) || !(h > 0)) return note({ status: 'skipped', reason: 'The order line has no size' });
   try {
-    const src = await store.read(f.storage_key, MAX_SOURCE_BYTES);
-    if (!src) return note({ status: 'skipped', reason: 'The artwork is missing or larger than 40 MB' });
+    const raw = await store.read(f.storage_key, MAX_SOURCE_BYTES);
+    if (!raw) return note({ status: 'skipped', reason: 'The artwork is missing or larger than 40 MB' });
+    // a PDF (or PDF-compatible .ai): its first page, rendered with a clear background at twice the print size, then made into the TIFF like a PNG
+    let src = raw;
+    if (raw.subarray(0, 1024).indexOf('%PDF') >= 0) {
+      const { pdfFirstPagePng } = await import('./pdfRaster.ts');
+      const target = Math.round(Math.max(w, h) / 2.54 * DPI * 2);   // twice the print size: the artwork may fill only part of the page
+      const cap = Math.floor(Math.sqrt(UV_MAX_PIXELS * 2));
+      src = await pdfFirstPagePng(raw, Math.max(600, Math.min(target, cap)), { transparent: true });
+    } else if (ext === 'pdf' || ext === 'ai') return note({ status: 'failed', reason: 'This .ai file is not PDF compatible: save it again with "Create PDF Compatible File" on, or export a PDF' });
     icc ??= Buffer.from(PRESS_ICC_B64, 'base64');
     const base = safeName(f.original_name.replace(/\.[^.]+$/, '')).slice(0, 60);
     // two print files from the same artwork: artwork only (transparent background) and the full image with its background
@@ -57,8 +66,8 @@ export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number
     await pool.query('UPDATE order_files SET meta = NULL WHERE id = $1', [f.id]);
     return { status: 'made', fileId: rowId, name, widthCm: meta.widthCm, heightCm: meta.heightCm, sourceDpi: r.sourceDpi, lowResolution: meta.lowResolution };
   } catch (e) {
-    const reason = e instanceof UvTiffError ? e.message : 'The file could not be converted';
-    if (!(e instanceof UvTiffError)) console.error('uv tiff failed', fileId, e instanceof Error ? e.message : e);
+    const reason = e instanceof UvTiffError || e instanceof PdfError ? e.message : 'The file could not be converted';
+    if (!(e instanceof UvTiffError) && !(e instanceof PdfError)) console.error('uv tiff failed', fileId, e instanceof Error ? e.message : e);
     return note({ status: 'failed', reason });
   }
 }

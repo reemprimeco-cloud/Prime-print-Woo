@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 export class PdfError extends Error {}
 
 /** Renders page 1 `width` pixels wide on white, like the shop's POP script (5,160 px). */
-export async function pdfFirstPagePng(data: Buffer, width = 5160): Promise<Buffer> {
+export async function pdfFirstPagePng(data: Buffer, width = 5160, opts: { transparent?: boolean } = {}): Promise<Buffer> {
   if (data.subarray(0, 1024).indexOf('%PDF') < 0) throw new PdfError('This file is not a PDF (an .ai file must be saved with "PDF compatible" on)');
   const canvasLib = await import('@napi-rs/canvas');
   Object.assign(globalThis, { DOMMatrix: canvasLib.DOMMatrix, Path2D: canvasLib.Path2D, ImageData: canvasLib.ImageData });
@@ -26,8 +26,10 @@ export async function pdfFirstPagePng(data: Buffer, width = 5160): Promise<Buffe
     const w = Math.round(vp.width), h = Math.round(vp.height);
     if (w * h > 120_000_000) throw new PdfError('The PDF page is too tall to prepare automatically');
     const canvas = canvasLib.createCanvas(w, h);
-    const ctx = canvas.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
-    await page.render({ canvasContext: ctx as never, viewport: vp }).promise;
+    const ctx = canvas.getContext('2d');
+    // transparent: what the PDF does not paint stays clear (a UV DTF sticker cut to its artwork); otherwise white like paper
+    if (!opts.transparent) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h); }
+    await page.render({ canvasContext: ctx as never, viewport: vp, ...(opts.transparent ? { background: 'rgba(0,0,0,0)' } : {}) } as never).promise;
     return canvas.toBuffer('image/png');
   } finally { await doc.destroy().catch(() => undefined); }
 }

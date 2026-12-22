@@ -5,9 +5,9 @@
  * Same result as the shop's Photoshop action (channel names, colours and transparency are written the way Photoshop saves them).
  * The artwork is cropped to its content and then fills the ordered width x height (centre crop if the proportions differ).
  */
-const DPI = 300;
+export const DPI = 300;
 export const UV_MAX_PIXELS = 11_800_000;        // keeps every file under 80 MB (7 bytes per pixel, uncompressed like the shop's reference file): about 29 x 29 cm
-export const UV_SOURCE_EXT = ['png', 'jpg', 'jpeg'];
+export const UV_SOURCE_EXT = ['png', 'jpg', 'jpeg', 'pdf', 'ai'];   // PDF and PDF-compatible .ai: page 1 is rendered at print size first
 
 export class UvTiffError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
 export type UvTiffResult = { tiff: Buffer; widthPx: number; heightPx: number; widthCm: number; heightCm: number; sourceDpi: number; hadTransparency: boolean; backgroundRemoved: boolean; croppedMm: number };
