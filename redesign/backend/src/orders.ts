@@ -158,7 +158,7 @@ export async function specOf(db: Db, l: OrderLineInput) {
     if (s.shape) spec.push({ group: { en: 'Shape', ar: 'الشكل' }, value: said(SHAPE_L, s.shape) });
   }
   if (l.sticker?.cutting) spec.push({ group: { en: 'Cutting', ar: 'القص' }, value: { en: 'Cut each piece', ar: 'قص كل قطعة' } });
-  if (l.sticker?.lamination) spec.push({ group: { en: 'Lamination', ar: 'التغليف' }, value: { en: 'Yes', ar: 'نعم' } });
+  if (l.sticker?.lamination) spec.push({ group: { en: 'Lamination', ar: 'التغليف' }, value: { en: 'With lamination', ar: 'مع تغليف' } });
   if (l.diecut) {
     spec.push({ group: { en: 'Sides', ar: 'الأوجه' }, value: l.diecut.sides === 'double' ? { en: 'Both sides', ar: 'وجهان' } : { en: 'One side', ar: 'وجه واحد' } });
     if (l.diecut.lamination) spec.push({ group: { en: 'Lamination', ar: 'التغليف' }, value: l.diecut.lamination === 'matt' ? { en: 'Matt lamination', ar: 'سلوفان مطفي' } : { en: 'Gloss lamination', ar: 'سلوفان لامع' } });

@@ -10,8 +10,9 @@ type BoardOrder = {
   address: { governorate?: L; area?: L; block?: string; street?: string; avenue?: string; house?: string; location?: { lat: number; lng: number } } | null;
   payment: { method: string; gateway: string | null; status: string; ref: string | null } | null;
   shipment: { driver: string | null; driverPhone: string | null; tracking: string | null; status: string } | null;
-  items: { productId: number | null; name: L; qty: number; total: number; spec: { group: L; value: L }[] | null; artwork: string; image: string | null; files: { name: string; status: string }[] }[];
+  items: { productId: number | null; name: L; qty: number; total: number; spec: { group: L; value: L }[] | null; production: L | null; artwork: string; image: string | null; files: { name: string; status: string }[] }[];
   notes: { by: string; at: string; text: string }[];
+  production: { material: L; amount: L }[];
 };
 export type Board = { orders: BoardOrder[]; drivers: { id: number; name: string; phone: string }[] };
 
@@ -43,11 +44,11 @@ export function fromBoard(b: Board): { orders: Order[]; customers: Customer[] } 
     const items = o.items.map<OrderItem>(i => ({
       productId: i.productId ?? 0, name: i.name, img: i.image ?? 'logo-navy.png', qty: i.qty, total: num(i.total),
       spec: (i.spec ?? []).map(s => s.value), artwork: i.artwork === 'upload' || i.artwork === 'uploaded' ? 'uploaded' : i.artwork === 'designer' ? 'designer' : i.artwork === 'none' ? 'none' : 'missing',
-      file: i.files[0]?.name, detail: (i.spec ?? []).map(x => ({ group: x.group, value: x.value })), files: i.files,
+      production: i.production ?? undefined, file: i.files[0]?.name, detail: (i.spec ?? []).map(x => ({ group: x.group, value: x.value })), files: i.files,
     }));
     const proof: Order['proof'] = o.proofStatus === 'sent' || o.proofStatus === 'approved' || o.proofStatus === 'changes' ? o.proofStatus : 'none';
     return {
-      id: o.id, number: o.number, test: !!o.test, seen: !!o.seen, coupon: o.coupon ?? undefined, customerId: cid, created: o.placedAt, due: o.dueAt ?? o.placedAt, stage: o.stage as Stage, items,
+      production: o.production ?? [], id: o.id, number: o.number, test: !!o.test, seen: !!o.seen, coupon: o.coupon ?? undefined, customerId: cid, created: o.placedAt, due: o.dueAt ?? o.placedAt, stage: o.stage as Stage, items,
       subtotal: num(o.totals.subtotal), delivery: num(o.totals.delivery), discount: num(o.totals.discount), total: num(o.totals.total),
       payment: { method: PAYMENT[o.payment?.method ?? ''] ?? 'card', status: PAY_STATUS[o.payment?.status ?? ''] ?? 'pending', ref: o.payment?.ref ?? '' },
       shipping: { method: o.deliveryMethod, tracking: o.shipment?.tracking ?? undefined, driver: o.shipment?.driver ?? undefined, eta: undefined,

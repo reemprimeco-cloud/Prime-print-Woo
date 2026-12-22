@@ -359,8 +359,11 @@ export const customers: Customer[] = [
 
 export type OrderItem = { productId: number; name: L10n; img: string; qty: number; spec: (string | L10n)[]; total: number; artwork: 'uploaded' | 'designer' | 'missing' | /** a ready-made product: nothing to send */ 'none'; file?: string;
   /** Connected store only: every choice the customer made, with its label, plus the uploaded files and a preview address when one exists. */
+  /** Film length or sheets, for production */ production?: L10n;
   detail?: { group: L10n; value: L10n }[]; files?: { name: string; status: string }[]; previewUrl?: string };
 export type Order = {
+  /** The whole order's film length and sheet counts, one per material (connected back office only). */
+  production?: { material: L10n; amount: L10n }[];
   id: number; number: string; test?: boolean; seen?: boolean; coupon?: string; customerId: number; created: string; due: string; stage: Stage; items: OrderItem[];
   subtotal: number; delivery: number; discount: number; total: number;
   payment: { method: 'knet' | 'card' | 'deema'; status: 'paid' | 'pending' | 'failed' | 'refunded'; ref: string; instalmentsPaid?: number };

@@ -1,3 +1,4 @@
+import { productionInfo, productionTotals } from './production.ts';
 import { ARTWORK_STATE } from './artworkNeed.ts';
 import type { Db } from './db/types.ts';
 import { mediaRef } from './serialize.ts';
@@ -16,8 +17,8 @@ export async function staffBoard(db: Db, limit = 300, staffId?: number) {
        FROM orders o LEFT JOIN customers c ON c.id = o.customer_id ORDER BY o.placed_at DESC, o.id DESC LIMIT $1`, [limit, staffId ?? null])).rows;
   const ids = orders.map(o => o.id);
   if (!ids.length) return { orders: [], drivers: (await drivers(db)) };
-  const items = (await db.query<{ id: number; order_id: number; product_id: number | null; product_name_en: string; product_name_ar: string | null; qty: number; line_total: number; spec: unknown; artwork_kind: string; image: string | null }>(
-    `SELECT i.id, i.order_id, i.product_id, i.product_name_en, i.product_name_ar, i.qty, i.line_total, i.spec, ${ARTWORK_STATE} AS artwork_kind,
+  const items = (await db.query<{ id: number; order_id: number; product_id: number | null; product_name_en: string; product_name_ar: string | null; qty: number; line_total: number; spec: unknown; config: unknown; model: string | null; artwork_kind: string; image: string | null }>(
+    `SELECT i.id, i.order_id, i.product_id, i.product_name_en, i.product_name_ar, i.qty, i.line_total, i.spec, i.config, p.pricing_model::text AS model, ${ARTWORK_STATE} AS artwork_kind,
             (SELECT CASE WHEN m.storage_key LIKE 'woo/%' AND m.source_url IS NOT NULL THEN m.source_url ELSE m.storage_key END FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = i.product_id ORDER BY pi.position LIMIT 1) AS image
        FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = ANY($1) ORDER BY i.order_id, i.position`, [ids])).rows;
   const files = (await db.query<{ order_item_id: number; original_name: string; check_status: string; expired: boolean; expires_at: Date }>('SELECT order_item_id, original_name, check_status, (purged_at IS NOT NULL) AS expired, expires_at FROM order_files WHERE order_item_id = ANY($1) AND kind = \'artwork\'', [items.map(i => i.id)])).rows;
@@ -29,8 +30,10 @@ export async function staffBoard(db: Db, limit = 300, staffId?: number) {
     "SELECT e.order_id, e.at, e.note, s.name AS by FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = ANY($1) AND e.kind = 'note' ORDER BY e.at", [ids])).rows;
   const events = (await db.query<{ order_id: number; at: Date; kind: string; to_stage: string | null; note: string | null; by: string | null }>(
     "SELECT e.order_id, e.at, e.kind, e.to_stage, e.note, s.name AS by FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = ANY($1) AND e.kind <> 'note' ORDER BY e.at, e.id", [ids])).rows;
+  const made = new Map(items.map(i => [i.id, productionInfo(i.model, i.config, i.qty)]));
   return {
     orders: orders.map(o => ({
+      production: productionTotals(items.filter(i => i.order_id === o.id).map(i => made.get(i.id) ?? null)),
       id: o.id, number: o.number, test: o.is_test, seen: o.seen, stage: o.stage, placedAt: o.placed_at, dueAt: o.due_at, eta: o.eta, deliveryMethod: o.delivery_method, proofRequired: o.proof_required, proofStatus: o.proof_status,
       totals: { subtotal: o.subtotal, discount: o.discount, delivery: o.delivery_fee, total: o.total }, coupon: o.coupon_code,
       contact: { name: o.contact_name, phone: o.contact_phone, email: o.customer_email ?? o.guest_email, whatsapp: o.whatsapp_optin }, customerNote: o.customer_note,
@@ -38,7 +41,7 @@ export async function staffBoard(db: Db, limit = 300, staffId?: number) {
       payment: pays.find(p => p.order_id === o.id) ? { method: pays.find(p => p.order_id === o.id)!.method, gateway: pays.find(p => p.order_id === o.id)!.gateway, status: pays.find(p => p.order_id === o.id)!.status, ref: pays.find(p => p.order_id === o.id)!.gateway_ref } : null,
       shipment: ships.find(s => s.order_id === o.id) ? { driver: ships.find(s => s.order_id === o.id)!.driver, driverPhone: ships.find(s => s.order_id === o.id)!.driver_phone, tracking: ships.find(s => s.order_id === o.id)!.tracking_no, status: ships.find(s => s.order_id === o.id)!.status } : null,
       items: items.filter(i => i.order_id === o.id).map(i => ({
-        productId: i.product_id, name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, total: i.line_total, spec: i.spec, artwork: i.artwork_kind, image: i.image,
+        productId: i.product_id, name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, total: i.line_total, spec: i.spec, production: made.get(i.id)?.text ?? null, artwork: i.artwork_kind, image: i.image,
         files: files.filter(f => f.order_item_id === i.id).map(f => ({ name: f.original_name, status: f.check_status, expired: f.expired, expiresAt: f.expires_at })),
       })),
       notes: notes.filter(n => n.order_id === o.id).map(n => ({ by: n.by ?? 'Staff', at: n.at, text: n.note })),

@@ -1,7 +1,7 @@
 import { InvoiceDoc } from '../InvoiceDoc';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, XCircle, Copy } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, XCircle, Copy, Ruler } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { findGov, flowFor, img, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -302,7 +302,7 @@ function OrderView({ o }: { o: Order }) {
   const staffLink = jobPath ? `${location.origin}${jobPath}` : `${location.origin}/admin/#/orders/${o.id}`;
   const ticketText = [
     `${o.number} · ${t('Due', 'التسليم')} ${date(o.due)}`,
-    ...o.items.map(it => `• ${tx(it.name)}${it.spec.length ? ` — ${it.spec.map(s => tx(s)).join(' · ')}` : ''} — ${t('Qty', 'الكمية')} ${it.qty}${it.file ? ` — ${it.file}` : ''}`),
+    ...o.items.map(it => `• ${tx(it.name)}${it.spec.length ? ` — ${it.spec.map(s => tx(s)).join(' · ')}` : ''} — ${t('Qty', 'الكمية')} ${it.qty}${it.production ? ` — ${tx(it.production)}` : ''}${it.file ? ` — ${it.file}` : ''}`),
     `${t('Delivery', 'التوصيل')}: ${o.shipping.method}`,
     '',
     `${t('Details and print files', 'التفاصيل وملفات الطباعة')}: ${staffLink}`,
@@ -336,11 +336,13 @@ function OrderView({ o }: { o: Order }) {
                 <div className="item-b">
                   <b>{tx(it.name)} <span className="muted num">× {it.qty.toLocaleString('en-US')}</span></b>
                   <div className="chips">{it.spec.map((s, k) => <span key={k} className="chip">{tx(s)}</span>)}</div>
+                  {it.production && <p className="make-line"><Ruler size={14} />{tx(it.production)}</p>}
                   {it.file && <a className="file" href="#" onClick={e => e.preventDefault()}><FileText size={15} />{it.file}<Download size={14} /></a>}
                 </div>
                 <b className="num">{money(it.total)}</b>
               </div>
             ))}
+            {!!o.production?.length && <dl className="sum make-sum"><div className="make-h"><dt>{t('Material for this order', 'مواد هذا الطلب')}</dt></div>{o.production.map(m => <div key={m.material.en}><dt>{tx(m.material)}</dt><dd className="num">{tx(m.amount)}</dd></div>)}</dl>}
             <dl className="sum">
               <div><dt>{t('Subtotal', 'المجموع')}</dt><dd className="num">{money(o.subtotal)}</dd></div>
               {o.discount > 0 && <div><dt>{t('Discount', 'الخصم')}{o.coupon && <> · <span className="num">{o.coupon}</span></>}</dt><dd className="num">−{money(o.discount)}</dd></div>}
@@ -411,7 +413,7 @@ function OrderView({ o }: { o: Order }) {
         <div className="ticket ticket-print">
           <div className="tk-h"><img src={img('logo-navy.png')} alt="" /><div><b className="num">{o.number}</b><small>{t('Due', 'التسليم')} {date(o.due)}</small></div></div>
           {o.items.map((it, i) => (
-            <div key={i} className={`tk-item ${ticketThumbs[i] ? 'has-art' : ''}`}>{ticketThumbs[i] ? <a href={ticketThumbs[i]} target="_blank" rel="noreferrer" className="tk-art" title={t('The customer’s design', 'تصميم العميل')}><img src={ticketThumbs[i]} alt={t('The customer’s design', 'تصميم العميل')} onError={e => { (e.currentTarget as HTMLImageElement).src = img(it.img); }} /></a> : <img src={img(it.img)} alt="" />}<div><b>{it.name.en}</b><p>{it.spec.map(s => tx(s)).join(' · ')}</p><p><b className="num">{t('Qty', 'الكمية')} {it.qty}</b> · {t('File', 'الملف')}: {it.file ?? '—'}</p></div></div>
+            <div key={i} className={`tk-item ${ticketThumbs[i] ? 'has-art' : ''}`}>{ticketThumbs[i] ? <a href={ticketThumbs[i]} target="_blank" rel="noreferrer" className="tk-art" title={t('The customer’s design', 'تصميم العميل')}><img src={ticketThumbs[i]} alt={t('The customer’s design', 'تصميم العميل')} onError={e => { (e.currentTarget as HTMLImageElement).src = img(it.img); }} /></a> : <img src={img(it.img)} alt="" />}<div><b>{it.name.en}</b><p>{it.spec.map(s => tx(s)).join(' · ')}</p>{it.production && <p><b>{tx(it.production)}</b></p>}<p><b className="num">{t('Qty', 'الكمية')} {it.qty}</b> · {t('File', 'الملف')}: {it.file ?? '—'}</p></div></div>
           ))}
           <div className="tk-grid"><span>{t('Delivery', 'التوصيل')}: <b>{o.shipping.method}</b></span><span>{t('Operator', 'المشغّل')}: ________</span><span>{t('QC', 'الجودة')}: ________</span></div>
         </div>
