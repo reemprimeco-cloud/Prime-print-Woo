@@ -100,7 +100,7 @@ export default function TrackPage({ number, token }: { number: string; token: st
       </section>
       {err && <p className="field-err" role="alert"><AlertCircle size={14} />{err}</p>}
       <div className="btns">
-        {v.stage === 'new' && <button type="button" className="btn danger-ghost" disabled={busy} onClick={() => { if (confirm(t('Cancel this order?', 'إلغاء هذا الطلب؟'))) void act('cancel', {}); }}>{t('Cancel order', 'إلغاء الطلب')}</button>}
+        {v.stage === 'new' && !(v.deliveryMethod === 'digital' && v.payment?.status === 'paid') && <button type="button" className="btn danger-ghost" disabled={busy} onClick={() => { if (confirm(t('Cancel this order?', 'إلغاء هذا الطلب؟'))) void act('cancel', {}); }}>{t('Cancel order', 'إلغاء الطلب')}</button>}
         <button type="button" className="btn primary" disabled={busy} onClick={() => go(`reorder/${number}/${token}`)}>{t('Order again', 'أعد الطلب')}</button>
         <button type="button" className="btn ghost" onClick={() => go('shop')}>{t('Keep shopping', 'متابعة التسوّق')}</button>
       </div>

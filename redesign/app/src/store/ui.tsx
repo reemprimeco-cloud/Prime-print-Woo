@@ -9,7 +9,7 @@ import { getConsent, needsConsent, setConsent, subscribe, track } from '../share
 import { useLang, useMoney } from '../shared/i18n';
 import { go } from '../shared/router';
 import { plural } from '../shared/plural';
-import { categories, fromPrice, img, type Product } from '../shared/data';
+import { categories, fromPrice, img, type Product, normalFrom, saleBubble } from '../shared/data';
 import { useStore } from './state';
 
 /* ---------- primitives ---------- */
@@ -117,6 +117,12 @@ export function Carousel({ children, label, className = '', autoplay = 0 }: { ch
   );
 }
 
+/* ---------- sale ---------- */
+export function SaleBubble({ p }: { p: Product }) {
+  const { t } = useLang(); const n = saleBubble(p);
+  return n ? <span className="sale-b" aria-label={t(`${n}% off`, `خصم ${n}%`)}><b className="num" dir="ltr">{n}%</b><small>{t('off', 'خصم')}</small></span> : null;
+}
+
 /* ---------- product card ---------- */
 export function ProductCard({ p }: { p: Product }) {
   const { t, tx } = useLang();
@@ -127,12 +133,13 @@ export function ProductCard({ p }: { p: Product }) {
         <img src={img(p.images[0])} alt="" loading="lazy" />
         {p.images[1] && <img className="alt" src={img(p.images[1])} alt="" loading="lazy" />}
         {p.badge && <span className="badge">{tx(p.badge)}</span>}
+        <SaleBubble p={p} />
       </div>
       <div className="pcard-b">
         <h3>{tx(p.name)}</h3>
         <p className="muted clamp2">{tx(p.short)}</p>
         <div className="pcard-f">
-          {p.noPrice ? <span><b>{t('Ask for price', 'اطلب السعر')}</b></span> : <span><small className="muted">{t('From', 'يبدأ من')}</small> <b className="num">{money(fromPrice(p))}</b></span>}
+          {p.noPrice ? <span><b>{t('Ask for price', 'اطلب السعر')}</b></span> : <span><small className="muted">{t('From', 'يبدأ من')}</small> <b className="num">{money(fromPrice(p))}</b>{saleBubble(p) > 0 && fromPrice(p) < normalFrom(p) && <> <s className="num was">{money(normalFrom(p), { bare: true })}</s></>}</span>}
           <span className="go" aria-hidden><Arrow size={16} /></span>
         </div>
       </div>

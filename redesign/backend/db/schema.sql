@@ -93,6 +93,10 @@ CREATE TABLE products (
   allow_artwork   boolean NOT NULL DEFAULT false,       -- a simple product that still lets the customer send a design
   ready_made      boolean NOT NULL DEFAULT false,       -- the design is ours (cups, themes…): the customer picks options and buys, no file to upload
   min_order_total numeric(10,3),
+  sale_kind       text CHECK (sale_kind IN ('percent', 'fixed')),   -- a sale: % off, or a fixed sale price (products with one price only)
+  sale_value      numeric(10,3) CHECK (sale_value > 0),
+  sale_ends_on    date,                                             -- last day of the sale in Kuwait; the normal price is back the day after. NULL = until removed
+  CONSTRAINT products_sale_whole CHECK ((sale_kind IS NULL) = (sale_value IS NULL) AND (sale_kind IS DISTINCT FROM 'percent' OR sale_value <= 95)),
   ship_weight_g   int CHECK (ship_weight_g IS NULL OR ship_weight_g > 0),   -- weight of one unit; international rates need it
   ship_dims_mm    jsonb,                                                      -- packed size {l,w,h}
   ships_abroad    boolean NOT NULL DEFAULT true,                              -- false = Kuwait only (bulky, fragile…)

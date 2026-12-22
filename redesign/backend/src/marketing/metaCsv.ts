@@ -1,3 +1,4 @@
+import { salePrice } from '../pricing/sale.ts';
 import type { Db } from '../db/types.ts';
 import { publicProducts } from '../serialize.ts';
 import { loadCatalog } from '../catalog.ts';
@@ -78,11 +79,12 @@ export async function metaCatalogRows(db: Db): Promise<FeedReport> {
     const images = all;
 
     // Price: what the product page opens with, at the smallest quantity.
-    let price: number | null = null, starting = false, note = '';
+    let price: number | null = null, sale: number | null = null, starting = false, note = '';
     const calc = CALC_DEFAULTS[p.pricingModel];
     try {
       if (calc) {
-        price = priceLine(catalog.get(p.id), { productId: p.id, qty: calc.qty, ...calc.input } as LineInput).total;
+        const l = priceLine(catalog.get(p.id), { productId: p.id, qty: calc.qty, ...calc.input } as LineInput);
+        price = l.was ?? l.total; sale = l.was != null ? l.total : null;
         starting = true; note = calc.note;
         variable.push({ id: p.id, name, how: `size calculator, priced at the page's opening choice (${calc.note})` });
       } else if (p.tiers.length) {
@@ -91,8 +93,9 @@ export async function metaCatalogRows(db: Db): Promise<FeedReport> {
         if (p.kind === 'variable') {
           // cheapest value of every option group, at the smallest quantity tier
           const options = Object.fromEntries(p.options.filter(g => g.values.length).map(g => [g.key, [...g.values].sort((a, b) => (a.mult - b.mult) || (a.add - b.add))[0].key]));
-          price = priceLine(catalog.get(p.id), { productId: p.id, qty: tier.qty, options } as LineInput).total;
-        } else price = tier.price;
+          const l = priceLine(catalog.get(p.id), { productId: p.id, qty: tier.qty, options } as LineInput);
+          price = l.was ?? l.total; sale = l.was != null ? l.total : null;
+        } else { price = tier.price; const s = salePrice(p.sale, price, true); sale = s < price ? s : null; }
         starting = p.tiers.length > 1 || priced.length > 0 || p.kind === 'variable';
         if (starting) {
           note = tier.qty > 1 ? `${tier.qty} pieces` : '';
@@ -113,7 +116,7 @@ export async function metaCatalogRows(db: Db): Promise<FeedReport> {
       availability: p.inStock ? 'in stock' : 'out of stock',
       condition: 'new',
       price: kwd(price),
-      sale_price: '',   // the store has no "was / now" prices; left empty rather than invented
+      sale_price: sale != null ? kwd(sale) : '',   // only while a sale set in the back office is running
       link: `${SITE}/product/${encodeURIComponent(p.slug)}/`,
       image_link: images[0],
       additional_image_link: images.slice(1, 11).join(','),

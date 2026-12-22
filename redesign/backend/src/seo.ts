@@ -1,3 +1,5 @@
+import { SALE_SQL } from './catalog.ts';
+import { salePrice, type Sale } from './pricing/sale.ts';
 import type { Pool } from 'pg';
 
 /**
@@ -40,14 +42,15 @@ export function renderLanding(shell: string, l: Landing): string {
 }
 
 export async function productLanding(pool: Pool, slug: string): Promise<Landing | null> {
-  const p = (await pool.query<{ id: number; slug_en: string; name_en: string; name_ar: string | null; short_en: string | null; description_en: string | null; in_stock: boolean; category: string | null }>(
-    `SELECT p.id, p.slug_en, p.name_en, p.name_ar, p.short_en, p.description_en, p.in_stock, c.name_en AS category
+  const p = (await pool.query<{ id: number; slug_en: string; name_en: string; name_ar: string | null; short_en: string | null; description_en: string | null; in_stock: boolean; category: string | null; kind: string; sale: Sale | null }>(
+    `SELECT p.id, p.slug_en, p.name_en, p.name_ar, p.short_en, p.description_en, p.in_stock, c.name_en AS category, p.kind::text AS kind, ${SALE_SQL}
        FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE (p.slug_en = $1 OR $1 = ANY(p.old_slugs)) AND p.status = 'published' ORDER BY (p.slug_en = $1) DESC LIMIT 1`, [slug])).rows[0];
   if (!p) return null;
   const img = (await pool.query<{ ref: string }>(
     `SELECT CASE WHEN m.storage_key LIKE 'woo/%' AND m.source_url IS NOT NULL THEN m.source_url ELSE m.storage_key END AS ref
        FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = $1 ORDER BY pi.position, m.id LIMIT 3`, [p.id])).rows.map(r => abs(r.ref));
-  const from = (await pool.query<{ price: string }>('SELECT base_price::text AS price FROM price_tiers WHERE product_id = $1 ORDER BY qty LIMIT 1', [p.id])).rows[0]?.price ?? null;
+  const normal = (await pool.query<{ price: string }>('SELECT base_price::text AS price FROM price_tiers WHERE product_id = $1 ORDER BY qty LIMIT 1', [p.id])).rows[0]?.price ?? null;
+  const from = normal && String(salePrice(p.sale, Number(normal), p.kind !== 'variable'));
   const name = p.name_ar && p.name_ar !== p.name_en ? `${p.name_en} · ${p.name_ar}` : p.name_en;
   const about = clip(p.short_en || p.description_en || `${p.name_en}, printed by Prime Printing Co. in Kuwait.`, 150);
   const description = clip(`${about}${from ? ` From ${Number(from).toFixed(3)} KWD.` : ''} Delivery across Kuwait.`, 160);

@@ -1,3 +1,5 @@
+import type { Sale } from './sale.ts';
+
 /** Shapes mirror the database (db/schema.sql). The pricing code never talks to the database itself: callers load the rows and pass them in. */
 export type OptionValueRow = { key: string; mult: number; add: number; isDefault?: boolean; /** this choice's own total per quantity (each size its own price) */ tiers?: PriceTierRow[]; /** this choice's price per piece, added for every piece (a variable product's price can come from its choices alone) */ unit?: number };
 export type OptionGroupRow = { key: string; kind: 'choice' | 'addon_text' | 'addon_file'; required: boolean; values: OptionValueRow[] };
@@ -26,6 +28,7 @@ export type CatalogProduct = {
   tiers: PriceTierRow[];
   groups: OptionGroupRow[];
   extras?: ExtraField[];
+  sale?: Sale | null;
 };
 
 /** What the browser sends for one cart line. Only inputs, never prices. */
@@ -50,6 +53,8 @@ export type PricedLine = {
   unit: number;          // KWD, 3 decimals
   total: number;         // KWD, 3 decimals
   base?: number;
+  /** the line's price without the sale, when the product is on sale */
+  was?: number;
   lines: { group: string; value: string; delta: number }[];
   /** True when the run is too large to price online: it must go through a quote, not the cart. */
   quote?: boolean;

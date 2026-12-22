@@ -55,3 +55,25 @@ test('an agenda with two sizes, each with its own price and specs; the link move
   const old = await app.request(`/product/${made.slug}/`);
   assert.equal(old.status, 301); assert.equal(old.headers.get('location'), '/product/private-agenda-2027/');
 });
+
+test('a sale is saved with the product, shown to customers with the normal prices, and charged; impossible sales are refused', { skip }, async () => {
+  const owner = await login();
+  const day = (n: number) => new Date(Date.now() + 3 * 3600_000 + n * 864e5).toISOString().slice(0, 10);
+  const made = await (await post(owner, '/staff/products', { name: 'Sale item', kind: 'simple' })).json() as { id: number; slug: string };
+  const save = (sale: unknown, more = {}) => post(owner, `/staff/products/${made.id}/details`, { sale, ...more });
+  assert.equal((await save({ kind: 'fixed', value: 6.8, endsOn: day(30) }, { tiers: [[1, 8.5]] })).status, 200);
+  await pool!.query("UPDATE products SET status = 'published' WHERE id = $1", [made.id]);
+  const shown = async () => ((await (await app.request('/products')).json()) as { products: { id: number; sale: unknown; tiers: { price: number }[] }[] }).products.find(p => p.id === made.id)!;
+  assert.deepEqual([(await shown()).sale, (await shown()).tiers[0].price], [{ kind: 'fixed', value: 6.8, endsOn: day(30) }, 8.5]);
+  const charge = async () => ((await (await app.request('/price', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lines: [{ productId: made.id, qty: 2 }] }) })).json()) as { totals: { subtotal: number } }).totals.subtotal;
+  assert.equal(await charge(), 13.6);
+  assert.match(await (await app.request('/feeds/meta-catalog.csv')).text().then(t => t), /./);
+  for (const bad of [{ kind: 'fixed', value: 8.5, endsOn: null }, { kind: 'percent', value: 96, endsOn: null }, { kind: 'percent', value: 20, endsOn: '2027-02-31' }, { kind: 'percent', value: 0, endsOn: null }]) assert.ok((await save(bad)).status >= 400);
+  await pool!.query("UPDATE products SET sale_ends_on = $2 WHERE id = $1", [made.id, day(-1)]);
+  assert.deepEqual([(await shown()).sale, await charge()], [null, 17]);                                      // ended: back to normal by itself
+  assert.equal((await save({ kind: 'percent', value: 20, endsOn: null }, { kind: 'variable', tiers: [[1, 5], [10, 40]] })).status, 200);
+  assert.ok((await save({ kind: 'fixed', value: 3, endsOn: null })).status >= 400);                           // several prices: percentage only
+  assert.equal((await save(null)).status, 200);
+  assert.equal((await shown()).sale, null);
+  await pool!.query("UPDATE products SET status = 'archived' WHERE id = $1", [made.id]);
+});

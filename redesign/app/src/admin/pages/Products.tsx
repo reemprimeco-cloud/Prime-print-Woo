@@ -1,10 +1,11 @@
+import SaleCard from '../SaleCard';
 import DigitalFile from '../DigitalFile';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowUp, Check, Info, LayoutGrid, List as ListIcon, Copy, ImagePlus, Languages, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { GLOSSARY, glossaryAr } from '../../shared/glossary';
-import { categories, defaultSelection, img, priceOf, products as seed, type OptionGroup, type OptionValue, type Product, type ProductKind, type Selection } from '../../shared/data';
+import { categories, defaultSelection, img, onSale, priceOf, products as seed, type OptionGroup, type OptionValue, type Product, type ProductKind, type Selection } from '../../shared/data';
 import { Download, FileDown, Layers, Tag } from 'lucide-react';
 import { go } from '../../shared/router';
 import { api, ApiError } from '../../shared/api';
@@ -457,7 +458,7 @@ export function ProductEditor({ id }: { id: string }) {
           await api.post(`/staff/products/${made.id}/texts`, { name: saved.name, short: saved.short, description: { en: saved.desc?.en ?? '', ar: saved.desc?.ar ?? '' } });
           const cat = categories.some(c => c.id === saved.cat) ? saved.cat : null;
           const r = await api.post<{ prices: 'saved' | 'calculator' | 'unchanged' }>(`/staff/products/${made.id}/details`, {
-            ...(!isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, upload: saved.upload !== false, later: saved.later !== false, ...(kind === 'simple' ? { allowArtwork: !!saved.allowArtwork } : {}), proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [],
+            ...(!isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, upload: saved.upload !== false, later: saved.later !== false, ...(kind === 'simple' ? { allowArtwork: !!saved.allowArtwork } : {}), proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [], sale: saved.sale && saved.sale.value > 0 ? saved.sale : null,
             tiers: saved.tiers.filter(x => x[0] >= 1).map(x => [Math.round(x[0]), Math.max(0, +x[1] || 0)]),
           });
           // choices (attributes): table-priced variable products. Generated ids are not sent, so the server names them from the English label.
@@ -683,8 +684,9 @@ export function ProductEditor({ id }: { id: string }) {
               <Card title={t('Price', 'السعر')}>
                 <div className="form"><Field label={t('Price (KWD)', 'السعر (د.ك)')} hint={t('Three decimals, for example 4.500. Customers choose the quantity in the cart.', 'ثلاث خانات عشرية مثل 4.500. يختار العميل الكمية في السلة.')}><input className="inp num" type="number" min={0} step={0.001} value={price} onChange={e => up({ price: Math.max(0, +e.target.value || 0) })} /></Field></div>
               </Card>
+              <SaleCard product={p} normal={price} single onChange={sale => up({ sale })} />
               <Card title={<span className="ar-title"><Sparkles size={17} />{t('Live preview', 'معاينة مباشرة')}</span>}>
-                <div className="pv-total"><span className="muted">{t('Customer pays', 'يدفع العميل')}</span><b className="num">{money(price)}</b></div>
+                <div className="pv-total"><span className="muted">{t('Customer pays', 'يدفع العميل')}</span><b className="num">{money(onSale({ ...p, kind }, price))}</b>{onSale({ ...p, kind }, price) < price && <small className="muted num"><s>{money(price)}</s></small>}</div>
               </Card>
             </div>
           )}
@@ -701,6 +703,7 @@ export function ProductEditor({ id }: { id: string }) {
                     </div>
                   ))}</div>
                 </Card>
+                <SaleCard product={p} normal={0} single={false} onChange={sale => up({ sale })} />
                 <Card title={t('Price table', 'جدول الأسعار')} action={<div className="seg-sm"><button type="button" className={mode === 'matrix' ? 'on' : ''} onClick={() => setMode('matrix')}>{t('Matrix', 'مصفوفة')}</button><button type="button" className={mode === 'formula' ? 'on' : ''} onClick={() => setMode('formula')}>{t('Formula', 'معادلة')}</button></div>}>
                   {mode === 'matrix' ? (
                     <>

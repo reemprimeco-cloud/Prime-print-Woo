@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, FileText, Pencil, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { api, ApiError } from '../../shared/api';
-import { defaultSelection, img, priceOf, products, type Product, type Selection } from '../../shared/data';
+import { defaultSelection, img, onSale, priceOf, products, type Product, type Selection } from '../../shared/data';
 import { useLang, useMoney, type L10n } from '../../shared/i18n';
 import { go } from '../../shared/router';
 import BagCalculator, { type BagResult } from '../BagCalculator';
@@ -43,13 +43,13 @@ function Editor({ row, onChange }: { row: Row; onChange: (e: Row['edit']) => voi
   const fee = extrasFee(p, api0.extras), exSpec = extrasSpec(p, api0.extras);
   const keepExtras = api0.extras ? { extras: api0.extras } : {};
 
-  if (p.calc) return <StickerCalculator model={p.calc} initial={stickerInitial(p.calc, api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: r.total, qty: r.qty, spec: r.spec, api: r.api, valid: r.valid, error: r.error })} />;
+  if (p.calc) return <StickerCalculator model={p.calc} initial={stickerInitial(p.calc, api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: r.spec, api: r.api, valid: r.valid, error: r.error })} />;
   if (p.bag || p.slug === 'paper-bags') return <BagCalculator initial={{ ...(api0.bag as object | undefined), qty: from.qty }} onChange={(b: BagResult) => onChange({
-    total: b.total, qty: b.qty, spec: [`${b.input.w} × ${b.input.h} × ${b.input.d} cm`, b.paper.label, b.handle.label], valid: b.valid && !b.quote, error: b.valid && !b.quote ? undefined : t('Check the bag size and quantity.', 'راجع مقاس الكيس والكمية.'),
+    total: onSale(p, b.total), qty: b.qty, spec: [`${b.input.w} × ${b.input.h} × ${b.input.d} cm`, b.paper.label, b.handle.label], valid: b.valid && !b.quote, error: b.valid && !b.quote ? undefined : t('Check the bag size and quantity.', 'راجع مقاس الكيس والكمية.'),
     api: { bag: { w: b.input.w, h: b.input.h, d: b.input.d, paper: b.input.paper, handle: b.input.handle } } })} />;
 
   if (p.kind === 'simple') {
-    const setQty = (n: number) => { const q = Math.min(1_000_000, Math.max(1, Math.round(n) || 1)); onChange({ total: r3((p.price ?? p.tiers[0]?.[1] ?? 0) * q + fee), qty: q, spec: exSpec, api: api0, valid: true }); };
+    const setQty = (n: number) => { const q = Math.min(1_000_000, Math.max(1, Math.round(n) || 1)); onChange({ total: r3(onSale(p, p.price ?? p.tiers[0]?.[1] ?? 0) * q + fee), qty: q, spec: exSpec, api: api0, valid: true }); };
     return (
       <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div>
         <div className="bag-num big"><span className="bag-num-in" dir="ltr">

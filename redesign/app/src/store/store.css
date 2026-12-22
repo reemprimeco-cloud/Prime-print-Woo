@@ -923,3 +923,14 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .re-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 18px; padding: 16px; border-radius: var(--r-lg); background: var(--bg-soft); }
 .re-sum { display: grid; margin-inline-end: auto; } .re-sum b { font-size: 22px; color: var(--navy); }
 @media (max-width: 520px) { .re-top { grid-template-columns: 68px minmax(0, 1fr); gap: 12px; } .re-top img { width: 68px; height: 68px; } .re-bar .btn.primary { width: 100%; } }
+
+/* ───────── sale: the bubble on the picture, the crossed-out price, the last day ───────── */
+.sale-b { position: absolute; top: 10px; inset-inline-end: 10px; z-index: 2; min-width: 52px; aspect-ratio: 1; padding: 0 6px; display: grid; place-content: center; justify-items: center; border-radius: 50%; background: #B4232A; color: #fff; line-height: 1.05; box-shadow: 0 4px 12px rgba(120, 16, 22, .28); }
+.sale-b b { font-size: 16px; font-weight: 700; color: #fff; } .sale-b small { font-size: 11px; }
+@media (max-width: 900px) { .pdp-media { position: relative; top: 0; } } .pdp-media .sale-b { min-width: 68px; top: 14px; inset-inline-end: 14px; } .pdp-media .sale-b b { font-size: 21px; } .pdp-media .sale-b small { font-size: 12.5px; }
+.was { color: var(--ink-2, #5d6b80); font-weight: 400; font-size: .86em; text-decoration-thickness: 1px; }
+.pr-pair { display: inline-flex; align-items: baseline; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.sale-end { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: #B4232A; } .buy-lines .sale-li { color: #B4232A; }
+.buybar .was { font-size: 13px; }
+.pdp-main > .sale-end { margin: 6px 0; } @media (min-width: 901px) { .pdp-main > .sale-end { display: none; } }
+.info-card > svg { flex: none; }

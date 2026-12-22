@@ -6,11 +6,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
 import { haptic } from '../nativeApp';
 import { DesignerModal, sizeKey, type DesignDone, type DesignSize } from '../designerHost';
-import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload } from 'lucide-react';
+import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload, Tag } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { categories, defaultSelection, img, priceOf, products, type OptionValue, type Selection } from '../../shared/data';
+import { categories, defaultSelection, img, priceOf, products, type OptionValue, type Selection, onSale } from '../../shared/data';
 import { DEEMA_MIN } from '../../shared/config';
-import { A, Carousel, Deema, Price, ProductCard, Segmented, WaLink } from '../ui';
+import { A, Carousel, Deema, Price, ProductCard, Segmented, WaLink, SaleBubble } from '../ui';
 import { waUrl } from '../../shared/contact';
 import BagCalculator, { type BagResult } from '../BagCalculator';
 import StickerCalculator, { type StickerResult } from '../StickerCalculator';
@@ -74,8 +74,9 @@ function Specs({ text }: { text: string }) {
 }
 
 export default function ProductPage({ slug }: { slug: string }) {
-  const { t, tx } = useLang();
+  const { t, tx, lang } = useLang();
   const money = useMoney();
+  const date = (d: string) => new Date(d).toLocaleDateString(lang === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   const { add, showToast } = useStore();
   const p = products.find(x => x.slug === slug) ?? products.find(x => x.oldSlugs?.includes(slug)) ?? (slug === 'paper-bags' ? products.find(x => x.bag) : undefined) ?? products[0];
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
@@ -97,12 +98,13 @@ export default function ProductPage({ slug }: { slug: string }) {
   const [bag, setBag] = useState<BagResult | null>(null);
   const calc = p.calc;
   const [st, setSt] = useState<StickerResult | null>(null);
+  // `was`: the same choice without the sale (equal to the total when nothing is on sale)
   const price0 = useMemo(() => {
-    if (single) { const u = p.price ?? p.tiers[0]?.[1] ?? 0; return { base: u, total: Math.round(u * qty1 * 1000) / 1000, unit: u, qty: qty1, lines: [] as { label: string; value: string; delta: number }[] }; }
-    if (calc && st) return { base: st.total, total: st.total, unit: st.unit, qty: st.qty, lines: st.spec.map(v => ({ label: '', value: v, delta: 0 })) };
+    if (single) { const n = p.price ?? p.tiers[0]?.[1] ?? 0, u = onSale(p, n); return { base: n, was: Math.round(n * qty1 * 1000) / 1000, total: Math.round(u * qty1 * 1000) / 1000, unit: u, qty: qty1, lines: [] as { label: string; value: string; delta: number }[] }; }
+    if (calc && st) { const total = onSale(p, st.total); return { base: st.total, was: st.total, total, unit: st.qty ? total / st.qty : st.unit, qty: st.qty, lines: st.spec.map(v => ({ label: '', value: v, delta: 0 })) } };
     if (!isBag || !bag) return priceOf(p, sel);
-    const { w, h, d } = bag.input;
-    return { base: bag.setup, total: bag.total, unit: bag.unit, qty: bag.qty, lines: [
+    const { w, h, d } = bag.input, bagTotal = onSale(p, bag.total);
+    return { base: bag.setup, was: bag.total, total: bagTotal, unit: bag.qty ? bagTotal / bag.qty : bag.unit, qty: bag.qty, lines: [
       { label: 'Size', value: `${w} × ${h} × ${d} cm`, delta: 0 },
       { label: 'Paper', value: bag.paper.label.en, delta: 0 },
       { label: 'Handle', value: bag.handle.label.en, delta: 0 },
@@ -115,7 +117,7 @@ export default function ProductPage({ slug }: { slug: string }) {
   const fields = (p.extras ?? []).filter(f => f.type !== 'note');
   const picked = fields.flatMap(f => (f.type === 'choice' || f.type === 'multi') ? ([] as string[]).concat(ex[f.key] ?? []).map(k => ({ f, o: f.options?.find(o => o.key === k) })).filter((x): x is { f: typeof f; o: NonNullable<typeof x.o> } => !!x.o) : []);
   const extrasFee = Math.round(picked.reduce((s, x) => s + x.o.price, 0) * 1000) / 1000;
-  const price = extrasFee ? { ...price0, total: Math.round((price0.total + extrasFee) * 1000) / 1000, lines: [...price0.lines, ...picked.map(x => ({ label: tx(x.f.label), value: x.o.label as never, delta: x.o.price }))] } : price0;
+  const price = extrasFee ? { ...price0, was: Math.round((price0.was + extrasFee) * 1000) / 1000, total: Math.round((price0.total + extrasFee) * 1000) / 1000, lines: [...price0.lines, ...picked.map(x => ({ label: tx(x.f.label), value: x.o.label as never, delta: x.o.price }))] } : price0;
   const filled = (f: (typeof fields)[number]) => { const v = ex[f.key]; return Array.isArray(v) ? v.length > 0 : !!v?.trim(); };
   const exClean = Object.fromEntries(fields.filter(filled).map(f => [f.key, ex[f.key]!]));
   const extraSpec = fields.filter(filled).flatMap(f => {
@@ -173,7 +175,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       return;
     }
-    add(p, sel, p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }, isBag && bag ? { total: bag.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: st.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
+    add(p, sel, p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }, isBag && bag ? { total: price0.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: price0.total, qty: st.qty, spec: st.spec, api: st.api } : Object.keys(exClean).length ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), extras: exClean } } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -193,15 +195,18 @@ export default function ProductPage({ slug }: { slug: string }) {
 
   const cat = categories.find(c => c.id === p.cat), top = cat?.parent ? categories.find(c => c.id === cat.parent) : undefined;
   const trail = [top, cat].filter((c): c is NonNullable<typeof c> => !!c);
+  const saleNote = price.total < price.was && <p className="sale-end"><Tag size={14} />{p.sale?.endsOn ? t(`Sale ends ${date(`${p.sale.endsOn}T12:00:00Z`)}`, `ينتهي العرض ${date(`${p.sale.endsOn}T12:00:00Z`)}`) : t('On sale now', 'عرض خاص الآن')}</p>;
+
   return (
     <div className="wrap page">
       <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to="shop">{t('Shop', 'المتجر')}</A>{trail.map(c => <span key={c.id} className="crumb"><span>/</span> <A to={`shop/${c.id}`}>{tx(c.name)}</A></span>)}<span>/</span><span>{tx(p.name)}</span></nav>
       <div className="pdp">
-        <div className="pdp-media"><Gallery images={[...new Set([...designImages, ...p.images, ...valueImages])]} name={tx(p.name)} focus={chosenImage} /></div>
+        <div className="pdp-media"><Gallery images={[...new Set([...designImages, ...p.images, ...valueImages])]} name={tx(p.name)} focus={chosenImage} /><SaleBubble p={p} /></div>
 
         <div className="pdp-main">
           {p.badge && <span className="badge static">{tx(p.badge)}</span>}
           <div className="pdp-title"><h1>{tx(p.name)}</h1><ShareButton title={tx(p.name)} slug={p.slug} /></div>
+          {saleNote}
           <p className="lead muted">{tx(p.short)}</p>
           <ul className="pdp-meta">
             {kind !== 'digital' && <li><Clock size={16} />{p.proof ? t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`) : t(`Ready ${p.turnaround} working days after we check your file`, `جاهز خلال ${p.turnaround} أيام عمل من مراجعة ملفك`)}</li>}
@@ -238,7 +243,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                 const cur = tx(o.values.find(v => v.id === sel[o.id])?.label ?? '');
                 if (o.values.length < 2) return <div className="cfg-row fixed" role="listitem" key={o.id}><div className="cfg-h static"><span className="cfg-l">{tx(o.label)}</span><span className="cfg-v">{cur}</span></div>{o.values[0]?.details && tx(o.values[0].details) ? <Specs text={tx(o.values[0].details)} /> : null}</div>;
                 const pick = (id: string) => { setSel(s => ({ ...s, [o.id]: id })); setLastPick(o.id); };
-                const hintOf = (v: OptionValue) => { const own = v.tiers?.find(x => String(x[0]) === sel.qty)?.[1]; const baseHere = p.tiers.find(x => String(x[0]) === sel.qty)?.[1] ?? 0; if (own == null && v.unit) return baseHere > 0 ? `+${money(v.unit, { bare: true })}` : money(v.unit); return own != null ? money(own) : v.add ? `${v.add < 0 ? '−' : '+'}${money(Math.abs(v.add), { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined; };
+                const hintOf = (v: OptionValue) => { const own = v.tiers?.find(x => String(x[0]) === sel.qty)?.[1]; const baseHere = p.tiers.find(x => String(x[0]) === sel.qty)?.[1] ?? 0; if (own == null && v.unit) return baseHere > 0 ? `+${money(onSale(p, v.unit), { bare: true })}` : money(onSale(p, v.unit)); return own != null ? money(onSale(p, own)) : v.add ? `${v.add < 0 ? '−' : '+'}${money(onSale(p, Math.abs(v.add)), { bare: true })}` : v.mult && v.mult > 1 ? `+${Math.round((v.mult - 1) * 100)}%` : undefined; };
                 const chosen = o.values.find(v => v.id === sel[o.id]);
                 const details = chosen?.details ? tx(chosen.details) : '';
                 // up to 12 values: every choice on show, like "Size: A5 | A4 | A6"; pictures become swatches
@@ -394,7 +399,8 @@ export default function ProductPage({ slug }: { slug: string }) {
 
         <aside className="pdp-buy">
           <div className="buy-card">
-            <div className="buy-total"><span className="muted">{t('Total', 'الإجمالي')}</span>{p.noPrice ? <b className="big">{t('Price on request', 'السعر عند الطلب')}</b> : <Price value={price.total} className="big" />}</div>
+            <div className="buy-total"><span className="muted">{t('Total', 'الإجمالي')}</span>{p.noPrice ? <b className="big">{t('Price on request', 'السعر عند الطلب')}</b> : <span className="pr-pair">{price.total < price.was && <s className="num was">{money(price.was)}</s>}<Price value={price.total} className="big" /></span>}</div>
+            {saleNote}
             {kind === 'digital' ? <div className="buy-unit muted">{t('One download link, sent right after payment', 'رابط تحميل واحد، يصلك فور الدفع')}</div> : <div className="buy-unit muted"><span className="num">{money(price.unit)}</span> {t('per piece', 'للقطعة')} · <span className="num">{price.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</div>}
             <ul className="buy-lines">
               {calc && st ? <>
@@ -403,6 +409,7 @@ export default function ProductPage({ slug }: { slug: string }) {
                 <li><span>{t('Per bag', 'سعر الكيس')}</span><span className="num">{money(bag.each)} × {bag.qty}</span></li>
                 <li><span>{t('Setup', 'التجهيز')}</span><span className="num">{money(bag.setup)}</span></li>
               </> : <li><span>{t('Base price', 'السعر الأساسي')}</span><span className="num">{money(price.base)}</span></li>}
+              {price.total < price.was && <li className="sale-li"><span>{t('Sale', 'العرض')}</span><span className="num">−{money(price.was - price.total)}</span></li>}
               {!isBag && price.lines.filter(l => Math.abs(l.delta) > .0005).map(l => <li key={l.label}><span>{tx(l.value)}</span><span className="num">+{money(l.delta)}</span></li>)}
             </ul>
             <Deema total={price.total} />
@@ -428,7 +435,7 @@ export default function ProductPage({ slug }: { slug: string }) {
       )}
 
       <div className="buybar only-m">
-        <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <Price value={price.total} className="bb-price" />}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
+        <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <>{price.total < price.was && <s className="num was">{money(price.was, { bare: true })}</s>}<Price value={price.total} className="bb-price" /></>}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         {quoteMode
           ? <a className="btn primary" href={waUrl(waQuote)} target="_blank" rel="noreferrer">{t('Request a quote', 'اطلب عرض سعر')}</a>
           : <button type="button" className="btn primary" onClick={onAdd}>{canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : t('Upload file', 'ارفع الملف')}</button>}

@@ -4,6 +4,7 @@
  * customers) closely enough that the mock can be swapped for real fetches.
  * Prices and names are sample data.
  */
+import { salePercent, salePrice, saleRunning, type Sale } from '../../../backend/src/pricing/sale.ts';
 import type { L10n } from './i18n';
 
 export const img = (f: string) => (/^https?:/.test(f) ? f : `./img/${f}`);
@@ -44,6 +45,8 @@ export type Product = {
   images: string[];
   badge?: L10n;
   tiers: [number, number][]; // [quantity, base price KWD]
+  /** Running or planned sale. The prices of a product are always the normal ones. */
+  sale?: Sale | null;
   /** No price set yet: shown as "price on request" with a WhatsApp quote button, never sold at 0.000 */
   noPrice?: boolean;
   /** 'pop_box': the server makes print files from the upload; the shop shrinks the layout to 37 cm tall first */
@@ -273,11 +276,18 @@ export function priceOf(p: Product, sel: Selection) {
     if (v.add) add += v.add;
     lines.push({ label: o.label, value: v.label, delta: (base + qty * unit) * mult + add - before });
   });
-  const total = Math.round(((base + qty * unit) * mult + add) * 1000) / 1000;
-  return { base, total, unit: total / qty, qty, lines };
+  const was = Math.round(((base + qty * unit) * mult + add) * 1000) / 1000, total = onSale(p, was);
+  return { base, total, was, unit: total / qty, qty, lines };
 }
 
-export const fromPrice = (p: Product) => p.from ?? p.tiers[0][1];
+const oneprice = (p: Product) => p.kind === 'simple' || p.kind === 'digital';
+/** An amount of this product with its sale taken off (unchanged when there is none). */
+export const onSale = (p: Product, amount: number) => salePrice(p.sale, amount, oneprice(p));
+/** The normal starting price, and the one the customer pays today. */
+export const normalFrom = (p: Product) => p.from ?? p.tiers[0][1];
+export const fromPrice = (p: Product) => onSale(p, normalFrom(p));
+/** The number for the sale bubble (20 = 20% off), or 0. */
+export const saleBubble = (p: Product) => (p.sale?.kind === 'percent' ? (saleRunning(p.sale) ? Math.round(p.sale.value) : 0) : salePercent(p.sale, normalFrom(p), oneprice(p)));
 
 /* ---------------- Kuwait geography ---------------- */
 export const governorates: { id: string; name: L10n; areas: L10n[] }[] = [

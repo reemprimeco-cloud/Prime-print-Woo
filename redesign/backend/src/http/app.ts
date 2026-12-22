@@ -1178,6 +1178,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       category: z.string().max(100).nullable().optional(), turnaround: z.number().int().min(0).max(120).optional(), designer: z.boolean().optional(), upload: z.boolean().optional(), later: z.boolean().optional(), allowArtwork: z.boolean().optional(), proof: z.boolean().optional(), inStock: z.boolean().optional(),
       tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
       tiers: z.array(z.tuple([z.number().int().min(1).max(1_000_000), z.number().min(0).max(100_000)])).min(1).max(40).optional(),
+      /** null removes the sale. A fixed sale price is for products with one price; a percentage works on every product. */
+      sale: z.object({ kind: z.enum(['percent', 'fixed']), value: z.number().positive().max(100_000), endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d).nullable() }).strict().nullable().optional(),
     }).strict().parse(await c.req.json());
     const id = Number(c.req.param('id'));
     if (b.tiers && new Set(b.tiers.map(t => t[0])).size !== b.tiers.length) throw new FlowError('BAD_TRANSITION', 'Two price tiers have the same quantity');
@@ -1214,6 +1216,16 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
           for (const [qty, price] of tiers) await db.query('INSERT INTO price_tiers (product_id, qty, base_price) VALUES ($1,$2,$3)', [id, qty, Math.round(price * 1000) / 1000]);
           prices = 'saved';
         }
+      }
+      if (b.sale !== undefined) {
+        const s = b.sale;
+        if (s?.kind === 'percent' && s.value > 95) throw new FlowError('BAD_TRANSITION', 'A sale can take up to 95% off');
+        if (s?.kind === 'fixed') {
+          if (cur.kind === 'variable') throw new FlowError('BAD_TRANSITION', 'This product has several prices, so its sale must be a percentage');
+          const normal = Number((await db.query<{ p: string }>('SELECT base_price::text AS p FROM price_tiers WHERE product_id = $1 ORDER BY qty LIMIT 1', [id])).rows[0]?.p ?? 0);
+          if (s.value >= normal) throw new FlowError('BAD_TRANSITION', `The sale price must be lower than the normal price (${normal.toFixed(3)} KWD)`);
+        }
+        await db.query('UPDATE products SET sale_kind = $2, sale_value = $3, sale_ends_on = $4 WHERE id = $1', [id, s?.kind ?? null, s ? Math.round(s.value * 1000) / 1000 : null, s?.endsOn ?? null]);
       }
       return { prices };
     });

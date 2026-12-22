@@ -5,6 +5,7 @@
  * - Only customers who accepted tracking in the cookie banner (tracking.consent = true) are ever sent to Meta.
  * - Email and phone are hashed (SHA-256) before leaving this server, as Meta requires. The access token stays in env vars.
  */
+import { salePrice } from '../pricing/sale.ts';
 import { createHash } from 'node:crypto';
 import type { Db } from '../db/types.ts';
 import { publicProducts } from '../serialize.ts';
@@ -106,7 +107,7 @@ export async function metaFeedXml(db: Db, cfg: MarketingConfig, lang: 'en' | 'ar
       <g:image_link>${esc(/^https?:/.test(p.images[0]) ? p.images[0] : `${site}/img/${p.images[0]}`)}</g:image_link>
       <g:availability>${p.inStock ? 'in stock' : 'out of stock'}</g:availability>
       <g:condition>new</g:condition>
-      <g:price>${kwd(p.fromPrice!)}</g:price>
+      <g:price>${kwd(p.fromPrice!)}</g:price>${salePrice(p.sale, p.fromPrice!, p.kind !== 'variable') < p.fromPrice! ? `\n      <g:sale_price>${kwd(salePrice(p.sale, p.fromPrice!, p.kind !== 'variable'))}</g:sale_price>` : ''}
       <g:brand>Prime Printing</g:brand>
       <g:product_type>${esc(p.category ?? '')}</g:product_type>
     </item>`;

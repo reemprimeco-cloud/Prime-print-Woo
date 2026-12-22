@@ -1,12 +1,20 @@
 import { PricingError, kwd, type CatalogProduct, type ExtraField, type LineInput, type PricedLine } from './types.ts';
+import { salePrice } from './sale.ts';
 import { priceTiered } from './tiered.ts';
 import { priceBag } from './paperBag.ts';
 import { priceDiecut } from './diecut.ts';
 import { pricePaperSticker, pricePpSticker, priceUvDtf } from './stickers.ts';
 
 export function priceLine(p: CatalogProduct | undefined, input: LineInput): PricedLine {
-  const priced = priceBase(p, input);
+  const priced = onSale(p!, priceBase(p, input));
   return applyExtras(p!, input, priced);
+}
+
+/** The sale comes off the product's own price; the fixed fees of extra fields (a gift box, a printed name) are added after it. */
+function onSale(p: CatalogProduct, l: PricedLine): PricedLine {
+  const single = p.kind === 'simple' || p.kind === 'digital';
+  const total = single ? kwd(salePrice(p.sale, l.unit, true) * l.qty) : salePrice(p.sale, l.total, false);
+  return total < l.total ? { ...l, was: l.total, total, unit: total / l.qty } : l;
 }
 
 const TODAY = (plusDays = 0) => new Date(Date.now() + 3 * 3600_000 + plusDays * 86400_000).toISOString().slice(0, 10);   // today in Kuwait (UTC+3)
@@ -40,7 +48,7 @@ function applyExtras(p: CatalogProduct, input: LineInput, priced: PricedLine): P
   }
   if (!fee && lines.length === priced.lines.length) return priced;
   const total = kwd(priced.total + fee);
-  return { ...priced, total, unit: kwd(total / priced.qty), lines };
+  return { ...priced, total, unit: kwd(total / priced.qty), ...(priced.was != null ? { was: kwd(priced.was + fee) } : {}), lines };
 }
 
 function priceBase(p: CatalogProduct | undefined, input: LineInput): PricedLine {
