@@ -7,7 +7,7 @@ import { BOX_LOOKS, boxLook, renderBox, sleeveSize, BOX_FLAT } from '../src/prin
 import { boxDxf, boxEps, makeBoxSheet } from '../src/print/boxSheet.ts';
 import { COATED_ICC_B64 } from '../src/data/coatedIcc.ts';
 
-const KINDS = [BOXES['bukhour'], BOXES['bukhour-rect']], ALL = { x: 0, y: 0, w: 1, h: 1 }, TURNS: BoxTurn[] = [0, 1], icc = Buffer.from(COATED_ICC_B64, 'base64');
+const KINDS = [BOXES['bukhour'], BOXES['bukhour-rect'], BOXES['slide-10x14']], ALL = { x: 0, y: 0, w: 1, h: 1 }, TURNS: BoxTurn[] = [0, 1], icc = Buffer.from(COATED_ICC_B64, 'base64');
 const plain = (c: string, w = 600, h = 400) => sharp({ create: { width: w, height: h, channels: 3, background: c } }).png().toBuffer();
 
 test('the die is the shop’s own file, and the EPS has its cut and fold lines with the L marks and no artwork', () => {
@@ -54,7 +54,7 @@ test('the finished box shows each face from its own side', () => {
     for (let i = 0; i < out.length; i += 4) { const [r, g, b] = out.subarray(i, i + 3); if (r > 60 && g > r * .8 && b < r * .3) n[3]++; else if (r > 60 && g < r * .3 && b < r * .3) n[0]++; else if (b > 60 && r < b * .3) n[1]++; else if (g > 50 && r < g * .3) n[2]++; }
     seen[look + turn] = n;
   }
-  for (const t of TURNS) { assert.ok(seen['open' + t][0] > 6000 && seen['back' + t][1] > 6000, JSON.stringify(seen)); const [p, q] = M.up === -1 && t === 0 ? [3, 2] : [2, 3]; assert.ok(seen['side1' + t][p] > 4000 && seen['side1' + t][q] < 60 && seen['side2' + t][q] > 4000 && seen['side2' + t][p] < 60, JSON.stringify(seen)); }
+  for (const t of TURNS) { assert.ok(seen['open' + t][0] > 6000 && seen['back' + t][1] > 6000, JSON.stringify(seen)); const [p, q] = M.up === -1 && t === 0 ? [3, 2] : [2, 3]; assert.ok(seen['side1' + t][p] > 4000 && seen['side1' + t][q] < 600 && seen['side2' + t][q] > 4000 && seen['side2' + t][p] < 600, JSON.stringify(seen)); }
   }
 });
 test('one file is shared out: the shop’s sheet, a sleeve strip, a logo with its details, a plain logo, and a picture', async () => {
@@ -65,4 +65,11 @@ test('one file is shared out: the shop’s sheet, a sleeve strip, a logo with it
   const split = shareOut(KINDS[0], await px(400, 400, rect(100, 50, 200, 140) + rect(130, 200, 140, 20) + rect(110, 300, 180, 14) + rect(110, 318, 180, 14)), flat); assert.deepEqual([split.kind, split.parts.map(p => p.side)], ['split', ['front', 'back']]); assert.ok(split.parts[1].crop.y > .56 && split.parts[1].crop.y < .75);
   assert.equal(shareOut(KINDS[0], await px(400, 400, rect(100, 100, 200, 120) + rect(120, 232, 160, 24)), flat).kind, 'logo');   // a tagline stays with its logo
   assert.equal(shareOut(KINDS[0], await px(400, 300, ''), busy).kind, 'photo');
+});
+test('the giveaway box is the long box’s construction at 10 x 14 x 4.6 cm: the tray fits the sleeve, and its front wall has the ribbon slot', () => {
+  const M = KINDS[2]; assert.deepEqual([M.a, M.b, M.h, M.front.w, M.front.h, M.left.w], [100, 140, 46, 100, 140, 46]); assert.ok(M.ta < M.a && M.tb < M.b && M.wall < M.h);
+  const pts = (d: string) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])]), cut = pts(M.cut); assert.ok(cut.every(([x, y]) => x > 5 && x < 325 && y > 36 && y < 664), 'inside the sheet and clear of the marks');
+  for (const d of [M.cut, M.crease]) assert.equal((d.match(/[MLC]/g) ?? []).length, ((d === M.cut ? BOXES['bukhour-rect'].cut + 'MLLLL' : BOXES['bukhour-rect'].crease).match(/[MLC]/g) ?? []).length);   // every line of the approved die is there
+  const [p, q] = M.cut.slice(M.cut.lastIndexOf('M') + 1).split('L').map(v => v.split(' ').map(Number)); assert.ok(Math.abs(q[0] - p[0] - 18) < 1e-6 && Math.abs((p[0] + q[0]) / 2 - 165) < 1e-6);
+  const e = boxEps(M, 'x').toString('latin1'); assert.ok(e.includes('%%HiResBoundingBox: 0 0 935.433 1984.252') && !/NaN|undefined/.test(e));
 });

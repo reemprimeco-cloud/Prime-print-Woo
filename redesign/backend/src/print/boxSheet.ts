@@ -1,5 +1,5 @@
 /**
- * The print file, the cut files and the proof of a bukhour box, one box on each sheet, as in the shop's own print examples: the sleeve and the tray at the
+ * The print file, the cut files and the proof of a sliding box, one box on each sheet, as in the shop's own print examples: the sleeve and the tray at the
  * same places, CMYK, 300 DPI, actual size, with the marks of the sheet. The EPS is the shop's die at the size of the whole sheet (spot colours CutContour
  * and Crease) with the L marks; the square box also has the shop's DXF, byte for byte.
  */
@@ -16,9 +16,10 @@ import { toRgb } from './cardDesign.ts';
 const zip = promisify(deflate) as (b: Buffer, o?: object) => Promise<Buffer>;
 const PT = 72 / 25.4, X = (v: number) => n(v * PT), Y = (M: BoxModel, v: number) => n((M.sheet.h - v) * PT);
 /** The marks of the templates. 33 x 48: dots 10 mm across, and L marks with 10 mm arms, 0.5 mm thick. 33 x 70: L marks with 20 mm arms, 1 mm thick, and the word "top". */
+const LONG = { dots: [] as number[][], x: [14.5, 315.5], y: [14.499, 685.5], arm: 20.002, thick: 0.998, label: [60, 690], top: { x: 136.27, y: 24.46, k: 64.386 / 42.5197 } };
 const SHEETS = {
   'bukhour': { dots: [[10, 20], [320, 20], [10, 460], [319.87, 460]], x: [19.749, 310.25], y: [19.749, 460.252], arm: 10.001, thick: 0.5, label: [60, 22], top: null },
-  'bukhour-rect': { dots: [] as number[][], x: [14.5, 315.5], y: [14.499, 685.5], arm: 20.002, thick: 0.998, label: [60, 690], top: { x: 136.27, y: 24.46, k: 64.386 / 42.5197 } },
+  'bukhour-rect': LONG, 'slide-10x14': LONG,
 };
 const ells = (M: BoxModel) => { const { x: [L0, L1], y: [T0, T1], arm, thick } = SHEETS[M.kind]; return ([[L0, T0, 1, 1], [L1, T0, -1, 1], [L0, T1, 1, -1], [L1, T1, -1, -1]] as const).map(([x, y, a, b]) => [[x, y], [x + a * arm, y], [x + a * arm, y + b * thick], [x + a * thick, y + b * thick], [x + a * thick, y + b * arm], [x, y + b * arm]].map(([p, q], i) => `${X(p)} ${Y(M, q)} ${i ? 'l' : 'm'}`).join(' ') + ' h').join('\n'); };
 const dots = (M: BoxModel) => SHEETS[M.kind].dots.map(([x, y]) => { const r = 5, k = r * 0.5522847498, p = (a: number, b: number) => `${X(a)} ${Y(M, b)}`; return `${p(x + r, y)} m ${p(x + r, y + k)} ${p(x + k, y + r)} ${p(x, y + r)} c ${p(x - k, y + r)} ${p(x - r, y + k)} ${p(x - r, y)} c ${p(x - r, y - k)} ${p(x - k, y - r)} ${p(x, y - r)} c ${p(x + k, y - r)} ${p(x + r, y - k)} ${p(x + r, y)} c h`; }).join('\n');

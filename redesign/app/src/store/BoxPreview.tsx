@@ -30,7 +30,7 @@ async function part(M: BoxModel, side: BoxSide, turn: BoxTurn, a: Opened, crop: 
   return { ...await open(M, side, turn, c.toDataURL('image/png'), { w: r.w * crop.w, h: r.h * crop.h, vector: r.vector, pages: r.pages }), crop };
 }
 
-/** The bukhour boxes: the logo on the front of the sleeve, a pattern on its two narrow sides, the contact details on its back, over one colour, and a plain tray. What is approved here is what the sheet is printed from. */
+/** The sliding boxes: the logo on the front of the sleeve, a pattern on its two narrow sides, the contact details on its back, over one colour, and a plain tray. What is approved here is what the sheet is printed from. */
 export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange: (a: CardArt) => void }) {
   const { t } = useLang(), M = BOXES[kind], flatAt = { k: 1220 / M.sheet.w, x: 0, y: M.sleeve.y - 15, w: M.sheet.w, h: M.tray.y + M.tray.h - M.sleeve.y + 19 };
   const [all, setAll] = useState<Partial<Record<BoxSide, Design>>>({});
@@ -38,11 +38,11 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
   const [one, setOne] = useState(false);   // one file, shared out over the box by us
   const [said, setSaid] = useState('');
   const [show, setShow] = useState<'box' | 'flat'>('box');
-  const [turn, setTurn] = useState<BoxTurn>(0);
+  const [turn, setTurn] = useState<BoxTurn>(M.first ?? 0);
   const [bg, setBg] = useState<'auto' | string>('auto');
   const [tray, setTray] = useState<'auto' | string>('auto');
   const [look, setLook] = useState<BoxLook | ''>('open');
-  const [view, setView] = useState<BoxView>(boxLook('open', 0));
+  const [view, setView] = useState<BoxView>(boxLook('open', M.first ?? 0));
   const [ok, setOk] = useState(false);
   const [err, setErr] = useState('');
   const input = useRef<HTMLInputElement>(null), box = useRef<HTMLCanvasElement>(null), flat = useRef<HTMLCanvasElement>(null), strip = useRef<HTMLCanvasElement | null>(null), small = useRef<HTMLCanvasElement | null>(null);

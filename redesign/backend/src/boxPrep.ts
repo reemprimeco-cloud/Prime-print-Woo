@@ -14,7 +14,7 @@ export type BoxResult = { status: 'made'; files: string[]; sheets: number; perSh
 type Art = { id: number; storage_key: string; original_name: string; expires_at: Date; meta: { side?: BoxSide } | null };
 
 /**
- * The print PDF, the cut files and the proof of one line of bukhour boxes. Files attached from the product page are placed as the customer approved; a file
+ * The print PDF, the cut files and the proof of one line of sliding boxes. Files attached from the product page are placed as the customer approved; a file
  * sent any other way goes on the front like the example and is marked "not approved". Safe to call again: the earlier set is replaced. Never throws.
  */
 export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: number): Promise<BoxResult> {
@@ -30,7 +30,7 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
     const model = BOXES[it.box];
     const arts = (await pool.query<Art>("SELECT id, storage_key, original_name, expires_at, meta FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' AND purged_at IS NULL ORDER BY id", [itemId])).rows;
     first = arts[0]; if (!first) return { status: 'skipped', reason: 'The artwork is no longer stored' };
-    const side = (s: BoxSide) => arts.filter(a => a.meta?.side === s).at(-1), d = it.config?.design, front = side('front'), approved = !!d && !!front, turn = (approved && d!.turn) || 0;
+    const side = (s: BoxSide) => arts.filter(a => a.meta?.side === s).at(-1), d = it.config?.design, front = side('front'), approved = !!d && !!front, turn = (approved ? d!.turn : BOXES[it.box].first) ?? 0;
     const todo: { side: BoxSide; art: Art; plan: FacePlan | null }[] = [{ side: approved && d!.front.flat ? 'base' : 'front', art: approved ? front! : arts.at(-1)!, plan: approved ? d!.front : null }];
     if (approved) for (const k of ['base', 'sides', 'back'] as const) { const p = d![k]; if (!p) continue; const a = p.same ? front : side(k); if (!a) return await note('skipped', 'Waiting for the other designs'); todo.push({ side: k, art: a, plan: p }); }
     first = todo[0].art;
@@ -38,7 +38,7 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
     for (const t of todo) {
       const raw = cache.get(t.art.id) ?? await store.read(t.art.storage_key, MAX_SOURCE_BYTES); if (!raw) throw new CardError('The artwork is missing or larger than 60 MB'); cache.set(t.art.id, raw);
       const o = await open(raw, t.art.original_name, t.plan?.page ?? 1); let p = t.plan;
-      if (!p) { const e = await edgeOf(o), k = 400 / Math.max(o.w, o.h), ink = inkBox(await pixels(await o.png(Math.max(4, Math.round(o.w * k)))), e), s = boxStart(model, 'front', 0, e, o.w, o.h, ink); p = { ...boxPlace(model, 'front', 0, o.w, o.h, ink, s.zoom, s.dx, s.dy), bg: e.c }; bg = e.c; }
+      if (!p) { const e = await edgeOf(o), k = 400 / Math.max(o.w, o.h), ink = inkBox(await pixels(await o.png(Math.max(4, Math.round(o.w * k)))), e), s = boxStart(model, 'front', turn, e, o.w, o.h, ink); p = { ...boxPlace(model, 'front', turn, o.w, o.h, ink, s.zoom, s.dx, s.dy), bg: e.c }; bg = e.c; }
       const crop = p.crop, width = Math.max(1, Math.round(p.w / 25.4 * CARD_DPI / (crop?.[2] ?? 1))); if (width > 14_000 || width * width * o.h / o.w > 120_000_000) throw new CardError('The design is enlarged too much');
       let image = await o.png(width);
       if (crop) {   // one file shared out over the box: this face takes its own part
