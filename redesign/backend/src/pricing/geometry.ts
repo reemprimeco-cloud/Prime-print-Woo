@@ -3,10 +3,12 @@
  * Nothing here is a cost or a margin, so the storefront preview may import it. Prices and cost rates are in
  * stickers.ts, which is server only.
  */
+import { bleedFor, cardLayout } from '../print/cardLayout.ts';
+
 export const PAPER_SHEET = { w: 26, h: 62, spacing: 0.2 };   // usable printing area, cm
 export const PP_SHEET = { w: 82, h: 32, spacing: 0.2 };
 export const UV_ROLL = { w: 60, spacing: 0.5 };               // roll width, cm
-export const DIECUT_SHEET = { w: 31, h: 46, gap: 0.1, fullW: 33, fullH: 48 };   // printable area of the 33 × 48 sheet (1 cm margin), cm
+export const DIECUT_SHEET = { w: 31, h: 46, gap: 0.3, fullW: 33, fullH: 48 };   // printable area of the 33 × 48 sheet (1 cm margin), cm
 
 /**
  * Where the pieces sit. Same maths as the prices above (the preview and the charge cannot disagree).
@@ -25,17 +27,18 @@ export type Nesting = {
   rotated?: boolean;  // die-cut: the pieces are turned 90° because that fits more on the sheet (w and h above are already swapped)
 };
 
-/** Die-cut cards: the better of the card as entered and turned 90°. Mirrors prime_diecut_nest(). */
+/**
+ * Die-cut cards: how many really come out of one sheet, upright or turned, with the bleed around each piece and the shop's cutting marks. The price,
+ * the picture on the product page, the job ticket and the print file all count the same sheet.
+ */
 export function diecutFit(w: number, h: number) {
-  const k = DIECUT_SHEET;
-  const tryIt = (a: number, b: number) => {
-    const cols = Math.floor(k.w / (a + k.gap)), rows = Math.floor(k.h / (b + k.gap));
-    return cols < 1 || rows < 1 ? null : { cols, rows, yield: cols * rows };
-  };
+  const l = cardLayout({ w: w * 10, h: h * 10, bleed: bleedFor('') }, 1);
+  if (l) return { cols: l.cols, rows: l.rows, yield: l.perSheet, rotated: l.rotated };
+  // a card nearly as big as the sheet leaves no room for the marks: one or two to a sheet, prepared by hand
+  const k = DIECUT_SHEET, tryIt = (a: number, b: number) => { const cols = Math.floor(k.w / (a + k.gap)), rows = Math.floor(k.h / (b + k.gap)); return cols < 1 || rows < 1 ? null : { cols, rows, yield: cols * rows }; };
   const normal = tryIt(w, h), turned = tryIt(h, w);
   if (normal && (!turned || turned.yield <= normal.yield)) return { ...normal, rotated: false };
-  if (turned) return { ...turned, rotated: true };
-  return null;
+  return turned ? { ...turned, rotated: true } : null;
 }
 
 export function nestSticker(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards', w: number, h: number, qty: number): Nesting {

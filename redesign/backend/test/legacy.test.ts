@@ -1,5 +1,6 @@
 // The live theme's own PHP calculators are the reference (golden data: test/fixtures/legacy-calculators.json,
 // regenerate with `php test/gen-legacy-fixtures.php`). The new engine must charge exactly what the live site charges.
+import { cardLayout } from '../src/print/cardLayout.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -65,9 +66,9 @@ test('nesting geometry agrees with the prices (same pieces per sheet, same sheet
   for (const x of gold.uvdtf as Row[]) { const n = nestSticker('uv_dtf', x.w, x.h, x.qty); assert.equal(n.sheetH, x.r.sheet_length_cm); }
 });
 
-test('die-cut cards match the live calculator, including rotation, the 50-piece minimum and the 5 KWD floor', async () => {
+test('die-cut cards: the old formula, minimum and floor, on the number of pieces that really fit with bleed and cutting marks', async () => {
   const { nestSticker } = await import('../src/pricing/index.ts');
-  let priced = 0, refused = 0, rotated = 0;
+  let priced = 0, refused = 0, rotated = 0, same = 0;
   for (const x of gold.diecut as { w: number; h: number; qty: number; lam: string; sides: string; r: Record<string, number | boolean> }[]) {
     const input = { productId: 1, qty: x.qty, diecut: { w: x.w, h: x.h, lamination: x.lam as '' | 'matt' | 'gloss', sides: x.sides as 'single' | 'double' } };
     const fits = (x.r.yield as number) >= 1;
@@ -76,11 +77,13 @@ test('die-cut cards match the live calculator, including rotation, the 50-piece 
       refused++; continue;
     }
     const got = priceLine(prod('diecut_cards'), input);
-    assert.equal(got.total, x.r.total, `${x.w}x${x.h} qty ${x.qty} ${x.lam} ${x.sides}`);
-    const n = nestSticker('diecut_cards', x.w, x.h, x.qty);
-    assert.deepEqual([n.slots, n.cols, n.rows, n.sheets, !!n.rotated], [x.r.yield, x.r.cols, x.r.rows, x.r.sheets, x.r.rotated]);
+    const n = nestSticker('diecut_cards', x.w, x.h, x.qty), real = cardLayout({ w: x.w * 10, h: x.h * 10, bleed: 1.5 }, x.qty);
+    if (real) assert.deepEqual([n.slots, n.cols, n.rows, n.sheets, !!n.rotated], [real.perSheet, real.cols, real.rows, real.sheets, real.rotated]);   // the price counts the sheet the print file is laid out on
+    assert.equal((got.detail as { sheets: number }).sheets, n.sheets);
+    if (n.sheets === x.r.sheets) { assert.equal(got.total, x.r.total, `${x.w}x${x.h} qty ${x.qty} ${x.lam} ${x.sides}`); same++; }        // same sheets: exactly the old price
+    else assert.ok(n.sheets > (x.r.sheets as number) && got.total >= (x.r.total as number), `${x.w}x${x.h} qty ${x.qty}`);                    // more sheets: never cheaper
     if (x.r.rotated) rotated++;
     priced++;
   }
-  assert.ok(priced > 300 && refused > 50 && rotated > 10, JSON.stringify({ priced, refused, rotated }));
+  assert.ok(priced > 300 && refused > 50 && rotated > 10 && same > 50, JSON.stringify({ priced, refused, rotated, same }));
 });
