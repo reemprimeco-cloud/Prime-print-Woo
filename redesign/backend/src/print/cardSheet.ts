@@ -10,18 +10,18 @@
 import { deflate } from 'node:zlib';
 import { promisify } from 'node:util';
 import { rgbToCmyk } from '../iccCmyk.ts';
+import { MARK_ROOM, SHEET, cardLayout, type SheetLayout } from './cardLayout.ts';
+export { SHEET, cardLayout, type SheetLayout };
 
 const zip = promisify(deflate) as (b: Buffer, o?: object) => Promise<Buffer>;
-export const SHEET = { w: 330, h: 480, margin: 10 };   // mm; the press prints inside the margin
 export const CARD_DPI = 300;
-const BLACK_L = 11.9, MARK_R = 2.5, MARK_AT = 13.5, MARK_ROOM = 17, PT = 72 / 25.4, K = 0.5522847498;
+const BLACK_L = 11.9, MARK_R = 2.5, MARK_AT = 13.5, PT = 72 / 25.4, K = 0.5522847498;
 
 export type CardShape = 'rect' | 'rounded' | 'tag' | 'arch' | 'oval';
 /** Millimetres. `hole`: diameter and the distance of its centre from the top edge. */
 export type CardSpec = { w: number; h: number; shape: CardShape; bleed: number; hole?: { d: number; top: number } | null };
 /** One side as approved: the picture's place in mm from the top left corner of the finished card, over a flat colour that runs to the bleed. */
 export type CardFace = { image: Buffer; x: number; y: number; w: number; h: number; background: string };
-export type SheetLayout = { cols: number; rows: number; perSheet: number; sheets: number; rotated: boolean; x: number; y: number; cellW: number; cellH: number };
 export class CardError extends Error {}
 
 type P = [number, number];
@@ -46,24 +46,6 @@ export function cardOutline(s: CardSpec): Seg[] {
   return [{ t: 'M', p: [r, 0] }, L(w - r, 0), { t: 'C', a: [w - q, 0], b: [w, q], p: [w, r] }, ...bottom, L(0, r), { t: 'C', a: [0, q], b: [q, 0], p: [r, 0] }, { t: 'Z' }];
 }
 const cutLines = (s: CardSpec): Seg[] => [...cardOutline(s), ...(s.hole ? ellipse(s.w / 2, s.hole.top, s.hole.d / 2, s.hole.d / 2) : [])];
-
-/** As many as fit, upright or turned, each with its full bleed, leaving one free band for the registration marks. */
-export function cardLayout(s: Pick<CardSpec, 'w' | 'h' | 'bleed'>, qty: number): SheetLayout | null {
-  const aw = SHEET.w - 2 * SHEET.margin, ah = SHEET.h - 2 * SHEET.margin;
-  const best = (rotated: boolean) => {
-    const cw = (rotated ? s.h : s.w) + 2 * s.bleed, ch = (rotated ? s.w : s.h) + 2 * s.bleed;
-    const C = Math.floor(aw / cw + 1e-9), R = Math.floor(ah / ch + 1e-9); let top: SheetLayout | null = null;
-    for (const [cols, rows] of [[C, R], [C - 1, R], [C, R - 1]]) {
-      if (cols < 1 || rows < 1) continue;
-      const x = (SHEET.w - cols * cw) / 2, y = (SHEET.h - rows * ch) / 2;
-      if (x < MARK_ROOM && y < MARK_ROOM) continue;
-      if (!top || cols * rows > top.perSheet) top = { cols, rows, perSheet: cols * rows, sheets: Math.ceil(Math.max(1, qty) / (cols * rows)), rotated, x, y, cellW: cw, cellH: ch };
-    }
-    return top;
-  };
-  const a = best(false), b = best(true);
-  return a && (!b || b.perSheet <= a.perSheet) ? a : b;
-}
 
 const n = (v: number) => (Math.round(v * 1000) / 1000).toString();
 /** Every cut line on the sheet, in mm from its top left corner. */

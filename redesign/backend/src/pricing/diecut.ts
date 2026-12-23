@@ -1,4 +1,5 @@
 import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
+import { priceCard, type CardConfig } from './cardPrice.ts';
 import { DIECUT_SHEET, diecutFit } from './geometry.ts';
 
 /**
@@ -17,9 +18,18 @@ const MAX_QTY = 1_000_000;
 
 export function priceDiecut(p: CatalogProduct, input: LineInput): PricedLine {
   const c = { ...DIECUT, ...(p.pricingConfig as Partial<DiecutConfig>) };
-  const d = input.diecut;
+  const d = input.diecut, card = (p.pricingConfig as { card?: CardConfig }).card;   // tags and bookmarks: fixed size, own price list
   if (!d) throw new PricingError('BAD_SIZE', 'Size is required', 'diecut');
   if (!(Number.isFinite(d.w) && d.w >= 0.1) || !(Number.isFinite(d.h) && d.h >= 0.1)) throw new PricingError('BAD_SIZE', 'Enter a width and height of at least 0.1 cm', 'size');
+  if (card) {
+    const lam = d.lamination ?? '', sides = d.sides ?? 'single';
+    if (!['', 'matt', 'gloss'].includes(lam)) throw new PricingError('UNKNOWN_VALUE', `Unknown lamination "${lam}"`, 'lamination');
+    if (!['single', 'double'].includes(sides)) throw new PricingError('UNKNOWN_VALUE', `Unknown sides "${sides}"`, 'sides');
+    if (Math.abs(d.w * 10 - card.w) > 0.01 || Math.abs(d.h * 10 - card.h) > 0.01) throw new PricingError('BAD_SIZE', `This product is ${card.w} × ${card.h} mm`, 'size');
+    const r = priceCard(card, { qty: input.qty, sides, lamination: !!lam });
+    if (!r.ok) throw new PricingError('BAD_QTY', r.code === 'MIN_QTY' ? `Minimum order is ${card.minQty} pieces` : r.code === 'TOO_MANY' ? 'Ask us for a quote for this quantity' : 'Enter a whole number of pieces', 'qty');
+    return { productId: p.id, qty: input.qty, total: r.total, unit: r.total / input.qty, lines: [], detail: { yield: r.perSheet, sheets: r.sheets, shape: card.shape } };
+  }
   if (!Number.isInteger(input.qty) || input.qty > MAX_QTY) throw new PricingError('BAD_QTY', 'Enter a whole number of pieces', 'qty');
   if (input.qty < c.minQty) throw new PricingError('BAD_QTY', `Minimum order is ${c.minQty} pieces`, 'qty');
   const lam = d.lamination ?? '', sides = d.sides ?? 'single';

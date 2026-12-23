@@ -14,6 +14,7 @@ import { QuoteButton, type QuoteLine } from './Quote';
 import { DEEMA_MIN } from '../../shared/config';
 import { A, Carousel, Deema, Price, ProductCard, Segmented, SaleBubble } from '../ui';
 import BagCalculator, { type BagResult } from '../BagCalculator';
+import CardCalculator from '../CardCalculator';
 import StickerCalculator, { type StickerResult } from '../StickerCalculator';
 import { useStore, type CartLine } from '../state';
 
@@ -221,7 +222,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             {single ? (kind === 'digital'
               ? <div className="info-card"><FileDown size={20} /><div><b>{t('Instant download', 'تحميل فوري')}</b><p className="muted small">{t(`You get the download link on the order page right after payment. Valid for ${p.digital?.expiryDays ?? 30} days, up to ${p.digital?.downloadLimit ?? 5} downloads. Nothing is printed or delivered.`, `يظهر رابط التحميل في صفحة الطلب مباشرة بعد الدفع، وهو صالح ${p.digital?.expiryDays ?? 30} يوماً وحتى ${p.digital?.downloadLimit ?? 5} مرات تحميل. لا طباعة ولا توصيل.`)}</p></div></div>
               : <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div><div className="stepper-q" role="group" aria-label={t('Quantity', 'الكمية')}><button type="button" className="btn ghost sm" aria-label={t('Less', 'أقل')} disabled={qty1 <= 1} onClick={() => setQty1(q => Math.max(1, q - 1))}>−</button><b className="num" aria-live="polite">{qty1}</b><button type="button" className="btn ghost sm" aria-label={t('More', 'أكثر')} disabled={qty1 >= 99} onClick={() => setQty1(q => Math.min(99, q + 1))}>+</button></div></div>)
-            : calc ? <StickerCalculator key={p.id} model={calc} onChange={setSt} /> : isBag ? <BagCalculator onChange={setBag} /> : <>
+            : p.card ? <CardCalculator key={p.id} card={p.card} onChange={setSt} /> : calc ? <StickerCalculator key={p.id} model={calc} onChange={setSt} /> : isBag ? <BagCalculator onChange={setBag} /> : <>
             <div className="cfg" role="list">
               {p.options.map(o => {
                 // a ready-made design with several looks: show every look at once, so the customer sees what they can pick

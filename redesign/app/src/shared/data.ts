@@ -61,6 +61,7 @@ export type Product = {
   /** "Upload my file" and "Send it later" offered (missing = on). All three off: no design step. */
   upload?: boolean; later?: boolean;
   /** Size-and-quantity calculators priced on the server from the live site's own formulas. */
+  card?: import('../../../backend/src/pricing/cardPrice.ts').CardConfig;   // tags and bookmarks: fixed size with its own price per sheet
   calc?: 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards';
   /** published: in the store. draft: being prepared. private: finished but hidden (for example a seasonal product). Hidden products cannot be bought. */
   status: 'published' | 'draft' | 'private';

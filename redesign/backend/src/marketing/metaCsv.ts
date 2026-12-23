@@ -80,7 +80,7 @@ export async function metaCatalogRows(db: Db): Promise<FeedReport> {
 
     // Price: what the product page opens with, at the smallest quantity.
     let price: number | null = null, sale: number | null = null, starting = false, note = '';
-    const calc = CALC_DEFAULTS[p.pricingModel];
+    const calc = p.card ? { qty: p.card.minQty, input: { diecut: { w: p.card.w / 10, h: p.card.h / 10, sides: 'single' as const, shape: p.card.shape } }, note: `${p.card.minQty} pieces, one side` } : CALC_DEFAULTS[p.pricingModel];
     try {
       if (calc) {
         const l = priceLine(catalog.get(p.id), { productId: p.id, qty: calc.qty, ...calc.input } as LineInput);

@@ -5,6 +5,7 @@ import { defaultSelection, img, onSale, priceOf, products, type Product, type Se
 import { useLang, useMoney, type L10n } from '../../shared/i18n';
 import { go } from '../../shared/router';
 import BagCalculator, { type BagResult } from '../BagCalculator';
+import CardCalculator, { cardInitial } from '../CardCalculator';
 import StickerCalculator, { stickerInitial, type StickerResult } from '../StickerCalculator';
 import { useStore, type CartLine, type ReorderResponse } from '../state';
 import { UPLOAD_MAX_MB, limitLabel, shrinkToHeight } from '../uploadArtwork';
@@ -43,6 +44,7 @@ function Editor({ row, onChange }: { row: Row; onChange: (e: Row['edit']) => voi
   const fee = extrasFee(p, api0.extras), exSpec = extrasSpec(p, api0.extras);
   const keepExtras = api0.extras ? { extras: api0.extras } : {};
 
+  if (p.card) return <CardCalculator card={p.card} initial={cardInitial(api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: r.spec, api: r.api, valid: r.valid, error: r.error })} />;
   if (p.calc) return <StickerCalculator model={p.calc} initial={stickerInitial(p.calc, api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: r.spec, api: r.api, valid: r.valid, error: r.error })} />;
   if (p.bag || p.slug === 'paper-bags') return <BagCalculator initial={{ ...(api0.bag as object | undefined), qty: from.qty }} onChange={(b: BagResult) => onChange({
     total: onSale(p, b.total), qty: b.qty, spec: [`${b.input.w} × ${b.input.h} × ${b.input.d} cm`, b.paper.label, b.handle.label], valid: b.valid && !b.quote, error: b.valid && !b.quote ? undefined : t('Check the bag size and quantity.', 'راجع مقاس الكيس والكمية.'),

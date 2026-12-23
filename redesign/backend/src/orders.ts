@@ -139,7 +139,7 @@ async function loadCoupon(db: Db, code: string, customerId: number | null, email
 const couponId = async (db: Db, code: string) => (await db.query<{ id: number }>('SELECT id FROM coupons WHERE code = $1', [code])).rows[0]?.id ?? null;
 
 type Two = { en: string; ar: string };
-const SHAPE_L: Record<string, Two> = { rectangle: { en: 'Rectangle', ar: 'مستطيل' }, square: { en: 'Square', ar: 'مربع' }, round: { en: 'Round', ar: 'دائري' }, circle: { en: 'Circle', ar: 'دائرة' }, star: { en: 'Star', ar: 'نجمة' }, heart: { en: 'Heart', ar: 'قلب' }, hexagon: { en: 'Hexagon', ar: 'سداسي' }, triangle: { en: 'Triangle', ar: 'مثلث' }, custom: { en: 'Custom shape', ar: 'شكل خاص' } };
+const SHAPE_L: Record<string, Two> = { rectangle: { en: 'Rectangle', ar: 'مستطيل' }, square: { en: 'Square', ar: 'مربع' }, round: { en: 'Round', ar: 'دائري' }, circle: { en: 'Circle', ar: 'دائرة' }, star: { en: 'Star', ar: 'نجمة' }, tag: { en: 'Tag', ar: 'تاق' }, bookmark: { en: 'Bookmark', ar: 'بوك مارك' }, heart: { en: 'Heart', ar: 'قلب' }, hexagon: { en: 'Hexagon', ar: 'سداسي' }, triangle: { en: 'Triangle', ar: 'مثلث' }, custom: { en: 'Custom shape', ar: 'شكل خاص' } };
 const PAPER_L: Record<string, Two> = { p230: { en: '230gsm', ar: '230 غم' }, p250: { en: '250gsm', ar: '250 غم' } };
 const HANDLE_L: Record<string, Two> = { twisted: { en: 'Twisted paper', ar: 'حبل ورقي ملفوف' }, flat: { en: 'Flat paper', ar: 'مقبض ورقي مسطح' }, ribbon: { en: 'Ribbon', ar: 'شريطة' } };
 const said = (m: Record<string, Two>, k: string): Two => m[k] ?? { en: k, ar: k };

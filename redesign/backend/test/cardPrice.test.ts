@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { maxCards, priceCard, priceDiecut, type CardConfig } from '../src/pricing/index.ts';
+import { productionInfo } from '../src/production.ts';
+
+const perSheet = { single: { none: [2.5, 1.75, 1.225], lam: [2.535, 1.785, 1.26] }, double: { none: [2.581, 1.831, 1.306], lam: [2.651, 1.901, 1.376] } };
+const tag: CardConfig = { shape: 'tag', w: 51, h: 89, minQty: 50, upTo: [5, 15, 30], perSheet }, mark: CardConfig = { ...tag, shape: 'bookmark', w: 50, h: 150 };
+const total = (c: CardConfig, qty: number, sides: 'single' | 'double' = 'single', lamination = false) => { const r = priceCard(c, { qty, sides, lamination }); return r.ok ? r.total : r.code; };
+
+test("the price list's own examples", () => {
+  for (const [c, q] of [[tag, 100], [mark, 50]] as const) assert.deepEqual([total(c, q), total(c, q, 'single', true), total(c, q, 'double'), total(c, q, 'double', true)], [10, 10.14, 10.324, 10.604]);
+  assert.deepEqual([total(tag, 50), total(tag, 250), total(tag, 750), total(mark, 480)], [5, 17.5, 36.75, 36.75]);
+});
+test('limits: 50 pieces at least, and above the last band a quote', () => {
+  assert.deepEqual([total(tag, 49), total(tag, 751), total(tag, 0), total(tag, 60.5), maxCards(tag), maxCards(mark)], ['MIN_QTY', 'TOO_MANY', 'QTY', 'QTY', 750, 480]);
+});
+test('a bigger order never costs less than a smaller one', () => {
+  for (const c of [tag, mark]) for (const s of ['single', 'double'] as const) for (const lam of [false, true]) {
+    let before = 0; for (let q = c.minQty; q <= maxCards(c); q++) { const n = total(c, q, s, lam) as number; assert.ok(n >= before, `${c.shape} ${s} ${lam} ${q}: ${n} < ${before}`); before = n; }
+  }
+});
+test('the server charges the list and refuses another size; the job shows the same sheets', () => {
+  const p = { id: 1, pricingConfig: { card: tag } } as never, line = (over: object, qty = 100) => ({ productId: 1, qty, diecut: { w: 5.1, h: 8.9, sides: 'double', lamination: 'matt', shape: 'tag', ...over } }) as never;
+  assert.equal(priceDiecut(p, line({})).total, 10.604);
+  assert.throws(() => priceDiecut(p, line({ w: 3 })), /51 × 89/); assert.throws(() => priceDiecut(p, line({}, 20)), /Minimum/); assert.throws(() => priceDiecut(p, line({ sides: 'x' })), /sides/);
+  assert.deepEqual([productionInfo('diecut_cards', { diecut: { w: 5.1, h: 8.9, shape: 'tag' } }, 100)!.sheets, productionInfo('diecut_cards', { diecut: { w: 5, h: 15, shape: 'bookmark' } }, 50)!.sheets], [4, 4]);
+});

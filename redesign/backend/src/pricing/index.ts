@@ -5,3 +5,4 @@ export * from './cart.ts';
 export * from './stickers.ts';
 export * from './geometry.ts';
 export * from './diecut.ts';
+export * from './cardPrice.ts';
