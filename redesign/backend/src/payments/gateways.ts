@@ -70,7 +70,7 @@ async function upaymentsStatus(f: Fetcher, k: UPaymentsKeys, path: string): Prom
   const waiting = String(t.status ?? '').toUpperCase() === 'PENDING';   // the customer is still on the payment page: UPayments already says NOT CAPTURED
   return {
     paid: result === 'CAPTURED', failed: !waiting && ['NOT CAPTURED', 'CANCELED', 'CANCELLED', 'FAILED', 'DENIED', 'DECLINED', 'HOST TIMEOUT'].includes(result),
-    amount: t.total_price != null ? Number(t.total_price) : undefined, reference: t.merchant_requested_order_id ?? t.reference, raw: { result, track_id: t.track_id, payment_type: t.payment_type, tran_id: t.tran_id },
+    amount: t.total_price != null ? Number(t.total_price) : undefined, reference: t.merchant_requested_order_id ?? t.reference, raw: { result, charged: t.total_price, track_id: t.track_id, payment_type: t.payment_type, tran_id: t.tran_id },
   };
 }
 

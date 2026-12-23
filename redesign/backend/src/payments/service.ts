@@ -85,7 +85,11 @@ export async function confirmPayment(pool: Pool, settings: Settings, cfg: Paymen
   if (!pay || pay.gateway !== gateway || !verdict.reference.startsWith(`${pay.number}-${pay.id}-`)) return { result: 'pending' };
   if (claim.orderNumber && claim.orderNumber !== pay.number) return { result: 'pending' };
   if (verdict.paid) {
-    if (verdict.amount == null || Math.abs(verdict.amount - Number(pay.amount)) > 0.0005) return { result: 'pending' };   // an amount that does not match is never accepted
+    // Apple Pay KNET charges in steps of 10 fils (15.186 is charged as 15.190), so a difference under 10 fils is the same amount. Anything more is never accepted.
+    if (verdict.amount == null || !(Math.abs(verdict.amount - Number(pay.amount)) < 0.0095)) {
+      console.error('payment amount does not match', pay.number, gateway, 'charged', verdict.amount, 'expected', Number(pay.amount));
+      return { result: 'pending' };
+    }
     await withTx(pool, db => settleFromGateway(db, pay.order_id, gateway, verdict.raw));
     return { result: 'paid', orderId: pay.order_id };
   }

@@ -156,6 +156,19 @@ test('a customer who paid and closed the page is found by the scheduled check; o
   assert.equal((await pool!.query("SELECT count(*)::int AS n FROM order_events WHERE order_id = $1 AND kind = 'payment_received'", [o.orderId])).rows[0].n, 1);
 });
 
+test('Apple Pay KNET rounds to 10 fils: that is still our amount, 10 fils off is not', { skip }, async () => {
+  const o = await newOrder('knet');
+  await pool!.query('UPDATE orders SET subtotal = subtotal + 15.186 - total, total = 15.186, charge_total = 15.186 WHERE id = $1', [o.orderId]);
+  await pool!.query('UPDATE payments SET amount = 15.186, amount_kwd = 15.186 WHERE order_id = $1', [o.orderId]);
+  pendingAmount = 15.186; await startPay(o); remote.upStatus = 'CAPTURED';
+  const back = (track: string) => app.request(`/payments/upayments/return?order=${o.number}&token=${o.accessToken}&track_id=${track}`);
+  for (const wrong of [15.176, 15.196, 5.19]) { remote.upAmount = wrong; await back('round-track-01'); assert.equal((await stageOf(o.orderId)).pay, 'pending', String(wrong)); }
+  remote.upAmount = 15.19;
+  assert.match((await back('round-track-02')).headers.get('location')!, /\/paid$/);
+  assert.equal((await stageOf(o.orderId)).pay, 'paid');
+  remote.upAmount = null;
+});
+
 test('a webhook that arrives while UPayments is unreachable is remembered and settled by the next check', { skip }, async () => {
   const o = await newOrder('knet'); pendingAmount = o.total;
   await startPay(o);
