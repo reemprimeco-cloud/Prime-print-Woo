@@ -14,6 +14,8 @@ export const GLOSSARY: Record<string, string> = {
   'Cut each piece': 'قص كل قطعة',
   'One side': 'وجه واحد',
   'With a hole': 'مع ثقب',
+  'With background': 'مع الخلفية',
+  'Without background': 'بدون خلفية',
   'Both sides': 'وجهان',
   'Matt lamination': 'سلوفان مطفي',
   'Star': 'نجمة',

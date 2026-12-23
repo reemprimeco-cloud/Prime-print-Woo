@@ -4,14 +4,18 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { SlidersHorizontal, X, Search } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
 import { categories, fromPrice, products } from '../../shared/data';
+import { searchProducts } from '../search';
 import { A, Empty, ProductCard } from '../ui';
 import { CategoryWheel } from '../CategoryWheel';
 
 type Sort = 'popular' | 'low' | 'high' | 'fast';
 
+/** The words searched for from the header: #/shop?q=… */
+const asked = () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('q') ?? '';
+
 export default function ShopPage({ cat }: { cat?: string }) {
   const { t, tx } = useLang();
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(asked);
   const [cats, setCats] = useState<string[]>(cat ? [cat] : []);
   // the price slider reaches the dearest product, and "any" (its far end) hides nothing
   const MAXP = Math.max(60, Math.ceil(Math.max(0, ...products.filter(p => p.status === 'published').map(fromPrice)) / 10) * 10);
@@ -32,6 +36,7 @@ export default function ShopPage({ cat }: { cat?: string }) {
     const want = `#/shop${cats.length === 1 ? `/${encodeURIComponent(cats[0])}` : ''}`;
     if (location.hash.split('?')[0] !== want) history.replaceState(history.state, '', want);
   }, [cats]);
+  useEffect(() => { const on = () => { const w = asked(); if (w) { setQ(w); setCats([]); } }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);   // searching again while already in the shop
   // ...and to the same place on the page: the scroll position is kept per address for this visit
   useEffect(() => {
     const key = () => `shop-y:${location.hash.split('?')[0]}`;
@@ -47,13 +52,13 @@ export default function ShopPage({ cat }: { cat?: string }) {
   /** From the wheel: show that category and bring its products into view (they sit below the wheel, off screen on a phone). */
   const openCat = (id: string) => { setCats([id]); requestAnimationFrame(() => { const el = listRef.current; if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 84, behavior: 'smooth' }); }); };
   const list = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    const r = products.filter(p => p.status === 'published')
+    const s = q.trim(), live = products.filter(p => p.status === 'published');
+    const r = (s ? searchProducts(live, categories, s) : live)
       .filter(p => !cats.length || cats.includes(p.cat) || cats.some(id => categories.find(c => c.id === p.cat)?.parent === id))
       .filter(p => max >= MAXP || fromPrice(p) <= max)
       .filter(p => !fast || p.turnaround <= 2)
-      .filter(p => !designer || p.designer)
-      .filter(p => !s || p.name.en.toLowerCase().includes(s) || p.name.ar.includes(s));
+      .filter(p => !designer || p.designer);
+    if (s && sort === 'popular') return r;   // the closest match first
     return r.sort((a, b) => sort === 'low' ? fromPrice(a) - fromPrice(b) : sort === 'high' ? fromPrice(b) - fromPrice(a) : sort === 'fast' ? a.turnaround - b.turnaround : b.sold - a.sold);
   }, [q, cats, max, MAXP, fast, designer, sort]);
 

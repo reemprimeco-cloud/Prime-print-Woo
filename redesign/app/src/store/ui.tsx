@@ -11,6 +11,7 @@ import { go } from '../shared/router';
 import { plural } from '../shared/plural';
 import { categories, fromPrice, img, type Product, normalFrom, saleBubble } from '../shared/data';
 import { useStore } from './state';
+import SearchBox from './SearchBox';
 
 /* ---------- primitives ---------- */
 export function A({ to, children, className, onClick, ...rest }: { to: string; children: ReactNode; className?: string; onClick?: () => void } & Record<string, unknown>) {
@@ -162,6 +163,7 @@ export function Header({ route }: { route: string[] }) {
   const { t, lang, setLang } = useLang();
   const { cart, user } = useStore();
   const [open, setOpen] = useState(false);
+  const [find, setFind] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 8);
@@ -169,7 +171,7 @@ export function Header({ route }: { route: string[] }) {
     return () => removeEventListener('scroll', on);
   }, []);
   useEffect(() => { setOpen(false); }, [route.join('/')]);
-  useEffect(() => { document.body.style.overflow = open ? 'hidden' : ''; }, [open]);
+  useEffect(() => { document.body.style.overflow = open || find ? 'hidden' : ''; }, [open, find]);
   const nav = [
     { to: 'shop', l: t('Shop', 'المتجر') },
     { to: 'shop/packaging', l: t('Packaging', 'التغليف') },
@@ -182,14 +184,17 @@ export function Header({ route }: { route: string[] }) {
     <>
       <header className={`hdr ${scrolled ? 'scrolled' : ''}`}>
         <div className="wrap hdr-in">
+          <div className="hdr-start">
           {['', 'shop', 'cart', 'account', 'account/orders', 'about'].includes(cur) || cur.startsWith('shop/') ? <button type="button" className="icon-btn only-m" onClick={() => setOpen(true)} aria-label={t('Menu', 'القائمة')} aria-expanded={open}><Menu size={20} /></button>
-            : <button type="button" className="icon-btn only-m hdr-back" onClick={() => { if (window.history.length > 1) window.history.back(); else location.hash = '#/'; }} aria-label={t('Back', 'رجوع')}><ChevronLeft size={26} className="flip" /></button>}
+              : <button type="button" className="icon-btn only-m hdr-back" onClick={() => { if (window.history.length > 1) window.history.back(); else location.hash = '#/'; }} aria-label={t('Back', 'رجوع')}><ChevronLeft size={26} className="flip" /></button>}
+            <button type="button" className="icon-btn" onClick={() => setFind(true)} aria-label={t('Search', 'بحث')}><Search size={20} /></button>
+          </div>
           <A to="" className="hdr-logo" aria-label="Prime Printing Co."><Logo /></A>
           <nav className="hdr-nav only-d" aria-label={t('Main', 'الرئيسية')}>
             {nav.map(n => <A key={n.to} to={n.to} className={cur === n.to ? 'on' : ''}>{n.l}</A>)}
           </nav>
           <div className="hdr-act">
-            <A to="shop" className="icon-btn only-d" aria-label={t('Search', 'بحث')}><Search size={19} /></A>
+            <button type="button" className="icon-btn only-d" onClick={() => setFind(true)} aria-label={t('Search', 'بحث')} aria-haspopup="dialog"><Search size={19} /></button>
             <button type="button" className="lang-btn" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')} aria-label={t('Switch to Arabic', 'التبديل إلى الإنجليزية')}>{lang === 'en' ? 'ع' : 'EN'}</button>
             <A to="account" className="icon-btn only-d" aria-label={t('Account', 'الحساب')}>{user ? <span className="avatar">{user.name[0]}</span> : <User size={19} />}</A>
             <A to="cart" className="icon-btn cart-btn" aria-label={t('Cart', 'السلة')}>
@@ -200,6 +205,7 @@ export function Header({ route }: { route: string[] }) {
         </div>
       </header>
 
+      <AnimatePresence>{find && <SearchBox key="find" onClose={() => setFind(false)} />}</AnimatePresence>
       <AnimatePresence>
         {open && (
           <>
@@ -207,7 +213,7 @@ export function Header({ route }: { route: string[] }) {
             <motion.aside className="mmenu" role="dialog" aria-modal="true" aria-label={t('Menu', 'القائمة')}
               initial={{ x: lang === 'ar' ? '100%' : '-100%' }} animate={{ x: 0 }} exit={{ x: lang === 'ar' ? '100%' : '-100%' }} transition={{ type: 'spring', stiffness: 380, damping: 38 }}>
               <div className="mmenu-top"><Logo /><button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label={t('Close', 'إغلاق')}><X size={20} /></button></div>
-              <A to="shop" className="mm-search"><Search size={18} /> {t('Search products', 'ابحث عن منتج')}</A>
+              <button type="button" className="mm-search" onClick={() => { setOpen(false); setFind(true); }}><Search size={18} /> {t('Search products', 'ابحث عن منتج')}</button>
               <nav className="mm-list">
                 {nav.map((n, i) => (
                   <motion.div key={n.to} initial={{ opacity: 0, x: lang === 'ar' ? 16 : -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: .05 + i * .04 }}>

@@ -97,7 +97,7 @@ const line = z.object({
   options: z.record(z.string(), z.string()).optional(),
   extras: z.record(z.string().max(60), z.union([z.string().max(600), z.array(z.string().max(80)).max(30)])).optional(),
   bag: z.object({ w: z.number(), h: z.number(), d: z.number(), paper: z.string(), handle: z.string() }).optional(),
-  sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional() }).optional(),
+  sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional(), background: z.boolean().optional() }).optional(),
   diecut: z.object({ w: z.number(), h: z.number(), lamination: z.enum(['', 'matt', 'gloss']).optional(), sides: z.enum(['single', 'double']).optional(), shape: z.string().max(30).optional(), hole: z.boolean().optional() }).optional(),
   design: z.object({ front: facePlan, back: facePlan.extend({ same: z.boolean().optional() }).strict().optional(), approved: z.literal(true) }).strict().optional(),
   artwork: z.enum(['uploaded', 'designer', 'later']).optional(),
@@ -999,7 +999,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await requireStaff(c);
     const o = (await pool.query<OrderRow & { contact_phone: string | null; customer_note: string | null }>(`SELECT ${ORDER_COLUMNS}, contact_phone, customer_note FROM orders WHERE id = $1`, [Number(c.req.param('id'))])).rows[0];
     if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
-    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (p.print_prep = \'pop_box\') AS pop_item, (p.pricing_model::text = \'diecut_cards\' AND p.pricing_config->\'card\'->>\'shape\' IS NOT NULL) AS card_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows
+    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (i.config->\'sticker\'->>\'background\')::boolean AS uv_background, (p.print_prep = \'pop_box\') AS pop_item, (p.pricing_model::text = \'diecut_cards\' AND p.pricing_config->\'card\'->>\'shape\' IS NOT NULL) AS card_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows
       .map((f: { id: number; original_name: string; expired: boolean }) => ({ ...f, url: f.expired ? null : staffFileLink(config.codePepper, f.id, f.original_name) }));
     const events = (await pool.query('SELECT e.at, e.kind, e.from_stage, e.to_stage, e.note, e.data, s.name AS staff FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = $1 ORDER BY e.at, e.id', [o.id])).rows;
     const shipment = (await pool.query('SELECT s.status, d.name AS driver, d.phone AS driver_phone FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id WHERE s.order_id = $1 ORDER BY s.id LIMIT 1', [o.id])).rows[0] ?? null;

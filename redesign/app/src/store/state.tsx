@@ -1,3 +1,4 @@
+import { backgroundSpec } from './UvBackground';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, connected } from '../shared/api';
 import { restoreUploads, savedUploads, useUploadsVersion, type SavedUpload } from './uploads';
@@ -21,6 +22,8 @@ type Ctx = {
   cart: CartLine[];
   add: (p: Product, sel: Selection, artwork: CartLine['artwork'], custom?: CartLine['custom']) => void;
   remove: (key: string) => void;
+  /** UV DTF: the customer confirmed whether the background is printed */
+  setBackground: (key: string, on: boolean) => void;
   clear: () => void;
   subtotal: number;
   coupon: string | null;
@@ -178,6 +181,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return {
       cart, subtotal, coupon, setCoupon, testCode, setTestCode, discount, user, addresses, lastOrder, setLastOrder, toast, showToast,
       add: (p, sel, artwork, custom) => { track('AddToCart', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: custom?.total ?? p.tiers[0]?.[1] ?? 0 }); setCart(c => [...c, { key: `${p.id}-${Date.now()}`, productId: p.id, sel: { ...sel }, artwork, custom }]); },
+      setBackground: (key, on) => setCart(c => c.map(l => (l.key !== key || !l.custom ? l : { ...l, custom: { ...l.custom, spec: [...l.custom.spec.filter(s => s !== backgroundSpec(true) && s !== backgroundSpec(false)), backgroundSpec(on)], api: { ...l.custom.api, sticker: { ...(l.custom.api?.sticker as object | undefined), background: on } } } }))),
       remove: key => setCart(c => c.filter(l => l.key !== key)),
       clear: () => { setCart([]); setCoupon(null); },
       signIn: u => { setUser(u); pushSignedIn(); },

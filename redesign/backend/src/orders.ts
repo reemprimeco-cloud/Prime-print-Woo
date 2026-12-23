@@ -161,6 +161,7 @@ export async function specOf(db: Db, l: OrderLineInput) {
     spec.push({ group: { en: 'Size', ar: 'المقاس' }, value: { en: `${s.w} × ${s.h} cm`, ar: `${s.w} × ${s.h} سم` } });
     if (s.shape) spec.push({ group: { en: 'Shape', ar: 'الشكل' }, value: said(SHAPE_L, s.shape) });
   }
+  if (typeof l.sticker?.background === 'boolean') spec.push({ group: { en: 'Background', ar: 'الخلفية' }, value: l.sticker.background ? { en: 'Print with the background', ar: 'طباعة التصميم مع الخلفية' } : { en: 'Print without the background', ar: 'طباعة التصميم بدون الخلفية' } });
   if (l.sticker?.cutting) spec.push({ group: { en: 'Cutting', ar: 'القص' }, value: { en: 'Cut each piece', ar: 'قص كل قطعة' } });
   if (l.sticker?.lamination) spec.push({ group: { en: 'Lamination', ar: 'التغليف' }, value: { en: 'With lamination', ar: 'مع تغليف' } });
   if (l.diecut) {

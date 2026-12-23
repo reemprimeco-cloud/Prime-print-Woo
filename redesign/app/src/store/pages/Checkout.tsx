@@ -19,6 +19,7 @@ import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
 import { markSendLater } from '../uploadArtwork';
 import { getUpload, UploadBar, useUploads } from '../uploads';
 import { designerSession } from '../designerHost';
+import UvBackground, { needsBackground } from '../UvBackground';
 import { SendLaterBox } from '../SendLater';
 
 const DELIVERY_FEE = 2;
@@ -137,7 +138,7 @@ function Field({ id, label, error, children, hint, optional }: { id: string; lab
 export function CheckoutPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
-  const { cart, subtotal: localSub, discount: localDisc, coupon, testCode, user, addresses, saveAddress, setLastOrder, clear } = useStore();
+  const { cart, subtotal: localSub, discount: localDisc, coupon, testCode, user, addresses, saveAddress, setLastOrder, clear, setBackground } = useStore();
   const attempt = useRef(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now()));
   const saved = addresses.find(a => a.isDefault) ?? addresses[0];
   const [useSaved, setUseSaved] = useState<string>(saved ? saved.id : 'new');
@@ -187,6 +188,9 @@ export function CheckoutPage() {
   const upload = useUploads();
   const pending = cart.filter(l => l.artwork.kind === 'upload').flatMap(l => [l.artwork.uploadId, l.artwork.back?.uploadId].filter((id): id is string => !!id).map(id => ({ l, id, u: upload(id) }))).filter(x => x.u && (x.u.status === 'uploading' || x.u.status === 'failed'));
   const [waitNote, setWaitNote] = useState(false);
+  const unsure = cart.filter(l => { const p = productById(l.productId); return !!p && needsBackground(l, p); });   // UV DTF without a confirmed background: no order until it is
+  const [bgNote, setBgNote] = useState(false);
+  const [askBg] = useState(() => unsure.map(l => l.key));   // stays on screen after the answer, so it can still be changed
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(x => ({ ...x, [k]: v }));
   useEffect(() => { if (!cart.length && !busy) go('cart'); }, [cart.length, busy]);
   useEffect(() => { if (cart.length) track('InitiateCheckout', { content_ids: cart.map(l => String(l.productId)), content_type: 'product', num_items: cart.length, currency: 'KWD', value: localSub }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -297,6 +301,7 @@ export function CheckoutPage() {
       first?.focus({ preventScroll: true });
       return;
     }
+    if (unsure.length) { setBgNote(true); document.getElementById(`uv-${unsure[0].key}`)?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); return; }
     if (connected && pending.length) { setWaitNote(true); document.getElementById('upload-wait')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); return; }   // files still going up: wait for 100%
     if (connected) { void placeOrder(); return; }
     setBusy(true);
@@ -453,6 +458,8 @@ export function CheckoutPage() {
             {!digitalOnly && <div><dt>{pickup ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{delivery ? money(delivery) : t('Free', 'مجاناً')}</dd></div>}
             <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(total)}</dd></div>
           </dl>
+          {cart.filter(l => askBg.includes(l.key)).map(l => { const p = productById(l.productId); return p && (
+            <div key={l.key}><b className="small">{tx(p.name)}</b><UvBackground id={`uv-${l.key}`} value={(l.custom?.api?.sticker as { background?: boolean } | undefined)?.background} missing={bgNote && unsure.some(x => x.key === l.key)} onChange={on => setBackground(l.key, on)} /></div>); })}
           <button type="submit" className="btn primary block lg" disabled={busy}>
             {busy ? <span className="spinner" aria-label={t('Processing', 'جارٍ المعالجة')} /> : testCode ? <><FlaskConical size={16} />{t('Place test order', 'إرسال طلب تجريبي')}</> : <><Lock size={16} />{f.pay === 'deema' ? t(`Pay ${money(total / 4)} with Deema`, `ادفع ${money(total / 4)} مع ديما`) : t(`Pay ${money(total)}`, `ادفع ${money(total)}`)}</>}
           </button>

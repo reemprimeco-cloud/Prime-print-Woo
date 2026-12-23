@@ -5,6 +5,7 @@ import { defaultSelection, img, onSale, priceOf, products, type Product, type Se
 import { useLang, useMoney, type L10n } from '../../shared/i18n';
 import { go } from '../../shared/router';
 import BagCalculator, { type BagResult } from '../BagCalculator';
+import { backgroundSpec } from '../UvBackground';
 import CardCalculator, { cardInitial } from '../CardCalculator';
 import StickerCalculator, { stickerInitial, type StickerResult } from '../StickerCalculator';
 import { useStore, type CartLine, type ReorderResponse } from '../state';
@@ -45,7 +46,8 @@ function Editor({ row, onChange }: { row: Row; onChange: (e: Row['edit']) => voi
   const keepExtras = api0.extras ? { extras: api0.extras } : {};
 
   if (p.card) return <CardCalculator card={p.card} initial={cardInitial(api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: r.spec, api: { ...r.api, ...(api0.design ? { design: api0.design } : {}) } /* the approved design stays */, valid: r.valid, error: r.error })} />;
-  if (p.calc) return <StickerCalculator model={p.calc} initial={stickerInitial(p.calc, api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: r.spec, api: r.api, valid: r.valid, error: r.error })} />;
+  const bg = (api0.sticker as { background?: boolean } | undefined)?.background;   // UV DTF: what was confirmed for the earlier order stays
+  if (p.calc) return <StickerCalculator model={p.calc} initial={stickerInitial(p.calc, api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: typeof bg === 'boolean' ? [...r.spec, backgroundSpec(bg)] : r.spec, api: typeof bg === 'boolean' ? { ...r.api, sticker: { ...(r.api.sticker as object), background: bg } } : r.api, valid: r.valid, error: r.error })} />;
   if (p.bag || p.slug === 'paper-bags') return <BagCalculator initial={{ ...(api0.bag as object | undefined), qty: from.qty }} onChange={(b: BagResult) => onChange({
     total: onSale(p, b.total), qty: b.qty, spec: [`${b.input.w} × ${b.input.h} × ${b.input.d} cm`, b.paper.label, b.handle.label], valid: b.valid && !b.quote, error: b.valid && !b.quote ? undefined : t('Check the bag size and quantity.', 'راجع مقاس الكيس والكمية.'),
     api: { bag: { w: b.input.w, h: b.input.h, d: b.input.d, paper: b.input.paper, handle: b.input.handle } } })} />;

@@ -71,3 +71,11 @@ test('other products, other file types and oversize orders are left alone, with 
   const rc = await prepareUvFile(pool!, store, c.id);
   assert.equal(rc.status, 'failed'); assert.match(rc.status === 'failed' ? rc.reason : '', /too large/);
 });
+
+test('the confirmed background is written on the order, at the same price; an order without the answer says nothing', { skip }, async () => {
+  const line = async (background?: boolean) => { const { item } = await upload(3, { qty: 10, sticker: { w: 5, h: 4, ...(background === undefined ? {} : { background }) } }, `bg-${background}.png`);
+    const r = (await pool!.query('SELECT spec, line_total, config FROM order_items WHERE id = $1', [item])).rows[0]; return [(r.spec as { group: { en: string }; value: { ar: string } }[]).find(x => x.group.en === 'Background')?.value.ar, Number(r.line_total), r.config.sticker.background]; };
+  const [a, b, c] = [await line(true), await line(false), await line()];
+  assert.deepEqual([a[0], a[2], b[0], b[2], c[0], c[2]], ['طباعة التصميم مع الخلفية', true, 'طباعة التصميم بدون الخلفية', false, undefined, undefined]);
+  assert.deepEqual([a[1], b[1]], [c[1], c[1]]);
+});

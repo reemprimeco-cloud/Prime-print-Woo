@@ -156,7 +156,7 @@ export function OrdersPage() {
 }
 
 /* ============================== ORDER DETAIL ============================== */
-type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof' | 'print_pdf' | 'cut_file' | 'proof'; source_id: number | null; bytes: number | null; uv_item: boolean; pop_item: boolean; card_item: boolean;
+type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof' | 'print_pdf' | 'cut_file' | 'proof'; source_id: number | null; bytes: number | null; uv_item: boolean; uv_background: boolean | null; pop_item: boolean; card_item: boolean;
   meta: { side?: 'front' | 'back'; card?: { status: string; reason: string }; sheets?: number; perSheet?: number; sides?: number; approved?: boolean; laterFiles?: number; dpi?: number | null; widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; marginMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
 /** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
 function OrderFiles({ orderId }: { orderId: number }) {
@@ -208,9 +208,11 @@ function OrderFiles({ orderId }: { orderId: number }) {
               <div key={x.id} className="ofile-row sub">
                 <Printer size={17} /><span className="ofile-n" dir="ltr">{x.original_name}</span>
                 <small className="muted">{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent background', 'خلفية شفافة')} · {x.meta?.widthCm} × {x.meta?.heightCm} {t('cm', 'سم')}{x.meta?.marginMm ? t(` + ${x.meta.marginMm} mm margin`, ` + هامش ${x.meta.marginMm} ملم`) : ''} · {mb(x.bytes)}</small>
-                <a className="btn primary sm" href={href(x)}><Download size={15} />{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent', 'شفاف')}</a>
+                {f.uv_background != null && f.uv_background === !!x.meta?.background && <Pill tone="ok">{t('Customer’s choice', 'اختيار العميل')}</Pill>}
+                <a className={`btn sm ${f.uv_background == null || f.uv_background === !!x.meta?.background ? 'primary' : 'ghost'}`} href={href(x)}><Download size={15} />{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent', 'شفاف')}</a>
               </div>
             ))}
+            {tif && f.uv_background == null && <p className="xs warn-t">{t('The customer did not say whether to print the background. Ask before printing.', 'العميل ما حدد إذا يبي الخلفية أو لا. اسأليه قبل الطباعة.')}</p>}
             {tif && tif.meta?.hadTransparency === false && tif.meta?.backgroundRemoved === false && <p className="xs muted">{t('No flat background to remove (it looks like a photo), so the transparent file prints the whole image.', 'لا توجد خلفية بلون واحد لإزالتها (تبدو صورة فوتوغرافية)، لذلك الملف الشفاف يطبع الصورة كاملة.')}</p>}
             {tif?.meta?.lowResolution && <p className="xs warn-t">{t(`Low resolution for this size: about ${tif.meta.sourceDpi} DPI. Ask the customer for a larger image.`, `الدقة منخفضة لهذا المقاس: نحو ${tif.meta.sourceDpi} DPI. اطلبي من العميل صورة أكبر.`)}</p>}
             {tif && (tif.meta?.croppedMm ?? 0) > 1 && <p className="xs muted">{t(`The image was cropped by ${tif.meta!.croppedMm} mm to fill the ordered size.`, `قُصّت الصورة ${tif.meta!.croppedMm} ملم لتملأ المقاس المطلوب.`)}</p>}
