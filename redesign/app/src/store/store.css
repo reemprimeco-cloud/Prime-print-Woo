@@ -986,3 +986,4 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .cp-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; } .cp-checks li { display: flex; gap: 8px; align-items: flex-start; color: var(--ink-2); } .cp-checks svg { flex: none; margin-top: 3px; }
 .cp-checks .ok svg { color: var(--ok); } .cp-checks .warn svg { color: var(--warn); } .cp-checks .bad { color: var(--danger); }
 .cp-ok { border: 1px solid var(--line-2); border-radius: var(--r); padding: 12px 14px; }
+.cp-range-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; } .cp-range-h .chip { min-height: 44px; display: inline-flex; align-items: center; gap: 7px; }

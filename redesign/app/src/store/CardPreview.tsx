@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { AlertCircle, Check, Copy, Info, Palette, Upload } from 'lucide-react';
+import { AlertCircle, AlignCenterHorizontal, AlignCenterVertical, Check, Copy, Info, Palette, Upload } from 'lucide-react';
 import { api } from '../shared/api';
 import { useLang } from '../shared/i18n';
 import type { CardConfig } from '../../../backend/src/pricing/cardPrice.ts';
@@ -134,6 +134,7 @@ export default function CardPreview({ card, both, onChange }: { card: CardConfig
   }, [sides, both, ok, can, error, spec]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const patch = (p: Partial<Side>) => { setOk(false); setSides(s => (s[which] ? { ...s, [which]: { ...s[which]!, ...p } } : s)); };
+  const snap = (v: number) => (Math.abs(v) < 0.8 ? 0 : v);   // within 0.8 mm of the centre a dragged design settles on it
   const clamp = (v: number, m: number) => Math.min(m, Math.max(-m, v));
   const art = side?.art, up = side && get(side.uploadId), fit = art ? fitZoom(spec, art.w, art.h) : 1, plain = !!art && Math.abs(side!.dx) + Math.abs(side!.dy) < 0.01;
 
@@ -151,8 +152,12 @@ export default function CardPreview({ card, both, onChange }: { card: CardConfig
     if (spec.hole) checks.push({ k: 'warn', m: t('Make sure the hole does not cross text or a face.', 'تأكد أن الثقب لا يمر على نص أو وجه.') });
   }
   const dots = art ? [['auto', art.edge.c, t('The colour of the design’s edges', 'لون أطراف التصميم')], ...art.edge.colours.map((c, i) => [c, c, t(`Colour ${i + 1} of the design`, `لون ${i + 1} من التصميم`)])] : [];
-  const slider = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void) => (
-    <label className="cp-range"><span>{label}</span><input type="range" dir="ltr" min={min} max={max} step={step} value={value} onChange={e => set(Number(e.target.value))} /></label>);
+  const slider = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, centre?: { text: string; icon: JSX.Element }) => (
+    <div className="cp-range">
+      <div className="cp-range-h"><span>{label}</span>
+        {centre && <button type="button" className={`chip ${Math.abs(value) < 0.01 ? 'on' : ''}`} aria-pressed={Math.abs(value) < 0.01} onClick={() => set(0)}>{centre.icon}{centre.text}</button>}</div>
+      <input type="range" dir="ltr" aria-label={label} min={min} max={max} step={step} value={value} onChange={e => set(Number(e.target.value))} />
+    </div>);
 
   return (
     <div className="cp">
@@ -178,7 +183,7 @@ export default function CardPreview({ card, both, onChange }: { card: CardConfig
 
       {side && art && <>
         <Segmented label={t('Preview', 'المعاينة')} value={view} onChange={setView} options={[{ id: 'cut', label: t('Cut lines', 'خطوط القص') }, { id: 'final', label: t('Final shape', 'الشكل النهائي') }]} />
-        <div className={`cp-stage ${view}`}><View spec={spec} side={side} final={view === 'final'} label={view === 'final' ? t('The card after cutting', 'البطاقة بعد القص') : t('Your design with the cut lines', 'تصميمك مع خطوط القص')} onMove={(dx, dy) => patch({ dx: clamp(dx, spec.w / 2), dy: clamp(dy, spec.h / 2) })} /></div>
+        <div className={`cp-stage ${view}`}><View spec={spec} side={side} final={view === 'final'} label={view === 'final' ? t('The card after cutting', 'البطاقة بعد القص') : t('Your design with the cut lines', 'تصميمك مع خطوط القص')} onMove={(dx, dy) => patch({ dx: snap(clamp(dx, spec.w / 2)), dy: snap(clamp(dy, spec.h / 2)) })} /></div>
         {view === 'cut' && <ul className="cp-key"><li><i className="cut" />{t('Cut line', 'خط القص')}</li><li><i className="safe" />{t('Keep text inside', 'حدود الأمان للنص')}</li><li><i className="off" />{t('Pale part is cut off', 'الجزء الباهت يُقص')}</li></ul>}
 
         <div className="cp-tools">
@@ -187,8 +192,8 @@ export default function CardPreview({ card, both, onChange }: { card: CardConfig
             <button type="button" className={`chip ${plain && Math.abs(side.zoom - 1) < 0.005 ? 'on' : ''}`} onClick={() => patch({ zoom: 1, dx: 0, dy: 0 })}>{t('Fill the shape', 'املأ الشكل')}</button>
           </div>
           {slider(t('Design size', 'حجم التصميم'), side.zoom, Math.min(0.2, fit / 2), 2.5, 0.005, zoom => patch({ zoom }))}
-          {slider(t('Left and right', 'يمين ويسار'), side.dx, -spec.w / 2, spec.w / 2, 0.25, dx => patch({ dx }))}
-          {slider(t('Up and down', 'فوق وتحت'), side.dy, -spec.h / 2, spec.h / 2, 0.25, dy => patch({ dy }))}
+          {slider(t('Left and right', 'يمين ويسار'), side.dx, -spec.w / 2, spec.w / 2, 0.25, dx => patch({ dx }), { text: t('Center', 'توسيط أفقي'), icon: <AlignCenterVertical size={16} aria-hidden /> })}
+          {slider(t('Up and down', 'فوق وتحت'), side.dy, -spec.h / 2, spec.h / 2, 0.25, dy => patch({ dy }), { text: t('Middle', 'توسيط عمودي'), icon: <AlignCenterHorizontal size={16} aria-hidden /> })}
           <div className="cp-bg" role="group" aria-label={t('Background colour around the design', 'لون الخلفية حول التصميم')}>
             <span>{t('Background colour around the design', 'لون الخلفية حول التصميم')}</span>
             <div className="cp-row">
