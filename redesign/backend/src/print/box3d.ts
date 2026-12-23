@@ -1,9 +1,9 @@
 /**
- * A picture of the finished square box from any side, drawn from its real measures. The light is worked out once for each pose (sky, one soft lamp, and
+ * A picture of a finished box from any side, drawn from its real measures. The light is worked out once for each pose (sky, one soft lamp, and
  * light thrown back by the paper and the table), then the customer's print is laid on it, so turning the box or changing the design stays quick.
  * Pure: the product page and the proof the staff see are the same picture.
  */
-import { BACK, BOX, FRONT, SLEEVE, type BoxTurn } from './box.ts';
+import type { BoxModel, BoxTurn } from './box.ts';
 import { toRgb, type Pixels } from './cardDesign.ts';
 
 type V = [number, number, number];
@@ -23,8 +23,10 @@ export function boxLook(look: BoxLook, turn: BoxTurn): BoxView {
 }
 
 const rect = (w: number, h: number): [number, number][] => [[0, 0], [w, 0], [w, h], [0, h]];
-function build(pose: BoxPose, turn: BoxTurn): Face[] {
-  const f: Face[] = [], { a: A, b: B, h: H, tray: L, wall, rim } = BOX, slide = pose === 'open' ? 54 : 0;
+/** How far the tray is pulled out, and towards which end: to the right of the design, or below it. */
+const slideOf = (M: BoxModel, pose: BoxPose, turn: BoxTurn) => (pose !== 'open' ? 0 : (turn === 0 && M.up === -1 ? -1 : 1) * (M.b * 0.42 + 9.5));
+function build(M: BoxModel, pose: BoxPose, turn: BoxTurn): Face[] {
+  const f: Face[] = [], { a: A, b: B, h: H, ta: L, tb: K, wall, rim, front: FRONT, back: BACK } = M, slide = slideOf(M, pose, turn);
   const put = (o: V, u: V, v: V, n: V, w: number, h: number, out: Paint, back: Paint, x: Partial<Face> = {}) => f.push({ o, u, v, n, w, h, poly: rect(w, h), out, in: back, ...x });
   const X: V = [1, 0, 0], S: V = [0, -1, 0], D: V = [0, 0, -1], U: V = [0, 0, 1], N: V = [0, 1, 0], XX: V = [-1, 0, 0];   // the sheet's y runs towards -Y
   put([0, 0, H], X, S, U, A, B, 'print', 'paper', { sheet: [FRONT.x, FRONT.y, 1] });
@@ -35,22 +37,22 @@ function build(pose: BoxPose, turn: BoxTurn): Face[] {
     put([0, y, H], X, D, n, A, 0.55, 'paper', 'paper', { thin: true }); put([0, y, 0.55], X, D, n, A, 0.55, 'paper', 'paper', { thin: true });
     put([0, y, H], X, D, n, 0.55, H, 'paper', 'paper', { thin: true }); put([A - 0.55, y, H], X, D, n, 0.55, H, 'paper', 'paper', { thin: true });
   }
-  const x = (A - L) / 2, y = -(B - L) / 2 - slide, z = 0.6, t = z + wall, i = L - 2 * rim;
-  put([x, y, t], X, D, N, L, wall, 'tray', 'paper'); put([x, y - L, t], X, D, S, L, wall, 'tray', 'paper');
-  put([x, y, t], S, D, XX, L, wall, 'tray', 'paper'); put([x + L, y, t], S, D, X, L, wall, 'tray', 'paper');
-  put([x, y, z], X, S, D, L, L, 'tray', 'paper');
-  const top = (poly: [number, number][]) => put([x, y, t], X, S, U, L, L, 'tray', 'paper', { poly });
-  top([[0, 0], [L, 0], [L - rim, rim], [rim, rim]]); top([[L, 0], [L, L], [L - rim, L - rim], [L - rim, rim]]); top([[L, L], [0, L], [rim, L - rim], [L - rim, L - rim]]); top([[0, L], [0, 0], [rim, rim], [rim, L - rim]]);
-  const c = 0.16, mitres: [number, number][][] = [[[0, 0], [rim, rim]], [[L, 0], [L - rim, rim]], [[L, L], [L - rim, L - rim]], [[0, L], [rim, L - rim]]];
+  const x = (A - L) / 2, y = -(B - K) / 2 - slide, z = 0.6, t = z + wall, i = L - 2 * rim, i2 = K - 2 * rim;
+  put([x, y, t], X, D, N, L, wall, 'tray', 'paper'); put([x, y - K, t], X, D, S, L, wall, 'tray', 'paper');
+  put([x, y, t], S, D, XX, K, wall, 'tray', 'paper'); put([x + L, y, t], S, D, X, K, wall, 'tray', 'paper');
+  put([x, y, z], X, S, D, L, K, 'tray', 'paper');
+  const top = (poly: [number, number][]) => put([x, y, t], X, S, U, L, K, 'tray', 'paper', { poly });
+  top([[0, 0], [L, 0], [L - rim, rim], [rim, rim]]); top([[L, 0], [L, K], [L - rim, K - rim], [L - rim, rim]]); top([[L, K], [0, K], [rim, K - rim], [L - rim, K - rim]]); top([[0, K], [0, 0], [rim, rim], [rim, K - rim]]);
+  const c = 0.16, mitres: [number, number][][] = [[[0, 0], [rim, rim]], [[L, 0], [L - rim, rim]], [[L, K], [L - rim, K - rim]], [[0, K], [rim, K - rim]]];
   for (const [p, q] of mitres) {   // the four mitred corners show a hair of white card
-    const s = (q[0] - p[0]) * (q[1] - p[1]) > 0 ? 1 : -1; put([x, y, t + 0.03], X, S, U, L, L, 'seam', 'paper', { thin: true, poly: [[p[0] + c, p[1] - c * s], [q[0] + c, q[1] - c * s], [q[0] - c, q[1] + c * s], [p[0] - c, p[1] + c * s]] });
+    const s = (q[0] - p[0]) * (q[1] - p[1]) > 0 ? 1 : -1; put([x, y, t + 0.03], X, S, U, L, K, 'seam', 'paper', { thin: true, poly: [[p[0] + c, p[1] - c * s], [q[0] + c, q[1] - c * s], [q[0] - c, q[1] + c * s], [p[0] - c, p[1] + c * s]] });
   }
   const iz = t - z - 0.7;
-  put([x + rim, y - rim, t], X, D, S, i, iz, 'tray', 'paper'); put([x + rim, y - rim - i, t], X, D, N, i, iz, 'tray', 'paper');
-  put([x + rim, y - rim, t], S, D, X, i, iz, 'tray', 'paper'); put([x + rim + i, y - rim, t], S, D, XX, i, iz, 'tray', 'paper');
-  put([x + rim, y - rim, z + 0.7], X, S, U, i, i, 'paper', 'paper');
+  put([x + rim, y - rim, t], X, D, S, i, iz, 'tray', 'paper'); put([x + rim, y - rim - i2, t], X, D, N, i, iz, 'tray', 'paper');
+  put([x + rim, y - rim, t], S, D, X, i2, iz, 'tray', 'paper'); put([x + rim + i, y - rim, t], S, D, XX, i2, iz, 'tray', 'paper');
+  put([x + rim, y - rim, z + 0.7], X, S, U, i, i2, 'paper', 'paper');
   if (pose === 'back') for (const g of f) {   // turned over like a page, so the back reads upright too
-    const flip = (p: V, far: number): V => (turn === 0 ? [p[0], -p[1] - (far ? B : 0), far - p[2]] : [(far ? A : 0) - p[0], p[1], far - p[2]]);
+    const flip = (p: V, far: number): V => (turn === 0 && M.up === 1 ? [p[0], -p[1] - (far ? B : 0), far - p[2]] : [(far ? A : 0) - p[0], p[1], far - p[2]]);
     g.o = flip(g.o, H); g.u = flip(g.u, 0); g.v = flip(g.v, 0); g.n = flip(g.n, 0);
   }
   return f;
@@ -75,19 +77,21 @@ function inside(p: [number, number][], a: number, b: number) {
 }
 const SKY = 72, LAMPS = 14, HEMI: V[] = Array.from({ length: SKY }, (_, i) => { const r = Math.sqrt((i + .5) / SKY), a = i * 2.399963; return [r * Math.cos(a), r * Math.sin(a), Math.sqrt(1 - r * r)]; });
 type Scene = { faces: Face[]; ground: Float32Array; key: V };
-const GN = 92, GS = 460;   // the table: points a side, mm a side
-const centre = (pose: BoxPose): V => [BOX.a / 2, -BOX.b / 2 - (pose === 'open' ? 27 : 0), 0];
-const facing = (turn: BoxTurn) => (turn === 0 ? Math.PI : -Math.PI / 2);   // where we stand so the design reads upright
+const GN = 92, GS0 = 460;   // the table: points a side, mm a side
+const centre = (M: BoxModel, pose: BoxPose, turn: BoxTurn): V => [M.a / 2, -M.b / 2 - slideOf(M, pose, turn) / 2, 0];
+/** Everything grows with the box: 1 = the square box. */
+const scaleOf = (M: BoxModel) => Math.hypot(M.a, M.b * 1.51) / Math.hypot(106.75, 106 * 1.51);
+const facing = (M: BoxModel, turn: BoxTurn) => (turn === 1 ? -Math.PI / 2 : M.up === 1 ? Math.PI : 0);   // where we stand so the design reads upright
 const scenes = new Map<string, Scene>();
-function scene(pose: BoxPose, turn: BoxTurn): Scene {
-  const id = pose + turn, had = scenes.get(id); if (had) return had;
-  const faces = build(pose, turn), th = facing(turn) + 2.35, key = unit([Math.cos(th), Math.sin(th), 1.55]);   // the lamp stands behind, on the left
+function scene(M: BoxModel, pose: BoxPose, turn: BoxTurn): Scene {
+  const id = M.kind + pose + turn, had = scenes.get(id); if (had) return had;
+  const faces = build(M, pose, turn), GS = GS0 * scaleOf(M), th = facing(M, turn) + 2.35, key = unit([Math.cos(th), Math.sin(th), 1.55]);   // the lamp stands behind, on the left
   const kx = unit(cross(key, [0, 0, 1])), ky = cross(key, kx), lamps = Array.from({ length: LAMPS }, (_, i): V => { const r = 0.17 * Math.sqrt((i + .5) / LAMPS), a = i * 2.399963; return unit(add(add(key, kx, r * Math.cos(a)), ky, r * Math.sin(a))); });
-  const c = centre(pose), light = (p: V, n: V) => {
+  const c = centre(M, pose, turn), light = (p: V, n: V) => {
     const t = unit(Math.abs(n[2]) > .9 ? [1, 0, 0] : cross([0, 0, 1], n)), b = cross(n, t), q = add(p, n, 0.05); let e = 0, s = 0;
     for (const h of HEMI) { const d: V = [t[0] * h[0] + b[0] * h[1] + n[0] * h[2], t[1] * h[0] + b[1] * h[1] + n[1] * h[2], t[2] * h[0] + b[2] * h[1] + n[2] * h[2]]; e += meets(faces, q, d) ? 0.34 : d[2] > 0 ? 0.92 + 0.22 * dot(d, key) : 0.72; }
     if (dot(n, key) > 0) for (const l of lamps) if (!meets(faces, q, l)) s += Math.max(0, dot(n, l));
-    return (0.6 * e / SKY + 0.46 * s / LAMPS) * (1 + 0.0009 * ((p[0] - c[0]) * key[0] + (p[1] - c[1]) * key[1]));   // a little brighter towards the lamp
+    return (0.6 * e / SKY + 0.46 * s / LAMPS) * (1 + 0.0009 / scaleOf(M) * ((p[0] - c[0]) * key[0] + (p[1] - c[1]) * key[1]));   // a little brighter towards the lamp
   };
   for (const f of faces) {
     const g = f.thin ? 1 : f.w > 60 && f.h > 60 ? 16 : 11, nu = f.thin ? 2 : g, nv = f.thin ? 2 : Math.max(5, Math.min(g, Math.ceil(f.h / 4))), at = (i: number, j: number) => add(add(f.o, f.u, Math.min(f.w - .3, Math.max(.3, i / (nu - 1) * f.w))), f.v, Math.min(f.h - .3, Math.max(.3, j / (nv - 1) * f.h)));
@@ -104,17 +108,17 @@ const lerp2 = (g: Float32Array, nu: number, nv: number, a: number, b: number) =>
 export const TABLE = [233, 237, 241];
 /** Pixels per mm of the sleeve's picture given to renderBox. */
 export const BOX_FLAT = 7;
-export const sleeveSize = () => ({ w: Math.round(SLEEVE.w * BOX_FLAT), h: Math.round(SLEEVE.h * BOX_FLAT) });
+export const sleeveSize = (M: BoxModel) => ({ w: Math.round(M.sleeve.w * BOX_FLAT), h: Math.round(M.sleeve.h * BOX_FLAT) });
 /**
  * Draws the box into `out` (W x H, RGBA). `sleeve`: the printed strip of the sleeve as it is on the sheet, sleeveSize(), or null for white card.
  * `tray`: the colour of the inner tray. `fine`: four rays for each pixel, for a still picture.
  */
-export function renderBox(o: { view: BoxView; sleeve: Pixels | null; tray: string; W: number; H: number; fine?: boolean }, out: Uint8ClampedArray | Uint8Array) {
-  const { view, sleeve, W, H } = o, s = scene(view.pose, view.turn), k = o.fine ? 2 : 1, w = W * k, h = H * k, rgb = new Float32Array(w * h * 3), deep = new Float32Array(w * h).fill(1e9), tray = toRgb(o.tray);
-  const th = facing(view.turn) + view.az * Math.PI / 180, el = Math.max(8, Math.min(86, view.el)) * Math.PI / 180, aim = add(centre(view.pose), [0, 0, 12]), dist = view.pose === 'open' ? 560 : 500;
-  const away: V = [Math.cos(th) * Math.cos(el), Math.sin(th) * Math.cos(el), Math.sin(el)], eye = add(aim, away, dist), fw: V = [-away[0], -away[1], -away[2]], rt = unit(cross(fw, [0, 0, 1])), up = cross(rt, fw), foc = Math.min(w / 215, h / 172) * dist * (view.pose === 'open' ? .92 : 1 + .28 * Math.max(0, Math.min(1, (34 - view.el) / 18)));
+export function renderBox(M: BoxModel, o: { view: BoxView; sleeve: Pixels | null; tray: string; W: number; H: number; fine?: boolean }, out: Uint8ClampedArray | Uint8Array) {
+  const { view, sleeve, W, H } = o, s = scene(M, view.pose, view.turn), grow = scaleOf(M), GS = GS0 * grow, SLEEVE = M.sleeve, k = o.fine ? 2 : 1, w = W * k, h = H * k, rgb = new Float32Array(w * h * 3), deep = new Float32Array(w * h).fill(1e9), tray = toRgb(o.tray);
+  const th = facing(M, view.turn) + view.az * Math.PI / 180, el = Math.max(8, Math.min(86, view.el)) * Math.PI / 180, aim = add(centre(M, view.pose, view.turn), [0, 0, M.h * .38]), dist = (view.pose === 'open' ? 560 : 500) * grow;
+  const away: V = [Math.cos(th) * Math.cos(el), Math.sin(th) * Math.cos(el), Math.sin(el)], eye = add(aim, away, dist), fw: V = [-away[0], -away[1], -away[2]], rt = unit(cross(fw, [0, 0, 1])), up = cross(rt, fw), foc = Math.min(w / 215, h / 172) / grow * dist * (view.pose === 'open' ? .92 : 1 + .28 * Math.max(0, Math.min(1, (34 - view.el) / 18)));
   const dir = (x: number, y: number): V => { const a = (x + .5 - w / 2) / foc, b = (h / 2 - y - .5) / foc; return [fw[0] + rt[0] * a + up[0] * b, fw[1] + rt[1] * a + up[1] * b, fw[2] + rt[2] * a + up[2] * b]; };
-  const c = centre(view.pose);
+  const c = centre(M, view.pose, view.turn);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {   // the table
     const d = dir(x, y); let g = 1; if (d[2] < -1e-4) { const t = -eye[2] / d[2]; g = lerp2(s.ground, GN, GN, (eye[0] + d[0] * t - c[0]) / GS + .5, (eye[1] + d[1] * t - c[1]) / GS + .5); }
     const p = (y * w + x) * 3; rgb[p] = TABLE[0] * g; rgb[p + 1] = TABLE[1] * g; rgb[p + 2] = TABLE[2] * g;

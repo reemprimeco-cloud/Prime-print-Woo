@@ -359,7 +359,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               {uvFile && <UvBackground id="uv-bg" value={uvBg} missing={uvAsk && uvBg === undefined} onChange={setUvBg} />}
               {p.cup && modes.includes('upload') && <div hidden={art !== 'upload'}><CupPreview key={p.id} onChange={a => { setCupArt(a); if (a.ready) setErr(''); }} /></div>}
               {p.wrap && modes.includes('upload') && <div hidden={art !== 'upload'}><PaperCupPreview key={p.id} size={p.wrap.size} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
-              {p.box && modes.includes('upload') && <div hidden={art !== 'upload'}><BoxPreview key={p.id} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
+              {p.box && modes.includes('upload') && <div hidden={art !== 'upload'}><BoxPreview key={p.id} kind={p.box} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
               {cardSize && modes.includes('upload') && <div hidden={art !== 'upload'}><CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
               <AnimatePresence mode="wait" initial={false}>
                 {art === 'upload' && !cardSize && !p.cup && !p.wrap && !p.box && (

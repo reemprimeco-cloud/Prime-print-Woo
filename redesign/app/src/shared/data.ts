@@ -62,7 +62,7 @@ export type Product = {
   upload?: boolean; later?: boolean;
   /** Size-and-quantity calculators priced on the server from the live site's own formulas. */
   wrap?: { size: '8oz' | '4oz'; pieces: number };   // printed paper cups: the design is shown on the cup, and the sheet files are made from it
-  box?: 'bukhour';   // the square box: the design is shown on the open template and on the finished box
+  box?: 'bukhour' | 'bukhour-rect';   // the bukhour boxes: the design is shown on the open template and on the finished box
   cup?: boolean;   // printed cups: the design is shown on the cup, outside and inside
   sheetList?: import('../../../backend/src/pricing/cardPrice.ts').SheetList;   // die-cut cards: price per sheet for any size
   card?: import('../../../backend/src/pricing/cardPrice.ts').CardConfig;   // tags and bookmarks: fixed size with its own price per sheet

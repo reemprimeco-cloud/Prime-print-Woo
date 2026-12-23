@@ -5,7 +5,7 @@ import { PdfError } from './pdfRaster.ts';
 import { CARD_FILE_KINDS, MAX_SOURCE_BYTES, edgeOf, open, pixels } from './cardPrep.ts';
 import { CARD_DPI, CardError } from './print/cardSheet.ts';
 import { CARD_MIN_DPI, stripFlat, type CardDesign, type FacePlan } from './print/cardDesign.ts';
-import { boxPlace, boxStart, inkBox, type BoxSide } from './print/box.ts';
+import { BOXES, boxPlace, boxStart, inkBox, isBoxKind, type BoxSide } from './print/box.ts';
 import { makeBoxSheet, type BoxArt } from './print/boxSheet.ts';
 import { COATED_ICC_B64 } from './data/coatedIcc.ts';
 
@@ -14,7 +14,7 @@ export type BoxResult = { status: 'made'; files: string[]; sheets: number; perSh
 type Art = { id: number; storage_key: string; original_name: string; expires_at: Date; meta: { side?: BoxSide } | null };
 
 /**
- * The print PDF, the cut files and the proof of one line of square boxes. Files attached from the product page are placed as the customer approved; a file
+ * The print PDF, the cut files and the proof of one line of bukhour boxes. Files attached from the product page are placed as the customer approved; a file
  * sent any other way goes on the front like the example and is marked "not approved". Safe to call again: the earlier set is replaced. Never throws.
  */
 export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: number): Promise<BoxResult> {
@@ -26,7 +26,8 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
   try {
     const it = (await pool.query<{ id: number; order_id: number; number: string; qty: number; config: { design?: CardDesign } | null; box: string | null }>(
       "SELECT i.id, i.order_id, o.number, i.qty, i.config, p.pricing_config->>'box' AS box FROM order_items i JOIN orders o ON o.id = i.order_id LEFT JOIN products p ON p.id = i.product_id WHERE i.id = $1", [itemId])).rows[0];
-    if (it?.box !== 'bukhour') return { status: 'skipped', reason: 'Not a square box' };
+    if (!it || !isBoxKind(it.box)) return { status: 'skipped', reason: 'Not a box with a template' };
+    const model = BOXES[it.box];
     const arts = (await pool.query<Art>("SELECT id, storage_key, original_name, expires_at, meta FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' AND purged_at IS NULL ORDER BY id", [itemId])).rows;
     first = arts[0]; if (!first) return { status: 'skipped', reason: 'The artwork is no longer stored' };
     const side = (s: BoxSide) => arts.filter(a => a.meta?.side === s).at(-1), d = it.config?.design, front = side('front'), approved = !!d && !!front, turn = (approved && d!.turn) || 0;
@@ -37,7 +38,7 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
     for (const t of todo) {
       const raw = cache.get(t.art.id) ?? await store.read(t.art.storage_key, MAX_SOURCE_BYTES); if (!raw) throw new CardError('The artwork is missing or larger than 60 MB'); cache.set(t.art.id, raw);
       const o = await open(raw, t.art.original_name, t.plan?.page ?? 1); let p = t.plan;
-      if (!p) { const e = await edgeOf(o), k = 400 / Math.max(o.w, o.h), ink = inkBox(await pixels(await o.png(Math.max(4, Math.round(o.w * k)))), e), s = boxStart('front', 0, e, o.w, o.h, ink); p = { ...boxPlace('front', 0, o.w, o.h, ink, s.zoom, s.dx, s.dy), bg: e.c }; bg = e.c; }
+      if (!p) { const e = await edgeOf(o), k = 400 / Math.max(o.w, o.h), ink = inkBox(await pixels(await o.png(Math.max(4, Math.round(o.w * k)))), e), s = boxStart(model, 'front', 0, e, o.w, o.h, ink); p = { ...boxPlace(model, 'front', 0, o.w, o.h, ink, s.zoom, s.dx, s.dy), bg: e.c }; bg = e.c; }
       const crop = p.crop, width = Math.max(1, Math.round(p.w / 25.4 * CARD_DPI / (crop?.[2] ?? 1))); if (width > 14_000 || width * width * o.h / o.w > 120_000_000) throw new CardError('The design is enlarged too much');
       let image = await o.png(width);
       if (crop) {   // one file shared out over the box: this face takes its own part
@@ -48,11 +49,11 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
       if (!o.vector) dpis.push(Math.round(o.w * (crop?.[2] ?? 1) / (p.w / 25.4))); out.push({ side: t.side, image, at: { x: p.x, y: p.y, w: p.w, h: p.h, tile: p.tile } });
     }
     icc ??= Buffer.from(COATED_ICC_B64, 'base64');
-    const base = safeName(`${it.number}_${it.id}_bukhour-box_${it.qty}`), dpi = dpis.length ? Math.min(...dpis) : null, r = await makeBoxSheet({ arts: out, bg, tray: (approved && d!.tray) || bg, turn, icc, name: base, qty: it.qty });
-    const meta = { sheet: '33 × 48', sheets: it.qty, perSheet: 1, sides: 1, approved, laterFiles: approved ? arts.filter(a => !a.meta?.side).length : 0, dpi, lowResolution: dpi != null && dpi < CARD_MIN_DPI, sha256: [...cache.values()].map(b => createHash('sha256').update(b).digest('hex')) };
+    const base = safeName(`${it.number}_${it.id}_${it.box}-box_${it.qty}`), dpi = dpis.length ? Math.min(...dpis) : null, r = await makeBoxSheet({ model, arts: out, bg, tray: (approved && d!.tray) || bg, turn, icc, name: base, qty: it.qty });
+    const meta = { sheet: `${model.sheet.w / 10} × ${model.sheet.h / 10}`, sheets: it.qty, perSheet: 1, sides: 1, approved, laterFiles: approved ? arts.filter(a => !a.meta?.side).length : 0, dpi, lowResolution: dpi != null && dpi < CARD_MIN_DPI, sha256: [...cache.values()].map(b => createHash('sha256').update(b).digest('hex')) };
     const files = [
       { kind: 'print_pdf', name: `${base}.pdf`, mime: 'application/pdf', data: r.printPdf }, { kind: 'cut_file', name: `${base}_CUT.eps`, mime: 'application/postscript', data: r.cutEps },
-      { kind: 'cut_file', name: `${base}_CUT.dxf`, mime: 'application/dxf', data: r.cutDxf }, { kind: 'proof', name: `${base}_PROOF.png`, mime: 'image/png', data: r.proof },
+      ...(r.cutDxf ? [{ kind: 'cut_file', name: `${base}_CUT.dxf`, mime: 'application/dxf', data: r.cutDxf }] : []), { kind: 'proof', name: `${base}_PROOF.png`, mime: 'image/png', data: r.proof },
     ].map(x => ({ ...x, key: `orders/${it.order_id}/${it.id}/box/${x.name}` }));
     await Promise.all(files.map(x => store.write(x.key, x.data, x.mime)));
     const old = (await pool.query<{ storage_key: string }>('DELETE FROM order_files WHERE order_item_id = $1 AND kind = ANY($2) AND NOT (storage_key = ANY($3::text[])) RETURNING storage_key', [it.id, CARD_FILE_KINDS, files.map(x => x.key)])).rows;

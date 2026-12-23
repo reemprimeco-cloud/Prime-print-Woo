@@ -196,5 +196,7 @@ test('the square box: one sheet a box, the print PDF, the cut EPS and the shopâ€
   const one = await buy({ front: { ...plan, crop: [0, 0, 1, 0.6] }, back: { ...plan, crop: [0, 0.6, 1, 0.4], same: true }, base: { x: 0, y: 0, w: 300, h: 200, bg: '#ebe0d4', same: true }, approved: true }, ['front']); assert.deepEqual([one.f.length, one.f[0].meta!.approved], [4, true]);   // one file for every face
   const strip = await buy({ front: { x: 0, y: 0, w: 300, h: 120, bg: '#ebe0d4', flat: true }, approved: true }, ['front']); assert.equal(strip.f.length, 4);
   const later = await buy(undefined, ['']); assert.deepEqual([later.f.length, later.f[0].meta!.approved], [4, false]);
+  await pool!.query("UPDATE products SET pricing_config = '{\"box\":\"bukhour-rect\"}' WHERE id = 9272");   // the long box: its own sheet, and the EPS only
+  const long = await buy({ front: plan, approved: true, tray: '#c1b7ab', turn: 1 }, ['front']); assert.deepEqual([long.f.map(x => x.original_name.split('.').pop()), long.f[0].meta!.sheet], [['pdf', 'eps', 'png'], '33 Ã— 70']);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9272");
 });

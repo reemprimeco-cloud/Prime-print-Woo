@@ -1,3 +1,4 @@
+import { isBoxKind } from './print/box.ts';
 import { SALE_SQL } from './catalog.ts';
 import { priceCard, type CardConfig, type SheetList } from './pricing/cardPrice.ts';
 import { saleRunning, type Sale } from './pricing/sale.ts';
@@ -55,7 +56,7 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
       kind: p.kind, digital: p.kind === 'digital' ? { downloadLimit: p.digital?.downloadLimit ?? 5, expiryDays: p.digital?.expiryDays ?? 30 } : null, pricingModel: p.pricing_model, turnaroundDays: p.turnaround_days, readyMade: p.ready_made, allowArtwork: p.allow_artwork, printPrep: p.print_prep, extras: p.extras ?? [], requiresProof: p.requires_proof, designerEnabled: p.designer_enabled, uploadEnabled: p.upload_enabled, laterEnabled: p.later_enabled, inStock: p.in_stock,
       sheetList: p.pricing_model === 'diecut_cards' && p.sheets ? p.sheets : undefined,   // die-cut cards: selling price per sheet, any size
       wrap: p.wrap?.size ? { size: p.wrap.size, pieces: p.wrap.pieces ?? 50 } : undefined,   // printed paper cups: the design is shown on the cup of this size
-      box: p.box === 'bukhour' ? p.box : undefined,   // the square box: the design is shown on the open template and on the finished box
+      box: isBoxKind(p.box) ? p.box : undefined,   // the bukhour boxes: the design is shown on the open template and on the finished box
       cup: p.cup || undefined,   // the design is shown on the cup before ordering
       card: p.pricing_model === 'diecut_cards' && p.card ? p.card : undefined,   // tags and bookmarks: the size and the selling price per sheet (never costs)
       fromPrice: p.pricing_model === 'diecut_cards' && p.card ? ((r => (r.ok ? r.total : null))(priceCard(p.card, { qty: p.card.minQty, sides: 'single', lamination: false }))) : p.pricing_model === 'tiered' && t.length ? fromPriceOf(t, groups.filter(g => g.product_id === p.id && g.kind === 'choice').map(g => values.filter(v => v.group_id === g.id))) : null,
