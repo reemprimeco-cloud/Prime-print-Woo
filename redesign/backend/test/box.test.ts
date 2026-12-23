@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { BACK, FRONT, LEFT, RIGHT, SLEEVE, boxFill, boxPlace, boxSpots, boxStart, clipOf, holds, onSheet, type BoxSide, type BoxTurn } from '../src/print/box.ts';
+import { BACK, FRONT, LEFT, RIGHT, SLEEVE, boxFill, boxPlace, boxSpots, boxStart, clipOf, holds, onSheet, shareOut, type BoxSide, type BoxTurn } from '../src/print/box.ts';
 import { BOX_LOOKS, boxLook, renderBox, sleeveSize, BOX_FLAT } from '../src/print/box3d.ts';
 import { boxDxf, boxEps, makeBoxSheet } from '../src/print/boxSheet.ts';
 import { COATED_ICC_B64 } from '../src/data/coatedIcc.ts';
@@ -46,4 +46,13 @@ test('the finished box shows each face from its own side', () => {
     seen[look + turn] = n;
   }
   for (const t of TURNS) { assert.ok(seen['open' + t][0] > 9000 && seen['back' + t][1] > 9000, JSON.stringify(seen)); assert.ok(seen['side1' + t][2] > 5000 && seen['side1' + t][3] < 60 && seen['side2' + t][3] > 5000 && seen['side2' + t][2] < 60, JSON.stringify(seen)); }
+});
+test('one file is shared out: the shop’s sheet, a sleeve strip, a logo with its details, a plain logo, and a picture', async () => {
+  const px = async (w: number, h: number, body: string, bg = '#ffffff') => { const r = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="${bg}"/>${body}</svg>`)).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { data: r.data, w: r.info.width, h: r.info.height }; };
+  const flat = { c: '#ffffff', even: 1, clear: false, colours: [] }, busy = { ...flat, even: .3 }, rect = (x: number, y: number, w: number, h: number, c = '#113') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+  const sheet = shareOut(await px(330, 480, rect(15.7, 38, 300, 120, '#ebe0d4') + rect(20, 158.7, 290, 282, '#c1b7ab')), flat); assert.deepEqual([sheet.kind, sheet.tray, sheet.parts[0].side], ['sheet', '#c1b7ab', 'base']); assert.ok(Math.abs(sheet.parts[0].crop.w - 300 / 330) < 1e-6);
+  assert.equal(shareOut(await px(480, 190, ''), busy).kind, 'strip');
+  const split = shareOut(await px(400, 400, rect(100, 50, 200, 140) + rect(130, 200, 140, 20) + rect(110, 300, 180, 14) + rect(110, 318, 180, 14)), flat); assert.deepEqual([split.kind, split.parts.map(p => p.side)], ['split', ['front', 'back']]); assert.ok(split.parts[1].crop.y > .56 && split.parts[1].crop.y < .75);
+  assert.equal(shareOut(await px(400, 400, rect(100, 100, 200, 120) + rect(120, 232, 160, 24)), flat).kind, 'logo');   // a tagline stays with its logo
+  assert.equal(shareOut(await px(400, 300, ''), busy).kind, 'photo');
 });

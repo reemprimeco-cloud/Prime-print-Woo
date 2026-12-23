@@ -82,6 +82,7 @@ export function CartPage() {
                       {l.artwork.uploadId && <UploadBar id={l.artwork.uploadId} compact />}
                       {l.artwork.back && <><span className="art-chip upload"><FileText size={14} />{t('Back: ', 'الظهر: ')}<bdi>{l.artwork.back.file}</bdi></span><UploadBar id={l.artwork.back.uploadId} compact /></>}
                       {l.artwork.sides && <><span className="art-chip upload"><FileText size={14} />{t('Sides: ', 'الجوانب: ')}<bdi>{l.artwork.sides.file}</bdi></span><UploadBar id={l.artwork.sides.uploadId} compact /></>}
+                      {l.artwork.base && <><span className="art-chip upload"><FileText size={14} />{t('Background: ', 'الخلفية: ')}<bdi>{l.artwork.base.file}</bdi></span><UploadBar id={l.artwork.base.uploadId} compact /></>}
                       <button type="button" className="linkbtn danger" onClick={() => remove(l.key)}><Trash2 size={15} />{t('Remove', 'حذف')}</button>
                     </div>
                   </div>
@@ -187,7 +188,7 @@ export function CheckoutPage() {
   const [step, setStep] = useState('');
   const reduce = useReducedMotion();
   const upload = useUploads();
-  const pending = cart.filter(l => l.artwork.kind === 'upload').flatMap(l => [l.artwork.uploadId, l.artwork.back?.uploadId, l.artwork.sides?.uploadId].filter((id): id is string => !!id).map(id => ({ l, id, u: upload(id) }))).filter(x => x.u && (x.u.status === 'uploading' || x.u.status === 'failed'));
+  const pending = cart.filter(l => l.artwork.kind === 'upload').flatMap(l => [l.artwork.uploadId, l.artwork.back?.uploadId, l.artwork.sides?.uploadId, l.artwork.base?.uploadId].filter((id): id is string => !!id).map(id => ({ l, id, u: upload(id) }))).filter(x => x.u && (x.u.status === 'uploading' || x.u.status === 'failed'));
   const [waitNote, setWaitNote] = useState(false);
   const unsure = cart.filter(l => { const p = productById(l.productId); return !!p && needsBackground(l, p); });   // UV DTF without a confirmed background: no order until it is
   const [bgNote, setBgNote] = useState(false);
@@ -221,13 +222,13 @@ export function CheckoutPage() {
       // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
       // The files were uploaded while shopping: attach each one to its order line. Files storage refused as too large go to "send later".
       const failed: string[] = [], later: string[] = [];
-      const toSend = cart.flatMap((l, i) => [{ l, i, u: getUpload(l.artwork.uploadId), back: false, sides: false }, ...(l.artwork.back ? [{ l, i, u: getUpload(l.artwork.back.uploadId), back: true, sides: false }] : []), ...(l.artwork.sides ? [{ l, i, u: getUpload(l.artwork.sides.uploadId), back: false, sides: true }] : [])]).filter(x => x.u || x.l.artwork.reuse || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
+      const toSend = cart.flatMap((l, i) => [{ l, i, u: getUpload(l.artwork.uploadId), part: '' as '' | 'back' | 'sides' | 'base' }, ...(['base', 'back', 'sides'] as const).flatMap(part => { const f = l.artwork[part]; return f ? [{ l, i, u: getUpload(f.uploadId), part }] : []; })]).filter(x => x.u || x.l.artwork.reuse || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
       if (toSend.length) {
         try {
           const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);
-          for (const { l, i, u, back, sides } of toSend) {
-            const item = view.order.items[i], name = (sides ? l.artwork.sides?.file : back ? l.artwork.back?.file : l.artwork.file) ?? u?.name ?? '';
-            const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = l.custom?.api?.design || cup ? { side: sides ? 'sides' : back || (cup && !cup.outside) ? 'back' : 'front' } : {};   // tags and bookmarks: which side this file is
+          for (const { l, i, u, part } of toSend) {
+            const item = view.order.items[i], name = (part ? l.artwork[part]?.file : l.artwork.file) ?? u?.name ?? '';
+            const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = l.custom?.api?.design || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
             if (!item) { failed.push(name); continue; }
             if (l.artwork.kind === 'designer' && l.artwork.designId) {   // Prime Designer: the approved print file goes to the order line
               setStep(t('Attaching your design to the order…', 'جارٍ إرفاق تصميمك بالطلب…'));

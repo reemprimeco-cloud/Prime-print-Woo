@@ -14,7 +14,7 @@ import { Segmented } from './ui';
 type Which = 'front' | 'back';
 export type Art = { url: string; clear?: string; w: number; h: number; vector: boolean; pages: number; edge: Edge; /** small copy without its background, for a cut line that follows the drawing */ shape?: Pixels };
 type Side = { file: File; uploadId: string; page: number; same?: boolean; art?: Art; asked?: boolean; error?: string; zoom: number; dx: number; dy: number; bg: 'auto' | string; recolour: boolean };
-export type CardArt = { ready: boolean; error: string; file?: string; uploadId?: string; back?: { file: string; uploadId: string }; sides?: { file: string; uploadId: string }; design?: CardDesign };
+export type CardArt = { ready: boolean; error: string; file?: string; uploadId?: string; back?: { file: string; uploadId: string }; sides?: { file: string; uploadId: string }; base?: { file: string; uploadId: string }; design?: CardDesign };
 
 export const TYPES = ['pdf', 'ai', 'png', 'jpg', 'jpeg', 'tif', 'tiff'], LOCAL = ['png', 'jpg', 'jpeg'];
 export const extOf = (n: string) => n.split('.').pop()?.toLowerCase() ?? '';

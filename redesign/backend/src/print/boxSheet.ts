@@ -56,7 +56,7 @@ export type BoxArt = { side: BoxSide; image: Buffer; at: Rect & { tile?: boolean
 /** The strip of the sleeve as pixels, the way it lies on the sheet. */
 async function strip(arts: BoxArt[], bg: string, turn: BoxTurn, perMm: number, size: { w: number; h: number }): Promise<Buffer> {
   const sharp = (await import('sharp')).default, layers: { input: Buffer; left: number; top: number }[] = [], px = (v: number) => Math.round(v * perMm);
-  for (const side of ['front', 'sides', 'back'] as const) for (const a of arts) if (a.side === side) {
+  for (const side of ['base', 'front', 'sides', 'back'] as const) for (const a of arts) if (a.side === side) {
     if (!(a.at.w > 0) || !(a.at.h > 0) || ![a.at.x, a.at.y].every(Number.isFinite)) throw new CardError('The design has no valid place on the box');
     const ready = new Map<string, Buffer>();
     for (const { face, at } of boxSpots(a.side, turn, a.at)) {

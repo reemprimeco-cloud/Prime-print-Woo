@@ -157,7 +157,7 @@ export function OrdersPage() {
 
 /* ============================== ORDER DETAIL ============================== */
 type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof' | 'print_pdf' | 'cut_file' | 'proof'; source_id: number | null; bytes: number | null; uv_item: boolean; uv_background: boolean | null; pop_item: boolean; card_item: boolean; wrap_item?: boolean; box_item?: boolean; cup_item: boolean;
-  meta: { side?: 'front' | 'back' | 'sides'; face?: 'outside' | 'inside'; copies?: number; card?: { status: string; reason: string }; sheet?: string; sheets?: number; perSheet?: number; sides?: number; approved?: boolean; laterFiles?: number; dpi?: number | null; widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; marginMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
+  meta: { side?: 'front' | 'back' | 'sides' | 'base'; face?: 'outside' | 'inside'; copies?: number; card?: { status: string; reason: string }; sheet?: string; sheets?: number; perSheet?: number; sides?: number; approved?: boolean; laterFiles?: number; dpi?: number | null; widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; marginMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
 /** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
 function OrderFiles({ orderId }: { orderId: number }) {
   const { t } = useLang();
@@ -201,7 +201,7 @@ function OrderFiles({ orderId }: { orderId: number }) {
         return (
           <div key={f.id} className="ofile">
             <div className="ofile-row">
-              <FileText size={17} /><span className="ofile-n" dir="ltr">{f.original_name}</span><small className="muted">{f.meta?.side && !f.wrap_item ? `${f.cup_item ? (f.meta.side === 'front' ? t('Outside', 'الخارج') : t('Inside', 'الداخل')) : f.meta.side === 'front' ? t('Front', 'الوجه') : f.meta.side === 'sides' ? t('Sides', 'الجوانب') : t('Back', 'الظهر')} · ` : ''}{mb(f.bytes)}</small>
+              <FileText size={17} /><span className="ofile-n" dir="ltr">{f.original_name}</span><small className="muted">{f.meta?.side && !f.wrap_item ? `${f.cup_item ? (f.meta.side === 'front' ? t('Outside', 'الخارج') : t('Inside', 'الداخل')) : f.meta.side === 'front' ? t('Front', 'الوجه') : f.meta.side === 'sides' ? t('Sides', 'الجوانب') : f.meta.side === 'base' ? t('Background', 'الخلفية') : t('Back', 'الظهر')} · ` : ''}{mb(f.bytes)}</small>
               {f.expired ? <Pill tone="muted">{t('Deleted', 'حُذف')}</Pill> : <a className="btn ghost sm" href={href(f)}><Download size={15} />{t('Download', 'تحميل')}</a>}
             </div>
             {tifs.map(x => (

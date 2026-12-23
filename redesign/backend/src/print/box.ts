@@ -19,11 +19,11 @@ export const BOX = { a: 106.75, b: 106, h: 31.75, tray: 105, wall: 30, rim: 10 }
 /** The two narrow sides of the sleeve: the one before the front on the sheet, and the one after it. */
 export const LEFT: Rect = { x: 125.243, y: 44.743, w: 31.75, h: 106 }, RIGHT: Rect = { x: 263.743, y: 44.743, w: 31.75, h: 106 };
 
-/** A design the customer sends: for the front, the back, or both narrow sides at once. */
-export type BoxSide = 'front' | 'back' | 'sides';
+/** A design the customer sends: for the front, the back, both narrow sides at once, or a background under them all, the way the sleeve lies on the sheet. */
+export type BoxSide = 'base' | 'front' | 'back' | 'sides';
 /** A face of the sleeve. */
-export type BoxFace = 'front' | 'back' | 'left' | 'right';
-export const facesOf = (s: BoxSide): BoxFace[] => (s === 'sides' ? ['left', 'right'] : [s]);
+export type BoxFace = 'whole' | 'front' | 'back' | 'left' | 'right';
+export const facesOf = (s: BoxSide): BoxFace[] => (s === 'sides' ? ['left', 'right'] : s === 'base' ? ['whole'] : [s]);
 const main = (s: BoxSide): BoxFace => facesOf(s)[0];
 /** How the design reads on the box: 0 = the tray slides out at its side (the print example), 1 = the tray slides out below it. */
 export type BoxTurn = 0 | 1;
@@ -32,6 +32,7 @@ export type BoxTurn = 0 | 1;
  * The narrow sides always read with their top at the front face.
  */
 export function boxFrame(face: BoxFace, turn: BoxTurn): { w: number; h: number; m: [number, number, number, number, number, number]; deg: 0 | 90 | 270 } {
+  if (face === 'whole') return { w: SLEEVE.w, h: SLEEVE.h, m: [1, 0, 0, 1, SLEEVE.x, SLEEVE.y], deg: 0 };
   const r = { front: FRONT, back: BACK, left: LEFT, right: RIGHT }[face];
   if (turn === 1 && (face === 'front' || face === 'back')) return { w: r.w, h: r.h, m: [1, 0, 0, 1, r.x, r.y], deg: 0 };
   return face === 'front' || face === 'left' ? { w: r.h, h: r.w, m: [0, 1, -1, 0, r.x + r.w, r.y], deg: 90 } : { w: r.h, h: r.w, m: [0, -1, 1, 0, r.x, r.y + r.h], deg: 270 };
@@ -47,8 +48,8 @@ function inFrame(face: BoxFace, turn: BoxTurn, r: Rect): Rect {
   return box2(...at(r.x, r.y), ...at(r.x + r.w, r.y + r.h));
 }
 /** The part of the sheet a design may print on: its own face with the bleed at the cut edges; the front may run on over the whole sleeve. */
-export const clipOf = (face: BoxFace): Rect => (face === 'front' ? SLEEVE : face === 'back' ? { x: SLEEVE.x, y: SLEEVE.y, w: LEFT.x - SLEEVE.x, h: SLEEVE.h } : { x: (face === 'left' ? LEFT : RIGHT).x, y: SLEEVE.y, w: LEFT.w, h: SLEEVE.h });
-const FIT: Record<BoxSide, { w: number; h: number }> = { front: { w: 64, h: 60 }, back: { w: 58, h: 40 }, sides: { w: 60, h: 18 } };   // front: the logo of the print example
+export const clipOf = (face: BoxFace): Rect => (face === 'front' || face === 'whole' ? SLEEVE : face === 'back' ? { x: SLEEVE.x, y: SLEEVE.y, w: LEFT.x - SLEEVE.x, h: SLEEVE.h } : { x: (face === 'left' ? LEFT : RIGHT).x, y: SLEEVE.y, w: LEFT.w, h: SLEEVE.h });
+const FIT: Record<BoxSide, { w: number; h: number }> = { base: { w: SLEEVE.w, h: SLEEVE.h }, front: { w: 64, h: 60 }, back: { w: 58, h: 40 }, sides: { w: 60, h: 18 } };   // front: the logo of the print example
 /** Where a design of iw x ih goes. `zoom` 1 = the size of the example; `dx`, `dy`: its middle from the middle of the face, mm. */
 export function boxPlace(side: BoxSide, turn: BoxTurn, iw: number, ih: number, ink: Ink, zoom: number, dx = 0, dy = 0): Rect {
   const f = boxFrame(main(side), turn), k = Math.min(FIT[side].w / (iw * ink.w), FIT[side].h / (ih * ink.h)) * zoom, w = iw * k, h = ih * k;
@@ -62,7 +63,7 @@ export function boxFill(side: BoxSide, turn: BoxTurn, what: 'face' | 'sleeve', i
 }
 /** A logo starts in the middle at the example's size; a picture that runs to its own edges starts over the whole face. A small motif for the sides starts repeated along them. */
 export const boxStart = (side: BoxSide, turn: BoxTurn, e: Edge, iw: number, ih: number, ink: Ink) => {
-  const logo = e.clear || e.even >= 0.7; return { ...(logo ? { zoom: 1, dx: 0, dy: 0 } : boxFill(side, turn, 'face', iw, ih, ink)), tile: side === 'sides' && logo && iw * ink.w < 2.2 * ih * ink.h };
+  const logo = side !== 'base' && (e.clear || e.even >= 0.7); return { ...(logo ? { zoom: 1, dx: 0, dy: 0 } : boxFill(side, turn, 'face', iw, ih, ink)), tile: side === 'sides' && logo && iw * ink.w < 2.2 * ih * ink.h };
 };
 /** Every place a design is printed at: both narrow sides, and a repeated motif side by side along its face. */
 export function boxSpots(side: BoxSide, turn: BoxTurn, p: Rect & { tile?: boolean }): { face: BoxFace; at: Rect }[] {
@@ -74,3 +75,27 @@ export function boxSpots(side: BoxSide, turn: BoxTurn, p: Rect & { tile?: boolea
   });
 }
 export const holds = (o: Rect, i: Rect) => o.x <= i.x + 0.05 && o.y <= i.y + 0.05 && o.x + o.w >= i.x + i.w - 0.05 && o.y + o.h >= i.y + i.h - 0.05;
+
+export type Part = { side: BoxSide; crop: Ink };
+/**
+ * One file for the whole box, shared out over the sleeve. A file on the shop's own sheet gives its sleeve strip as it is, and a file with the proportions of
+ * the strip covers it. A logo with a separate line of details well below it gives the front and the back. Anything else on one colour goes on the front;
+ * a full picture goes round the sleeve. `px`: a small copy of the file, `edge`: its edge colours.
+ */
+export function shareOut(px: { data: Uint8ClampedArray | Uint8Array; w: number; h: number }, edge: Edge): { kind: 'sheet' | 'strip' | 'logo' | 'split' | 'photo'; parts: Part[]; tray?: string } {
+  const r = px.w / px.h, all: Ink = { x: 0, y: 0, w: 1, h: 1 }, hex = (x: number, y: number) => { const o = (Math.round(y * (px.h - 1)) * px.w + Math.round(x * (px.w - 1))) * 4, d = px.data; return d[o + 3] < 128 ? '#ffffff' : '#' + [0, 1, 2].map(i => d[o + i].toString(16).padStart(2, '0')).join(''); };
+  if (Math.abs(r - BOX_SHEET.w / BOX_SHEET.h) < 0.012) {
+    const white = [[0.02, 0.5], [0.98, 0.5], [0.5, 0.985], [0.5, 0.02]].every(([x, y]) => hex(x, y) === '#ffffff' || parseInt(hex(x, y).slice(1, 3), 16) > 244), body = hex(161 / BOX_SHEET.w, 300 / BOX_SHEET.h);
+    if (white && hex(SLEEVE.x / BOX_SHEET.w + 0.02, (SLEEVE.y + 8) / BOX_SHEET.h) !== '#ffffff') return { kind: 'sheet', tray: body, parts: [{ side: 'base', crop: { x: SLEEVE.x / BOX_SHEET.w, y: SLEEVE.y / BOX_SHEET.h, w: SLEEVE.w / BOX_SHEET.w, h: SLEEVE.h / BOX_SHEET.h } }] };
+  }
+  const plain = edge.clear || edge.even >= 0.9;
+  if (r > 2.35 && r < 2.9 && !edge.clear) { const i = inkBox(px, edge); if (!plain || i.w > 0.6) return { kind: 'strip', parts: [{ side: 'base', crop: all }] }; }
+  if (!plain) return { kind: 'photo', parts: [{ side: 'base', crop: all }] };
+  const ink = inkBox(px, edge), q = [1, 3, 5].map(i => parseInt(edge.c.slice(i, i + 2), 16)), y0 = Math.round(ink.y * px.h), y1 = Math.round((ink.y + ink.h) * px.h), gaps: { y: number; n: number }[] = []; let run = 0;
+  const marked = (y: number) => { for (let x = 0; x < px.w; x++) { const o = (y * px.w + x) * 4, d = px.data; if (d[o + 3] >= 40 && (edge.clear || Math.max(Math.abs(d[o] - q[0]), Math.abs(d[o + 1] - q[1]), Math.abs(d[o + 2] - q[2])) >= 30)) return true; } return false; };
+  for (let y = y0; y < y1; y++) { if (!marked(y)) run++; else { if (run) gaps.push({ y: y - run, n: run }); run = 0; } }
+  gaps.sort((a, b) => b.n - a.n); const g = gaps[0], H = y1 - y0;
+  // the details stand clearly apart: a wide gap, much wider than any other, with a small block below it
+  if (g && g.n >= 0.12 * H && g.n >= 1.8 * (gaps[1]?.n ?? 0) && y1 - g.y - g.n <= 0.4 * (g.y - y0)) { const m = (g.y + g.n / 2) / px.h; return { kind: 'split', parts: [{ side: 'front', crop: { x: 0, y: 0, w: 1, h: m } }, { side: 'back', crop: { x: 0, y: m, w: 1, h: 1 - m } }] }; }
+  return { kind: 'logo', parts: [{ side: 'front', crop: all }] };
+}

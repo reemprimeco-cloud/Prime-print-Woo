@@ -30,19 +30,22 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
     const arts = (await pool.query<Art>("SELECT id, storage_key, original_name, expires_at, meta FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' AND purged_at IS NULL ORDER BY id", [itemId])).rows;
     first = arts[0]; if (!first) return { status: 'skipped', reason: 'The artwork is no longer stored' };
     const side = (s: BoxSide) => arts.filter(a => a.meta?.side === s).at(-1), d = it.config?.design, front = side('front'), approved = !!d && !!front, turn = (approved && d!.turn) || 0;
-    const todo: { side: BoxSide; art: Art; plan: FacePlan | null }[] = [{ side: 'front', art: approved ? front! : arts.at(-1)!, plan: approved ? d!.front : null }];
-    if (approved && d!.back) { const b = d!.back.same ? front : side('back'); if (!b) return await note('skipped', 'Waiting for the design of the back'); todo.push({ side: 'back', art: b, plan: d!.back }); }
-    if (approved && d!.sides) { const b = side('sides'); if (!b) return await note('skipped', 'Waiting for the design of the sides'); todo.push({ side: 'sides', art: b, plan: d!.sides }); }
+    const todo: { side: BoxSide; art: Art; plan: FacePlan | null }[] = [{ side: approved && d!.front.flat ? 'base' : 'front', art: approved ? front! : arts.at(-1)!, plan: approved ? d!.front : null }];
+    if (approved) for (const k of ['base', 'sides', 'back'] as const) { const p = d![k]; if (!p) continue; const a = p.same ? front : side(k); if (!a) return await note('skipped', 'Waiting for the other designs'); todo.push({ side: k, art: a, plan: p }); }
     first = todo[0].art;
     const cache = new Map<number, Buffer>(), out: BoxArt[] = [], dpis: number[] = []; let bg = d?.front.bg ?? '#ffffff';
     for (const t of todo) {
       const raw = cache.get(t.art.id) ?? await store.read(t.art.storage_key, MAX_SOURCE_BYTES); if (!raw) throw new CardError('The artwork is missing or larger than 60 MB'); cache.set(t.art.id, raw);
       const o = await open(raw, t.art.original_name, t.plan?.page ?? 1); let p = t.plan;
       if (!p) { const e = await edgeOf(o), k = 400 / Math.max(o.w, o.h), ink = inkBox(await pixels(await o.png(Math.max(4, Math.round(o.w * k)))), e), s = boxStart('front', 0, e, o.w, o.h, ink); p = { ...boxPlace('front', 0, o.w, o.h, ink, s.zoom, s.dx, s.dy), bg: e.c }; bg = e.c; }
-      const width = Math.max(1, Math.round(p.w / 25.4 * CARD_DPI)); if (width > 14_000 || width * (p.h / 25.4 * CARD_DPI) > 80_000_000) throw new CardError('The design is enlarged too much');
+      const crop = p.crop, width = Math.max(1, Math.round(p.w / 25.4 * CARD_DPI / (crop?.[2] ?? 1))); if (width > 14_000 || width * width * o.h / o.w > 120_000_000) throw new CardError('The design is enlarged too much');
       let image = await o.png(width);
+      if (crop) {   // one file shared out over the box: this face takes its own part
+        const sharp = (await import('sharp')).default, m = await sharp(image).metadata(), W = m.width!, H = m.height!, left = Math.min(W - 1, Math.round(crop[0] * W)), top = Math.min(H - 1, Math.round(crop[1] * H));
+        image = await sharp(image).extract({ left, top, width: Math.max(1, Math.min(W - left, Math.round(crop[2] * W))), height: Math.max(1, Math.min(H - top, Math.round(crop[3] * H))) }).png({ compressionLevel: 3 }).toBuffer();
+      }
       if (p.strip) { const px = await pixels(image); stripFlat(px.data, p.strip); image = await (await import('sharp')).default(px.data, { raw: { width: px.w, height: px.h, channels: 4 } }).png({ compressionLevel: 3 }).toBuffer(); }   // the design's own flat background goes, exactly as in the preview
-      if (!o.vector) dpis.push(Math.round(o.w / (p.w / 25.4))); out.push({ side: t.side, image, at: { x: p.x, y: p.y, w: p.w, h: p.h, tile: p.tile } });
+      if (!o.vector) dpis.push(Math.round(o.w * (crop?.[2] ?? 1) / (p.w / 25.4))); out.push({ side: t.side, image, at: { x: p.x, y: p.y, w: p.w, h: p.h, tile: p.tile } });
     }
     icc ??= Buffer.from(COATED_ICC_B64, 'base64');
     const base = safeName(`${it.number}_${it.id}_bukhour-box_${it.qty}`), dpi = dpis.length ? Math.min(...dpis) : null, r = await makeBoxSheet({ arts: out, bg, tray: (approved && d!.tray) || bg, turn, icc, name: base, qty: it.qty });
