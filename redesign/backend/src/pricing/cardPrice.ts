@@ -1,4 +1,4 @@
-import { CARD_BLEED, cardLayout } from '../print/cardLayout.ts';
+import { bleedFor, cardLayout } from '../print/cardLayout.ts';
 
 /**
  * Tags and bookmarks: one fixed size, sold by the printed sheet (Reem's price list, December 2026). SELLING prices only, so the product page may
@@ -13,7 +13,7 @@ export type CardConfig = {
 export type CardChoice = { qty: number; sides: 'single' | 'double'; lamination: boolean };
 export type CardPrice = { ok: true; total: number; sheets: number; perSheet: number } | { ok: false; code: 'QTY' | 'MIN_QTY' | 'TOO_MANY' };
 
-export const cardsPerSheet = (c: Pick<CardConfig, 'w' | 'h'>) => cardLayout({ w: c.w, h: c.h, bleed: CARD_BLEED }, 1)?.perSheet ?? 0;
+export const cardsPerSheet = (c: Pick<CardConfig, 'shape' | 'w' | 'h'>) => cardLayout({ w: c.w, h: c.h, bleed: bleedFor(c.shape) }, 1)?.perSheet ?? 0;
 export const maxCards = (c: CardConfig) => cardsPerSheet(c) * c.upTo[c.upTo.length - 1];
 
 export function priceCard(c: CardConfig, i: CardChoice): CardPrice {

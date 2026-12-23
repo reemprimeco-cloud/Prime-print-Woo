@@ -5,7 +5,7 @@
  *
  * Print PDF: page 1 = fronts, page 2 = backs (when printed on both sides), CMYK, 300 DPI, actual size. The back page is mirrored left to right
  * so each back falls on its own front when the sheet turns over its LONG edge.
- * Cut file: vector outline and hole only, spot colour "CutContour", plus the registration marks. PDF, EPS and DXF carry the same lines.
+ * Cut files: vector outline and hole only, no artwork. EPS (spot colour "CutContour") with the L marks; DXF with the L marks and the dots.
  */
 import { deflate } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -16,7 +16,7 @@ export { SHEET, cardLayout, cardOutline, type SheetLayout, type CardShape, type 
 
 const zip = promisify(deflate) as (b: Buffer, o?: object) => Promise<Buffer>;
 export const CARD_DPI = 300;
-const BLACK_L = 11.9, MARK_R = 2.5, MARK_AT = 13.5, PT = 72 / 25.4;
+const BLACK_L = 11.9, PT = 72 / 25.4;
 
 /** One side as approved: the picture's place in mm from the top left corner of the finished card, over a flat colour that runs to the bleed. */
 export type CardFace = { image: Buffer; x: number; y: number; w: number; h: number; background: string };
@@ -33,8 +33,15 @@ function sheetCuts(s: CardSpec, l: SheetLayout): Seg[] {
   }
   return out;
 }
-const MARKS: P[] = [[MARK_AT, MARK_AT], [SHEET.w - MARK_AT, MARK_AT], [MARK_AT, SHEET.h - MARK_AT], [SHEET.w - MARK_AT, SHEET.h - MARK_AT]];
-const markPath = () => MARKS.flatMap(([x, y]) => ellipse(x, y, MARK_R, MARK_R));
+/**
+ * The shop's own marks for the 33 x 48 cm sheet, measured from its two templates. Dots (CNC): 8 mm across, centres 12 mm from the edges.
+ * L marks: 15 mm arms, 0.7 mm thick, outer corner 14.65 mm from the edges. The print carries both; the DXF both; the EPS the L marks only.
+ */
+const DOT = { r: 4, at: 12, clear: 4.4 }, ELL = { at: 14.65, arm: 15, t: 0.7 };
+const corners = (f: (x: (v: number) => number, y: (v: number) => number) => Seg[]) => [0, 1, 2, 3].flatMap(i => f(v => (i % 2 ? SHEET.w - v : v), v => (i > 1 ? SHEET.h - v : v)));
+const DOTS = [0, 1, 2, 3].map((i): P => [i % 2 ? SHEET.w - DOT.at : DOT.at, i > 1 ? SHEET.h - DOT.at : DOT.at]);
+const dotPath = (r: number) => DOTS.flatMap(([x, y]) => ellipse(x, y, r, r));
+const ellPath = () => corners((x, y) => { const a = ELL.at, b = a + ELL.arm, c = a + ELL.t; return [...[[a, a], [b, a], [b, c], [c, c], [c, b], [a, b]].map(([px, py], i): Seg => ({ t: i ? 'L' : 'M', p: [x(px), y(py)] })), { t: 'Z' }]; });
 const X = (v: number) => n(v * PT), Y = (v: number) => n((SHEET.h - v) * PT);
 const pdfPath = (g: Seg[]) => g.map(s => (s.t === 'Z' ? 'h' : s.t === 'C' ? `${X(s.a[0])} ${Y(s.a[1])} ${X(s.b[0])} ${Y(s.b[1])} ${X(s.p[0])} ${Y(s.p[1])} c` : `${X(s.p[0])} ${Y(s.p[1])} ${s.t === 'M' ? 'm' : 'l'}`)).join('\n');
 
@@ -71,7 +78,7 @@ function pdf(objects: (string | Buffer)[], info: number): Buffer {
 const stream = (dict: string, body: Buffer) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${body.length} >>\nstream\n`, 'latin1'), body, Buffer.from('\nendstream')]);
 const str = (s: string) => `(${s.replace(/[^\x20-\x7e]/g, '').replace(/[\\()]/g, c => '\\' + c)})`;
 
-export type CardSheetFiles = { layout: SheetLayout; printPdf: Buffer; cutPdf: Buffer; cutEps: Buffer; cutDxf: Buffer; proof: Buffer };
+export type CardSheetFiles = { layout: SheetLayout; printPdf: Buffer; cutEps: Buffer; cutDxf: Buffer; proof: Buffer };
 
 /** What was approved, as one picture: each side with its bleed, the cut line and the hole (pink) and the safe area (dashed). Front on the left. */
 async function proofPng(s: CardSpec, faces: { W: number; H: number; rgb: Buffer }[]): Promise<Buffer> {
@@ -86,18 +93,17 @@ export async function makeCardSheet(o: { spec: CardSpec; front: CardFace; back?:
   const s = o.spec, l = cardLayout(s, o.qty);
   if (!(s.w >= 20 && s.h >= 20 && s.bleed >= 0 && s.bleed <= 5)) throw new CardError('This card size is not supported');
   if (!l) throw new CardError('This size does not fit the 33 x 48 cm sheet');
-  const box = `[0 0 ${n(SHEET.w * PT)} ${n(SHEET.h * PT)}]`, bw = (s.w + 2 * s.bleed) * PT, bh = (s.h + 2 * s.bleed) * PT, side = l.x >= MARK_ROOM;
-  const cross = (x: number, y: number) => `${X(x - 3)} ${Y(y)} m ${X(x + 3)} ${Y(y)} l ${X(x)} ${Y(y - 3)} m ${X(x)} ${Y(y + 3)} l S`;
+  const box = `[0 0 ${n(SHEET.w * PT)} ${n(SHEET.h * PT)}]`, bw = (s.w + 2 * s.bleed) * PT, bh = (s.h + 2 * s.bleed) * PT, side = l.x >= MARK_ROOM - 1e-6;
   const page = (back: boolean) => {
     const ops: string[] = [];
     for (let r = 0; r < l.rows; r++) for (let c = 0; c < l.cols; c++) {
       const x = (l.x + c * l.cellW) * PT, top = (SHEET.h - l.y - r * l.cellH) * PT;   // the grid is centred, so mirrored positions are the same cells
       ops.push(`q ${l.rotated ? (back ? `0 ${n(bw)} ${n(-bh)} 0 ${n(x + bh)} ${n(top - bw)}` : `0 ${n(-bw)} ${n(bh)} 0 ${n(x)} ${n(top)}`) : `${n(bw)} 0 0 ${n(bh)} ${n(x)} ${n(top - bh)}`} cm /Im0 Do Q`);
     }
-    if (!back) ops.push(`0 0 0 1 k\n${pdfPath(markPath())}\nf`);
-    ops.push(`0 0 0 1 K 0.25 w ${side ? cross(MARK_AT, SHEET.h / 2) + ' ' + cross(SHEET.w - MARK_AT, SHEET.h / 2) : cross(SHEET.w / 2, MARK_AT) + ' ' + cross(SHEET.w / 2, SHEET.h - MARK_AT)}`);
+    // the dot touches the corner of the L in the templates: a hairline of white keeps the dot a clean circle for the camera
+    if (!back) ops.push(`0 0 0 1 k\n${pdfPath(ellPath())}\nf\n0 0 0 0 k\n${pdfPath(dotPath(DOT.clear))}\nf\n0 0 0 1 k\n${pdfPath(dotPath(DOT.r))}\nf`);
     const label = str(`${o.name}   ${n(s.w)} x ${n(s.h)} mm   ${o.qty} pcs = ${l.sheets} sheets x ${l.perSheet}   ${back ? 'BACK (turn on the long edge)' : 'FRONT'}`);
-    ops.push(`BT /F1 7 Tf 0 0 0 1 k ${side ? `0 1 -1 0 ${X(MARK_AT + 1)} ${Y(SHEET.h - 25)}` : `1 0 0 1 ${X(25)} ${Y(MARK_AT + 1)}`} Tm ${label} Tj ET`);
+    ops.push(`BT /F1 7 Tf 0 0 0 1 k ${side ? `0 1 -1 0 ${X(15)} ${Y(SHEET.h - 60)}` : `1 0 0 1 ${X(60)} ${Y(15)}`} Tm ${label} Tj ET`);
     return Buffer.from(ops.join('\n'), 'latin1');
   };
   const faces = [await facePixels(s, o.front, o.icc)]; if (o.back) faces.push(await facePixels(s, o.back, o.icc));
@@ -106,27 +112,26 @@ export async function makeCardSheet(o: { spec: CardSpec; front: CardFace; back?:
   faces.forEach((f, i) => objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox ${box} /TrimBox ${box} /Resources << /XObject << /Im0 ${6 + i * 3} 0 R >> /Font << /F1 3 0 R >> >> /Contents ${7 + i * 3} 0 R >>`,
     stream(`/Type /XObject /Subtype /Image /Width ${f.W} /Height ${f.H} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /FlateDecode`, f.data), stream('', page(i === 1))));
 
-  const cuts = sheetCuts(s, l), spot = '[/Separation /CutContour /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>]';
-  const cutPdf = pdf(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', `<< /Type /Page /Parent 2 0 R /MediaBox ${box} /Resources << /ColorSpace << /CS1 ${spot} >> >> /Contents 4 0 R >>`,
-    stream('', Buffer.from(`/CS1 CS 1 SCN 0.25 w\n${pdfPath(cuts)}\nS\n0 0 0 1 k\n${pdfPath(markPath())}\nf`)), `<< /Title ${str(`${o.name} CUT`)} /Creator (Prime Printing Co.) >>`], 5);
+  const cuts = sheetCuts(s, l);
   const ps = (g: Seg[]) => pdfPath(g).replace(/ m$/gm, ' moveto').replace(/ l$/gm, ' lineto').replace(/ c$/gm, ' curveto').replace(/^h$/gm, 'closepath');
-  const cutEps = Buffer.from(`%!PS-Adobe-3.0 EPSF-3.0\n%%Creator: Prime Printing Co.\n%%Title: ${str(o.name).slice(1, -1)} CUT\n%%BoundingBox: 0 0 ${Math.ceil(SHEET.w * PT)} ${Math.ceil(SHEET.h * PT)}\n%%HiResBoundingBox: 0 0 ${n(SHEET.w * PT)} ${n(SHEET.h * PT)}\n%%LanguageLevel: 2\n%%DocumentCustomColors: (CutContour)\n%%CMYKCustomColor: 0 1 0 0 (CutContour)\n%%EndComments\n%%Page: 1 1\ngsave\n[/Separation /CutContour /DeviceCMYK {0 exch 0 0}] setcolorspace 1 setcolor 0.25 setlinewidth\nnewpath\n${ps(cuts)}\nstroke\n0 0 0 1 setcmykcolor newpath\n${ps(markPath())}\nfill\ngrestore\nshowpage\n%%EOF\n`, 'latin1');
-  return { layout: l, printPdf: pdf(objs, 4), cutPdf, cutEps, cutDxf: dxf(cuts), proof: await proofPng(s, faces) };
+  const cutEps = Buffer.from(`%!PS-Adobe-3.0 EPSF-3.0\n%%Creator: Prime Printing Co.\n%%Title: ${str(o.name).slice(1, -1)} CUT\n%%BoundingBox: 0 0 ${Math.ceil(SHEET.w * PT)} ${Math.ceil(SHEET.h * PT)}\n%%HiResBoundingBox: 0 0 ${n(SHEET.w * PT)} ${n(SHEET.h * PT)}\n%%LanguageLevel: 2\n%%DocumentCustomColors: (CutContour)\n%%CMYKCustomColor: 0 1 0 0 (CutContour)\n%%EndComments\n%%Page: 1 1\ngsave\n[/Separation /CutContour /DeviceCMYK {0 exch 0 0}] setcolorspace 1 setcolor 0.25 setlinewidth\nnewpath\n${ps(cuts)}\nstroke\n0 0 0 1 setcmykcolor newpath\n${ps(ellPath())}\nfill\ngrestore\nshowpage\n%%EOF\n`, 'latin1');
+  return { layout: l, printPdf: pdf(objs, 4), cutEps, cutDxf: dxf(cuts), proof: await proofPng(s, faces) };
 }
 
-/** AutoCAD R12, millimetres, layers CUT and MARKS. Curves become short lines, never more than 0.02 mm off. */
+/** AutoCAD R12, millimetres, layers CUT, MARKS_L and MARKS_DOT. Curves become short lines, never more than 0.02 mm off. */
 function dxf(cuts: Seg[]): Buffer {
   const out = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$EXTMIN', '10', '0', '20', '0', '9', '$EXTMAX', '10', String(SHEET.w), '20', String(SHEET.h), '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES'];
-  let pts: P[] = [];
-  const flush = () => { if (pts.length > 1) { out.push('0', 'POLYLINE', '8', 'CUT', '66', '1', '70', '1', '10', '0', '20', '0', '30', '0'); for (const [x, y] of pts) out.push('0', 'VERTEX', '8', 'CUT', '10', n(x), '20', n(SHEET.h - y)); out.push('0', 'SEQEND', '8', 'CUT'); } pts = []; };
-  for (const g of cuts) {
+  let pts: P[] = [], layer = 'CUT';
+  const flush = () => { if (pts.length > 1) { out.push('0', 'POLYLINE', '8', layer, '66', '1', '70', '1', '10', '0', '20', '0', '30', '0'); for (const [x, y] of pts) out.push('0', 'VERTEX', '8', layer, '10', n(x), '20', n(SHEET.h - y)); out.push('0', 'SEQEND', '8', layer); } pts = []; };
+  const add = (path: Seg[]) => { for (const g of path) {
     if (g.t === 'Z') { const a = pts[0], z = pts[pts.length - 1]; if (a && z && Math.hypot(a[0] - z[0], a[1] - z[1]) < 1e-3) pts.pop(); flush(); }
     else if (g.t === 'C') {
       const s = pts[pts.length - 1], len = Math.hypot(g.a[0] - s[0], g.a[1] - s[1]) + Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]) + Math.hypot(g.p[0] - g.b[0], g.p[1] - g.b[1]), k = Math.max(8, Math.ceil(Math.sqrt(len) * 4));
       for (let i = 1; i <= k; i++) { const t = i / k, u = 1 - t; pts.push([0, 1].map(j => u ** 3 * s[j] + 3 * u * u * t * g.a[j] + 3 * u * t * t * g.b[j] + t ** 3 * g.p[j]) as P); }
     } else pts.push(g.p);
-  }
-  for (const [x, y] of MARKS) out.push('0', 'CIRCLE', '8', 'MARKS', '10', n(x), '20', n(SHEET.h - y), '40', String(MARK_R));
+  } };
+  add(cuts); layer = 'MARKS_L'; add(ellPath());
+  for (const [x, y] of DOTS) out.push('0', 'CIRCLE', '8', 'MARKS_DOT', '10', n(x), '20', n(SHEET.h - y), '40', String(DOT.r));
   out.push('0', 'ENDSEC', '0', 'EOF');
   return Buffer.from(out.join('\r\n') + '\r\n', 'latin1');
 }

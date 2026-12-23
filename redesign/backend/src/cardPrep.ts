@@ -106,7 +106,7 @@ export async function prepareCardFiles(pool: Pool, store: FileStore, itemId: num
     const dpis = [f.dpi, b?.dpi].filter((d): d is number => d != null), dpi = dpis.length ? Math.min(...dpis) : null;
     const meta = { sheets: r.layout.sheets, perSheet: r.layout.perSheet, sides: b ? 2 : 1, approved, laterFiles: approved ? arts.filter(a => !a.meta?.side).length : 0, dpi, lowResolution: dpi != null && dpi < CARD_MIN_DPI, sha256: [front!, ...(back && back !== front ? [back] : [])].map(a => createHash('sha256').update(cache.get(a.id)!).digest('hex')) };
     const files = [
-      { kind: 'print_pdf', name: `${base}.pdf`, mime: 'application/pdf', data: r.printPdf }, { kind: 'cut_file', name: `${base}_CUT.pdf`, mime: 'application/pdf', data: r.cutPdf },
+      { kind: 'print_pdf', name: `${base}.pdf`, mime: 'application/pdf', data: r.printPdf },
       { kind: 'cut_file', name: `${base}_CUT.eps`, mime: 'application/postscript', data: r.cutEps }, { kind: 'cut_file', name: `${base}_CUT.dxf`, mime: 'application/dxf', data: r.cutDxf },
       { kind: 'proof', name: `${base}_PROOF.png`, mime: 'image/png', data: r.proof },
     ].map(x => ({ ...x, key: `orders/${it.order_id}/${it.id}/card/${x.name}` }));

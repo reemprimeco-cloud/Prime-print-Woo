@@ -47,30 +47,30 @@ type Row = { id: number; kind: string; original_name: string; storage_key: strin
 const files = async (item: number, kinds = ['print_pdf', 'cut_file', 'proof']) => (await pool!.query<Row>('SELECT id, kind, original_name, storage_key, meta FROM order_files WHERE order_item_id = $1 AND kind = ANY($2) ORDER BY id', [item, kinds])).rows;
 const face = { x: 4, y: 10, w: 43, h: 71.667, bg: '#f6dfe3' };
 
-test('the approved design of both sides becomes one print PDF, three cut files and a proof, named by order, line, product and quantity', { skip }, async () => {
+test('the approved design of both sides becomes one print PDF, two cut files and a proof, named by order, line, product and quantity', { skip }, async () => {
   const o = await order('double', { front: face, back: { ...face, bg: '#224488', strip: '#ffffff' }, approved: true });
   assert.equal(await o.attach({ ...await send(await png('#f6dfe3'), 'front.png'), side: 'front' }), 200);
   assert.deepEqual([(await files(o.item)).length, ((await files(o.item, ['artwork']))[0].meta as { card: { reason: string } }).card.reason], [0, 'Waiting for the design of the back']);
   assert.equal(await o.attach({ ...await send(await png('#ffffff'), 'back.png'), side: 'back' }), 200);
   const f = await files(o.item), base = `${o.number}_${o.item}_tag_100`;
-  assert.deepEqual(f.map(x => [x.kind, x.original_name]), [['print_pdf', `${base}.pdf`], ['cut_file', `${base}_CUT.pdf`], ['cut_file', `${base}_CUT.eps`], ['cut_file', `${base}_CUT.dxf`], ['proof', `${base}_PROOF.png`]]);
+  assert.deepEqual(f.map(x => [x.kind, x.original_name]), [['print_pdf', `${base}.pdf`], ['cut_file', `${base}_CUT.eps`], ['cut_file', `${base}_CUT.dxf`], ['proof', `${base}_PROOF.png`]]);
   assert.deepEqual([f[0].meta!.approved, f[0].meta!.sheets, f[0].meta!.perSheet, f[0].meta!.sides, f[0].meta!.dpi, (f[0].meta!.sha256 as string[]).length], [true, 4, 25, 2, 354, 2]);
   assert.match((await store.read(f[0].storage_key, 1e9))!.toString('latin1'), /\/Count 2/);
   // the proof shows what was approved: the front's own colour, and the back's white background changed to blue
-  const p = await sharp((await store.read(f[4].storage_key, 1e9))!).raw().toBuffer({ resolveWithObject: true }), W = Math.round((51 + 3) / 25.4 * 300);
+  const p = await sharp((await store.read(f[3].storage_key, 1e9))!).raw().toBuffer({ resolveWithObject: true }), W = Math.round((51 + 3) / 25.4 * 300);
   const at = (x: number, y: number) => [...p.data.subarray((y * p.info.width + x) * 3, (y * p.info.width + x) * 3 + 3)];
   assert.deepEqual([at(60 + 100, 60 + 400), at(60 + W + 60 + 100, 60 + 400), at(60 + W + 60 + Math.round(W / 2), 60 + 543)], [[246, 223, 227], [34, 68, 136], [16, 37, 74]]);
   assert.equal((await files(o.item, ['artwork']))[0].meta!.card, undefined);           // the "waiting" note is gone
   const again = await prepareCardFiles(pool!, store, o.item);                             // staff press "make again": replaced, not added
-  assert.deepEqual([again.status, (await files(o.item)).length], ['made', 5]);
+  assert.deepEqual([again.status, (await files(o.item)).length], ['made', 4]);
 });
 
 test('a file sent later is placed by us, inside the safe area on its own colour, and marked not approved', { skip }, async () => {
   const o = await order('single');
   assert.equal(await o.attach(await send(await png('#f6dfe3'), 'later.png')), 200);
   const f = await files(o.item);
-  assert.deepEqual([f.length, f[0].meta!.approved, f[0].meta!.sides], [5, false, 1]);
-  const p = await sharp((await store.read(f[4].storage_key, 1e9))!).raw().toBuffer({ resolveWithObject: true }), i = ((60 + 3) * p.info.width + 60 + 3) * 3;
+  assert.deepEqual([f.length, f[0].meta!.approved, f[0].meta!.sides], [4, false, 1]);
+  const p = await sharp((await store.read(f[3].storage_key, 1e9))!).raw().toBuffer({ resolveWithObject: true }), i = ((60 + 3) * p.info.width + 60 + 3) * 3;
   assert.deepEqual([...p.data.subarray(i, i + 3)], [246, 223, 227]);                      // the colour runs into the bleed
 });
 
@@ -78,7 +78,7 @@ test('a two-page PDF gives both sides; a file we cannot read leaves a clear reas
   const doc = (await makeCardSheet({ spec: { w: 51, h: 89, shape: 'tag', bleed: 1.5, hole: null }, front: { image: await png('#ffffff'), ...face, background: '#ffffff' }, back: { image: await png('#ff0000'), ...face, background: '#ff0000' }, qty: 25, icc: Buffer.from(COATED_ICC_B64, 'base64'), name: 'x' })).printPdf;
   const o = await order('double');
   assert.equal(await o.attach(await send(doc, 'both.pdf')), 200);
-  assert.deepEqual([(await files(o.item)).length, (await files(o.item))[0].meta!.sides, (await files(o.item))[0].meta!.dpi], [5, 2, null]);
+  assert.deepEqual([(await files(o.item)).length, (await files(o.item))[0].meta!.sides, (await files(o.item))[0].meta!.dpi], [4, 2, null]);
   const bad = await order('single');
   assert.equal(await bad.attach(await send(Buffer.from('not a picture'), 'x.png')), 200);
   assert.deepEqual([(await files(bad.item)).length, ((await files(bad.item, ['artwork']))[0].meta as { card: { status: string; reason: string } }).card], [0, { status: 'failed', reason: 'The picture could not be opened' }]);

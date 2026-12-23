@@ -2,7 +2,7 @@
  * The customer's design on a card cut to a shape: the outline, where the design sits, and its colours. Pure functions with no Node modules, so the
  * product page shows with them exactly what the print and cut files are made with.
  */
-import { CARD_BLEED } from './cardLayout.ts';
+import { bleedFor } from './cardLayout.ts';
 
 const K = 0.5522847498;
 export const CARD_SAFE = 4;            // mm inside the cut line where text should stay
@@ -12,7 +12,7 @@ export type CardShape = 'rect' | 'rounded' | 'tag' | 'arch' | 'oval';
 export type CardSpec = { w: number; h: number; shape: CardShape; bleed: number; hole?: { d: number; top: number } | null };
 
 /** The shape of each product: a tag has its corners cut and a hole for the string, a bookmark has round corners and no hole. */
-export const specFor = (shape: 'tag' | 'bookmark', w: number, h: number): CardSpec => ({ w, h, bleed: CARD_BLEED, shape: shape === 'tag' ? 'tag' : 'rounded', hole: shape === 'tag' ? { d: 5, top: 8 } : null });
+export const specFor = (shape: 'tag' | 'bookmark', w: number, h: number): CardSpec => ({ w, h, bleed: bleedFor(shape), shape: shape === 'tag' ? 'tag' : 'rounded', hole: shape === 'tag' ? { d: 5, top: 8 } : null });
 
 export type P = [number, number];
 export type Seg = { t: 'M' | 'L'; p: P } | { t: 'C'; a: P; b: P; p: P } | { t: 'Z' };

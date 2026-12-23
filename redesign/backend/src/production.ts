@@ -2,7 +2,7 @@
  * What an order line needs on the machine: the film length on the UV roll, or how many sheets. Worked out from the size and quantity with the
  * same layout as the price and the customer's preview, so it also covers orders placed before this existed. For staff only; no costs.
  */
-import { CARD_BLEED, cardLayout } from './print/cardLayout.ts';
+import { bleedFor, cardLayout } from './print/cardLayout.ts';
 import { DIECUT_SHEET, PAPER_SHEET, PP_SHEET, UV_ROLL, nestSticker } from './pricing/geometry.ts';
 
 type Two = { en: string; ar: string };
@@ -27,7 +27,7 @@ export function productionInfo(model: string | null, config: unknown, qty: numbe
   const s = model === 'diecut_cards' ? c.diecut : c.sticker, w = Number(s?.w), h = Number(s?.h);
   if (!(w > 0) || !(h > 0) || !(qty > 0)) return null;
   if (model === 'diecut_cards' && ['tag', 'bookmark'].includes(String(c.diecut?.shape))) {   // laid out with full bleed, as in the print file
-    const l = cardLayout({ w: w * 10, h: h * 10, bleed: CARD_BLEED }, qty); if (!l) return null;
+    const l = cardLayout({ w: w * 10, h: h * 10, bleed: bleedFor(String(c.diecut?.shape)) }, qty); if (!l) return null;
     return { kind: 'sheet', filmCm: 0, sheets: l.sheets, across: l.cols, rows: l.rows, perSheet: l.perSheet, material: MATERIAL[model]!,
       text: { en: `${l.sheets} ${l.sheets === 1 ? 'sheet' : 'sheets'} · ${l.perSheet} per sheet (${l.cols} × ${l.rows})`, ar: `عدد الشيتات ${l.sheets} · ${l.perSheet} في الشيت (${l.cols} × ${l.rows})` } };
   }
