@@ -105,3 +105,18 @@ test('a finger on the picture of the box finds the place on the sheet under it',
     assert.ok(n > 100 && near.d < 8, `${M.kind} ${turn} ${look} ${n} ${near.d}`); assert.equal(boxHit(M, v, 0.01, 0.01), null);
   }
 });
+test('the gergean bag and box: the shop’s lines and corner marks in both cut files, upright sides, a lid that reads from the front, and a print inside its own outline', async () => {
+  const count = (d: string) => (d.match(/[LC]/g) ?? []).length, { pdfPagePng } = await import('../src/pdfRaster.ts');
+  for (const [kind, w, h, dx] of [['gergean-bag', 130, 180, 60], ['gergean-box', 88.45, 86.83, 88.45]] as const) {
+    const M = BOXES[kind], [e, d] = boxCuts(M, 'x').map(c => c.data.toString('latin1')); assert.deepEqual([M.front.w, M.front.h, M.left.w], [w, h, dx]);
+    assert.ok(e.includes('%%HiResBoundingBox: 0 0 1275.591 935.433') && !/NaN|undefined|\bimage\b| [mlch] | [mlch]$/m.test(e) && !/NaN|undefined/.test(d)); assert.equal((e.match(/ (lineto|curveto)$/gm) ?? []).length + (e.match(/ (lineto|curveto) /g) ?? []).length >= count(M.cut) + count(M.crease), true);
+    assert.ok(['CUT', 'CREASE', 'MARKS_L'].every(l => d.includes(`\r\n${l}\r\n`)));
+    for (const face of ['front', 'back', 'left', 'right'] as const) for (const turn of TURNS) assert.equal(boxFrame(M, face, turn).deg, 0);
+    const v = boxLook('front', 1, M.stands), seen = { front: 0, side: 0, top: 0 }; for (let i = 1; i < 60; i++) for (let j = 1; j < 60; j++) { const p = boxHit(M, v, i / 60, j / 60); if (!p) continue; const inn = (r: { x: number; y: number; w: number; h: number }) => p.x >= r.x - .1 && p.x <= r.x + r.w + .1 && p.y >= r.y - .1 && p.y <= r.y + r.h + .1; if (inn(M.front)) seen.front++; else if (inn(M.left)) seen.side++; else if (M.lid && inn(M.lid)) seen.top++; else if (M.lid) assert.fail(`${p.x} ${p.y}`); }
+    assert.ok(seen.front > 300 && seen.side > 40 && (!M.lid || seen.top > 150), JSON.stringify(seen));
+    const r = await makeBoxSheet({ model: M, arts: [{ side: 'front', image: await plain('#c00000'), at: boxPlace(M, 'front', 1, 600, 400, ALL, 1) }, ...(M.lid ? [{ side: 'top' as const, image: await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="300" fill="#00a000"/><rect y="300" width="600" height="300" fill="#c000c0"/></svg>')).png().toBuffer(), at: boxPlace(M, 'top', 1, 600, 600, ALL, 1) }] : [])], bg: '#d9ebf7', tray: '#d9ebf7', turn: 1, icc, name: 'x', qty: 12 });
+    const p = await pdfPagePng(r.printPdf, 1350, {}), im = await sharp(p.png).removeAlpha().raw().toBuffer({ resolveWithObject: true }), px = (x: number, y: number) => [...im.data.subarray((Math.round(y * 3) * im.info.width + Math.round(x * 3)) * 3).subarray(0, 3)]; assert.deepEqual([p.pages, Math.round(p.pageW), Math.round(p.pageH)], [1, 1276, 935]);
+    const c = [M.front.x + w / 2, M.front.y + h / 2]; assert.ok(px(c[0], c[1])[0] > px(c[0], c[1])[2] + 60); assert.ok(px(M.back.x + 5, M.back.y + 40)[2] > 200 && px(5, 165).every(v => v > 250) && px(20, 15)[0] < 150);
+    if (M.lid) { const x = M.lid.x + M.lid.w / 2, y = M.lid.y + M.lid.h / 2; assert.ok(px(x, y + 15)[1] > px(x, y + 15)[0] && px(x, y - 15)[0] > px(x, y - 15)[1], 'the lid lies upside down on the sheet'); assert.ok(px(275, 110).every(v => v > 250), 'nothing above the front'); }
+  }
+});

@@ -32,7 +32,7 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
     first = arts[0]; if (!first) return { status: 'skipped', reason: 'The artwork is no longer stored' };
     const side = (s: BoxSide) => arts.filter(a => a.meta?.side === s).at(-1), d = it.config?.design, front = side('front'), approved = !!d && !!front, turn = (approved ? d!.turn : BOXES[it.box].first) ?? 0;
     const todo: { side: BoxSide; art: Art; plan: FacePlan | null }[] = [{ side: approved && d!.front.flat ? 'base' : 'front', art: approved ? front! : arts.at(-1)!, plan: approved ? d!.front : null }];
-    if (approved) for (const k of ['base', 'sides', 'back'] as const) { const p = d![k]; if (!p) continue; const a = p.same ? front : side(k); if (!a) return await note('skipped', 'Waiting for the other designs'); todo.push({ side: k, art: a, plan: p }); }
+    if (approved) for (const k of ['base', 'sides', 'back', 'top'] as const) { const p = d![k]; if (!p) continue; const a = p.same ? front : side(k); if (!a) return await note('skipped', 'Waiting for the other designs'); todo.push({ side: k, art: a, plan: p }); }
     first = todo[0].art;
     const cache = new Map<number, Buffer>(), out: BoxArt[] = [], dpis: number[] = []; let bg = d?.front.bg ?? '#ffffff';
     for (const t of todo) {
@@ -49,7 +49,7 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
       if (!o.vector) dpis.push(Math.round(o.w * (crop?.[2] ?? 1) / (p.w / 25.4))); out.push({ side: t.side, image, at: { x: p.x, y: p.y, w: p.w, h: p.h, tile: p.tile, rot: p.rot } });
     }
     icc ??= Buffer.from(COATED_ICC_B64, 'base64');
-    const base = safeName(`${it.number}_${it.id}_${it.box}-box_${it.qty}`), dpi = dpis.length ? Math.min(...dpis) : null, r = await makeBoxSheet({ model, arts: out, bg, tray: (approved && d!.tray) || bg, turn, icc, name: base, qty: it.qty });
+    const base = safeName(`${it.number}_${it.id}_${it.box}${model.stands ? '' : '-box'}_${it.qty}`), dpi = dpis.length ? Math.min(...dpis) : null, r = await makeBoxSheet({ model, arts: out, bg, tray: (approved && d!.tray) || bg, turn, icc, name: base, qty: it.qty });
     const page = model.pages?.sheet ?? model.sheet, perSheet = model.pages?.sleeves ?? 1, sheets = Math.ceil(it.qty / perSheet);
     const meta = { sheet: `${page.w / 10} × ${page.h / 10}`, sheets, perSheet, ...(model.pages ? { drawers: it.qty } : {}), sides: 1, approved, laterFiles: approved ? arts.filter(a => !a.meta?.side).length : 0, dpi, lowResolution: dpi != null && dpi < CARD_MIN_DPI, sha256: [...cache.values()].map(b => createHash('sha256').update(b).digest('hex')) };
     const files = [

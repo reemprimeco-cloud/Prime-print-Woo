@@ -222,7 +222,7 @@ export function CheckoutPage() {
       // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
       // The files were uploaded while shopping: attach each one to its order line. Files storage refused as too large go to "send later".
       const failed: string[] = [], later: string[] = [];
-      const toSend = cart.flatMap((l, i) => [{ l, i, u: getUpload(l.artwork.uploadId), part: '' as '' | 'back' | 'sides' | 'base' }, ...(['base', 'back', 'sides'] as const).flatMap(part => { const f = l.artwork[part]; return f ? [{ l, i, u: getUpload(f.uploadId), part }] : []; })]).filter(x => x.u || x.l.artwork.reuse || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
+      const toSend = cart.flatMap((l, i) => [{ l, i, u: getUpload(l.artwork.uploadId), part: '' as '' | 'back' | 'sides' | 'base' | 'top' }, ...(['base', 'back', 'sides', 'top'] as const).flatMap(part => { const f = l.artwork[part]; return f ? [{ l, i, u: getUpload(f.uploadId), part }] : []; })]).filter(x => x.u || x.l.artwork.reuse || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
       if (toSend.length) {
         try {
           const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);

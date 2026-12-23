@@ -3,8 +3,8 @@ import { AlertCircle, AlignCenterHorizontal, AlignCenterVertical, Check, Info, P
 import { api } from '../shared/api';
 import { useLang } from '../shared/i18n';
 import { CARD_GOOD_DPI, CARD_MIN_DPI, spin, toRgb, type FacePlan } from '../../../backend/src/print/cardDesign.ts';
-import { BOXES, boxFill, boxFrame, boxPlace, boxSpots, boxStart, clipOf, facesOf, inkBox, shareOut, type BoxFace, type BoxKind, type BoxModel, type BoxSide, type BoxTurn, type Ink } from '../../../backend/src/print/box.ts';
-import { boxHit, BOX_FLAT, BOX_LOOKS, boxLook, renderBox, sleeveSize, type BoxLook, type BoxView } from '../../../backend/src/print/box3d.ts';
+import { BOXES, boxFill, boxFrame, boxPlace, boxSpots, boxStart, clipOf, facesOf, sidesOf, inkBox, shareOut, type BoxFace, type BoxKind, type BoxModel, type BoxSide, type BoxTurn, type Ink } from '../../../backend/src/print/box.ts';
+import { boxHit, flatOf, looksOf, boxLook, renderBox, sleeveSize, type BoxLook, type BoxView } from '../../../backend/src/print/box3d.ts';
 import { TYPES, drop, extOf, read, type Art, type CardArt } from './CardPreview';
 import { picture, pixels } from './PaperCupPreview';
 import { limitLabel, UPLOAD_MAX_MB } from './uploadArtwork';
@@ -15,8 +15,8 @@ import { Segmented } from './ui';
 
 type Design = { file: File; uploadId: string; art?: Art; ink: Ink; full?: HTMLImageElement; clear?: HTMLImageElement; asked?: boolean; error?: boolean; zoom: number; dx: number; dy: number; /** turned clockwise, degrees */ rot: number; tile: boolean; /** one file shared out: the page and the part of it that this face takes */ page?: number; crop?: Ink; shared?: boolean };
 type Opened = Partial<Design>;
-const LOCAL = ['png', 'jpg', 'jpeg'], SIDES: BoxSide[] = ['base', 'front', 'sides', 'back'], [W, H] = matchMedia('(min-width: 901px)').matches ? [1100, 880] : [800, 640];
-const LOOK_OF: Record<BoxSide, BoxLook> = { base: 'open', front: 'open', sides: 'side1', back: 'back' };
+const LOCAL = ['png', 'jpg', 'jpeg'], [W, H] = matchMedia('(min-width: 901px)').matches ? [1100, 880] : [800, 640];
+const LOOK_OF: Record<BoxSide, BoxLook> = { base: 'open', front: 'open', sides: 'side1', back: 'back', top: 'front' };
 
 async function open(M: BoxModel, side: BoxSide, turn: BoxTurn, src: string, real?: { w: number; h: number; vector: boolean; pages: number }): Promise<Opened> {
   const art = await read(src, real), full = await picture(art.url), k = 400 / Math.max(full.naturalWidth, full.naturalHeight);
@@ -32,9 +32,35 @@ async function part(M: BoxModel, side: BoxSide, turn: BoxTurn, a: Opened, crop: 
   return { ...await open(M, side, turn, c.toDataURL('image/png'), { w: r.w * crop.w, h: r.h * crop.h, vector: r.vector, pages: r.pages }), crop };
 }
 
+/** What the page says for a bag, and for a cube when that is different. By the words for the sliding boxes. */
+const WORDS: Record<string, [[string, string], [string, string]?]> = {
+  'Your file is on our template, so we put it on the box exactly as it is.': [['Your file is on our template, so we put it on the bag exactly as it is.', 'ملفك مرتب على قالبنا، فوضعناه على الكيس كما هو.'], ['Your file is on our template, so we put it on the box exactly as it is.', 'ملفك مرتب على قالبنا، فوضعناه على العلبة كما هو.']],
+  'Your picture goes all round the sleeve. Add a logo or your contact details if you like.': [['Your picture goes all round the bag. Add a name or a logo if you like.', 'جعلنا صورتك تلف الكيس بالكامل. يمكنك إضافة اسم أو شعار.'], ['Your picture goes all round the box. Add a name or a logo if you like.', 'جعلنا صورتك تلف العلبة بالكامل. يمكنك إضافة اسم أو شعار.']],
+  'We put your design on the front and its colour over the whole box. Add a pattern or your contact details if you like.': [['We put your design on the front and its colour over the whole bag. Add more to the other sides if you like.', 'وضعنا تصميمك على الوجه ولونه على الكيس كاملاً. يمكنك إضافة تصميم لباقي الجهات.']],
+  'We can’t show this type on the box. Use PNG, JPG or PDF, or choose “Upload it later”.': [['We can’t show this type on the bag. Use PNG, JPG or PDF, or choose “Upload it later”.', 'لا يمكن عرض هذا النوع على الكيس. استخدم PNG أو JPG أو PDF، أو اختر «أرفعه لاحقاً».'], ['We can’t show this type on the box. Use PNG, JPG or PDF, or choose “Upload it later”.', 'لا يمكن عرض هذا النوع على العلبة. استخدم PNG أو JPG أو PDF، أو اختر «أرفعه لاحقاً».']],
+  'Wait for the design to show on the box.': [['Wait for the design to show on the bag.', 'انتظر ظهور التصميم على الكيس.'], ['Wait for the design to show on the box.', 'انتظر ظهور التصميم على العلبة.']],
+  'Look at the box, then tick the approval box.': [['Look at the bag, then tick the approval box.', 'راجع شكل الكيس ثم ضع علامة الموافقة.'], ['Look at the box, then tick the approval box.', 'راجع شكل العلبة ثم ضع علامة الموافقة.']],
+  'Closed': [['Front', 'الوجه']],
+  'We share it out over the box': [['We share it out over the bag', 'ونحن نوزّعه على الكيس'], ['We share it out over the box', 'ونحن نوزّعه على العلبة']],
+  'Logo, pattern, details, background': [['Front, sides, back, background', 'الوجه، الجوانب، الظهر، الخلفية'], ['Front, lid, sides, back, background', 'الوجه، الغطاء، الجوانب، الظهر، الخلفية']],
+  'Finished box': [['Finished bag', 'الكيس 3D'], ['Finished box', 'العلبة 3D']],
+  'The finished box with your design. Drag to turn it.': [['The finished bag with your design. Drag to turn it.', 'الكيس الجاهز بتصميمك. اسحب لتدويره.'], ['The finished box with your design. Drag to turn it.', 'العلبة الجاهزة بتصميمك. اسحب لتدويرها.']],
+  'Part of the sleeve': [['Part of the bag', 'جزء الكيس'], ['Part of the box', 'جزء العلبة']],
+  'Upload a picture or a pattern for the whole sleeve (optional)': [['Upload a picture or a pattern for the whole bag (optional)', 'ارفع صورة أو نقشة خلفية للكيس كاملاً (اختياري)'], ['Upload a picture or a pattern for the whole box (optional)', 'ارفع صورة أو نقشة خلفية للعلبة كاملة (اختياري)']],
+  'Upload your logo for the front of the sleeve.': [['Upload the design for the front of the bag.', 'ارفع تصميم وجه الكيس.'], ['Upload the design for the front of the box.', 'ارفع تصميم وجه العلبة.']],
+  'Upload a pattern for the two sides of the sleeve (optional)': [['Upload a design for the two sides of the bag (optional)', 'ارفع تصميم جانبي الكيس (اختياري)'], ['Upload a design for the two sides of the box (optional)', 'ارفع تصميم جانبي العلبة (اختياري)']],
+  'Upload your contact details for the back of the sleeve (optional)': [['Upload a design for the back of the bag (optional)', 'ارفع تصميم ظهر الكيس (اختياري)'], ['Upload a design for the back of the box (optional)', 'ارفع تصميم ظهر العلبة (اختياري)']],
+  'Placing your design on the box…': [['Placing your design on the bag…', 'جارٍ وضع تصميمك على الكيس…'], ['Placing your design on the box…', 'جارٍ وضع تصميمك على العلبة…']],
+  'Cover the whole sleeve': [['Cover the whole bag', 'غطِّ الكيس بالكامل'], ['Cover the whole box', 'غطِّ العلبة بالكامل']],
+  'Colour of the sleeve': [['Colour of the bag', 'لون الكيس'], ['Colour of the box', 'لون العلبة']],
+  'The colour of the sleeve is close to a colour in the design, so part of it may disappear. Pick another colour.': [['The colour of the bag is close to a colour in the design, so part of it may disappear. Pick another colour.', 'لون الكيس قريب من لون في التصميم، فقد يختفي جزء منه. اختر لوناً أبعد.'], ['The colour of the box is close to a colour in the design, so part of it may disappear. Pick another colour.', 'لون العلبة قريب من لون في التصميم، فقد يختفي جزء منه. اختر لوناً أبعد.']],
+  'This is the final shape of the box from every side. Print and cut it like this.': [['This is the final shape of the bag from every side. Print and cut it like this.', 'هذا هو الشكل النهائي للكيس من كل الجهات، وأوافق على الطباعة والقص.'], ['This is the final shape of the box from every side. Print and cut it like this.', 'هذا هو الشكل النهائي للعلبة من كل الجهات، وأوافق على الطباعة والقص.']],
+};
 /** The sliding boxes: the logo on the front of the sleeve, a pattern on its two narrow sides, the contact details on its back, over one colour, and a plain tray. What is approved here is what the sheet is printed from. */
 export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange: (a: CardArt) => void }) {
-  const { t } = useLang(), M = BOXES[kind], flatAt = { k: 1220 / M.sheet.w, x: 0, y: M.sleeve.y - 15, w: M.sheet.w, h: M.tray.y + M.tray.h - M.sleeve.y + 19 };
+  const { t: say } = useLang(), M = BOXES[kind], stands = M.stands, SIDES = sidesOf(M), flatAt = { k: 1220 / M.sheet.w, x: 0, y: M.sleeve.y - 15, w: M.sheet.w, h: M.tray.y + M.tray.h - M.sleeve.y + 19 };
+  /** The bag has words of its own; everywhere else the box and its sleeve are named. */
+  const t = useCallback((en: string, ar: string) => { const w = stands && (WORDS[en]?.[stands === 'bag' ? 0 : 1] ?? WORDS[en]?.[0]); return w ? say(w[0], w[1]) : say(en, ar); }, [say, stands]);
   const [all, setAll] = useState<Partial<Record<BoxSide, Design>>>({});
   const [on, setOn] = useState<BoxSide>('front');
   const [one, setOne] = useState(false);   // one file, shared out over the box by us
@@ -43,8 +69,8 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
   const [turn, setTurn] = useState<BoxTurn>(M.first ?? 0);
   const [bg, setBg] = useState<'auto' | string>('auto');
   const [tray, setTray] = useState<'auto' | string>('auto');
-  const [look, setLook] = useState<BoxLook | ''>('open');
-  const [view, setView] = useState<BoxView>(boxLook('open', M.first ?? 0));
+  const [look, setLook] = useState<BoxLook | ''>(stands ? 'front' : 'open');
+  const [view, setView] = useState<BoxView>(boxLook('open', M.first ?? 0, stands));
   const [ok, setOk] = useState(false);
   const [err, setErr] = useState('');
   const input = useRef<HTMLInputElement>(null), box = useRef<HTMLCanvasElement>(null), flat = useRef<HTMLCanvasElement>(null), strip = useRef<HTMLCanvasElement | null>(null), small = useRef<HTMLCanvasElement | null>(null);
@@ -52,7 +78,7 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
   const get = useUploads(), d = all[on], art = d?.art, up = d && get(d.uploadId), front = all.front?.art, main = front ?? all.base?.art;
   const paper = bg !== 'auto' ? bg : main ? main.edge.c : '#ffffff', inner = tray !== 'auto' ? tray : all.base?.art ? all.base.art.edge.c : paper, over = !!all.base?.art;
   useEffect(() => () => { for (const k of SIDES) drop(latest.current[k]?.art); }, []);
-  const see = (l: BoxLook, tn = turn) => { setLook(l); setView(boxLook(l, tn)); };
+  const see = (l: BoxLook, tn = turn) => { const k = stands && l === 'open' ? 'front' : l; setLook(k); setView(boxLook(k, tn, stands)); };
 
   /** The design's own flat background goes when it is not the colour of the sleeve. */
   const cleared = useCallback((x: Design) => !!x.clear && (over || x.art!.edge.c.toLowerCase() !== paper.toLowerCase()), [paper, over]);   // over a background picture it always goes
@@ -114,7 +140,7 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
       for (const k of SIDES) {
         const x = all[k]; if (!x?.art || !x.full) continue; const im = cleared(x) && k !== 'base' ? x.clear! : x.full, p = planOf(k, x);
         for (const { face, at } of boxSpots(M, k, turn, p)) {
-          const { m } = boxFrame(M, face, turn), r = clipOf(M, face), F = BOX_FLAT; g.save(); g.setTransform(F, 0, 0, F, -M.sleeve.x * F, -M.sleeve.y * F); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
+          const { m } = boxFrame(M, face, turn), r = clipOf(M, face), F = flatOf(M); g.save(); g.setTransform(F, 0, 0, F, -M.sleeve.x * F, -M.sleeve.y * F); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
           g.transform(...m); g.translate(at.x + at.w / 2, at.y + at.h / 2); g.rotate(x.rot * Math.PI / 180); g.drawImage(im, -at.w / 2, -at.h / 2, at.w, at.h); g.restore();
         }
       }
@@ -136,11 +162,12 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
     const c = flat.current; if (!c || !drawn || show !== 'flat') return;
     const g = c.getContext('2d')!, { k, x, y } = flatAt, S = M.sleeve, T = M.tray, u = M.sheet.w / 330; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, -x * k, -y * k);
     const sleeve = () => g.drawImage(strip.current!, S.x, S.y, S.w, S.h), tint = () => { g.fillStyle = inner; if (M.trayShape) g.fill(new Path2D(M.trayShape)); else g.fillRect(T.x, T.y, T.w, T.h); };
+    if (M.region) g.save(), g.clip(new Path2D(M.region));
     g.globalAlpha = .35; sleeve(); tint(); g.globalAlpha = 1;
-    g.save(); g.clip(new Path2D(M.pieces.sleeve)); sleeve(); g.restore(); g.save(); g.clip(new Path2D(M.pieces.tray)); tint(); g.restore();
+    if (M.region) { sleeve(); g.restore(); } else { g.save(); g.clip(new Path2D(M.pieces.sleeve)); sleeve(); g.restore(); } g.save(); g.clip(new Path2D(M.pieces.tray)); tint(); g.restore();
     g.lineWidth = .7 * u; g.strokeStyle = '#1583c7'; g.setLineDash([3, 2]); g.stroke(new Path2D(M.crease)); g.setLineDash([]); g.strokeStyle = '#e0245e'; g.stroke(new Path2D(M.cut));
     const name = (cx: number, cy: number, l: string) => { g.font = '600 6.5px system-ui, sans-serif'; g.textAlign = 'center'; const w = g.measureText(l).width + 5; g.fillStyle = 'rgba(16,37,74,.86)'; g.beginPath(); g.roundRect(cx - w / 2, cy - 6.6, w, 9.4, 4.7); g.fill(); g.fillStyle = '#fff'; g.fillText(l, cx, cy); };
-    for (const [p, l] of [[M.back, t('Back', 'الظهر')], [M.left, t('Side', 'الجانب')], [M.front, t('Front', 'الوجه')], [M.right, t('Side', 'الجانب')]] as const) name(p.x + p.w / 2, S.y - 4, l); name(M.trayAt[0], M.trayAt[1], t('Inner tray', 'الدرج الداخلي'));
+    for (const [p, l] of [[M.back, t('Back', 'الظهر')], [M.left, t('Side', 'الجانب')], [M.front, t('Front', 'الوجه')], [M.right, t('Side', 'الجانب')]] as const) name(p.x + p.w / 2, stands ? p.y + p.h + 14 : S.y - 4, l); if (M.lid) name(M.lid.x + M.lid.w / 2, M.lid.y + M.lid.h / 2, t('Lid', 'الغطاء')); if (!stands) name(M.trayAt[0], M.trayAt[1], t('Inner tray', 'الدرج الداخلي'));
   }, [drawn, inner, show, t, M]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Where the finger or the mouse is, in the frame of the part being edited: mm from its corner. */
@@ -162,7 +189,7 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
   const box1 = d && art ? boxPlace(M, on, turn, art.w, art.h, d.ink, d.zoom, d.dx, d.dy, d.rot) : null;
   const dpiOf = (k: BoxSide, x: Design) => (x.art!.vector ? null : Math.round(x.art!.w / (boxPlace(M, k, turn, x.art!.w, x.art!.h, x.ink, x.zoom).w / 25.4)));
   const used = SIDES.filter(k => all[k]), waiting = used.find(k => !all[k]!.art), low = used.find(k => all[k]!.art && (dpiOf(k, all[k]!) ?? 999) < CARD_MIN_DPI), can = !!main && !waiting && !low;
-  const nameOf = (k: BoxSide) => (k === 'base' ? t('Background', 'الخلفية') : k === 'front' ? t('Front', 'الوجه') : k === 'sides' ? t('Sides', 'الجوانب') : t('Back', 'الظهر'));
+  const nameOf = (k: BoxSide) => (k === 'base' ? t('Background', 'الخلفية') : k === 'front' ? t('Front', 'الوجه') : k === 'top' ? t('Lid', 'الغطاء') : k === 'sides' ? t('Sides', 'الجوانب') : t('Back', 'الظهر'));
   const error = !all.front && !all.base ? t('Upload your logo or design, or choose “Upload it later”.', 'ارفع شعارك أو تصميمك، أو اختر «أرفعه لاحقاً».') : waiting ? (all[waiting]!.error ? t(`The file for “${nameOf(waiting)}” could not be opened. Replace it to continue.`, `تعذّر فتح ملف «${nameOf(waiting)}». استبدله للمتابعة.`) : t('Wait for the design to show on the box.', 'انتظر ظهور التصميم على العلبة.'))
     : low ? t(`The picture on “${nameOf(low)}” is too small for this size and would print blurry. Make it smaller or upload a larger file.`, `صورة «${nameOf(low)}» صغيرة على هذا المقاس وستُطبع مشوشة. صغّر التصميم أو ارفع ملفاً أكبر.`) : ok ? '' : t('Look at the box, then tick the approval box.', 'راجع شكل العلبة ثم ضع علامة الموافقة.');
   useEffect(() => {
@@ -191,6 +218,7 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
   const looks: Record<BoxLook, string> = { open: t('Open', 'مفتوحة'), front: t('Closed', 'مغلقة'), side1: t('Side 1', 'الجانب ١'), side2: t('Side 2', 'الجانب ٢'), back: t('Back', 'الظهر') };
 
   const most = fills ? Math.max(2.5, (on === 'front' ? fills.sleeve : fills.face).zoom * 1.3) : 2.5;
+  const [fw, fh] = [fr.w, fr.h].map(v => String(Math.round(v) / 10)), sizeText = `${on === 'base' ? t('Size of the whole sheet', 'مقاس الورقة كاملة') : say(`Size of ${on === 'front' ? 'the front' : on === 'back' ? 'the back' : on === 'top' ? 'the lid' : 'the side'}`, on === 'front' ? 'مقاس الوجه' : on === 'back' ? 'مقاس الظهر' : on === 'top' ? 'مقاس الغطاء' : 'مقاس الجانب')}: ${say(`${fw} × ${fh} cm (width × height)`, `\u2066${fw} × ${fh}\u2069 سم (العرض × الارتفاع)`)}`;
   const how = used.length === 0 && (
       <div className="cp-row box-how" role="radiogroup" aria-label={t('How will you send the design?', 'كيف سترسل التصميم؟')}>
         {([false, true] as const).map(v => <button key={String(v)} type="button" role="radio" aria-checked={one === v} className={one === v ? 'on' : ''} onClick={() => { setOne(v); setErr(''); }}><b>{v ? t('One file', 'ملف واحد') : t('A file for each part', 'ملف لكل جزء')}</b><small>{v ? t('We share it out over the box', 'ونحن نوزّعه على العلبة') : t('Logo, pattern, details, background', 'شعار، نقشة، بيانات تواصل، خلفية')}</small></button>)}
@@ -207,7 +235,7 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
       {how}
       <div className="cp-top">
       <Segmented label={t('Preview', 'المعاينة')} value={show} onChange={setShow} options={[{ id: 'box', label: t('Finished box', 'العلبة 3D') }, { id: 'flat', label: t('Open template', 'القالب المفتوح') }]} />
-      {show === 'box' && <div className="box3-looks" role="group" aria-label={t('View', 'زاوية العرض')}>{BOX_LOOKS.map(l => <button key={l} type="button" className={`chip ${look === l ? 'on' : ''}`} aria-pressed={look === l} onClick={() => see(l)}>{looks[l]}</button>)}</div>}
+      {show === 'box' && <div className="box3-looks" role="group" aria-label={t('View', 'زاوية العرض')}>{looksOf(M).map(l => <button key={l} type="button" className={`chip ${look === l ? 'on' : ''}`} aria-pressed={look === l} onClick={() => see(l)}>{looks[l]}</button>)}</div>}
       </div>
       <Stage design={d && art ? d : null} min={0.25} max={most} onEdit={p => patch(p)}>
         <div className="cp-stage box3" hidden={show !== 'box'}>
@@ -216,16 +244,17 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
         </div>
         <div className="cp-stage" hidden={show !== 'flat'}><canvas ref={flat} className="box-flat" width={Math.round(flatAt.w * flatAt.k)} height={Math.round(flatAt.h * flatAt.k)} role="img" aria-label={t('The template laid open with your design, the cut lines and the folds', 'القالب مفتوحاً مع تصميمك وخطوط القص والطي')} /></div>
       </Stage>
-      {show === 'flat' ? <ul className="cp-key"><li><i className="cut" />{t('Cut line', 'خط القص')}</li><li><i className="fold" />{t('Fold', 'خط الطي')}</li><li><i className="off" />{t('Pale part is cut off', 'الجزء الباهت يُقص')}</li></ul> : d && art && <HandHint box />}
+      {show === 'flat' ? <ul className="cp-key"><li><i className="cut" />{t('Cut line', 'خط القص')}</li><li><i className="fold" />{t('Fold', 'خط الطي')}</li><li><i className="off" />{t('Pale part is cut off', 'الجزء الباهت يُقص')}</li></ul> : d && art && <HandHint box={stands === 'bag' ? 'bag' : true} />}
       {(!one || used.length > 0) && <Segmented label={t('Part of the sleeve', 'جزء الغلاف')} value={on} onChange={k => { setErr(''); setOn(k); see(LOOK_OF[k]); }} options={SIDES.map(k => ({ id: k, label: nameOf(k), hint: all[k]?.art ? '✓' : undefined }))} />}
       {said && <p className="cp-note" role="status"><Check size={16} aria-hidden />{said}</p>}
       <input ref={input} type="file" hidden accept={TYPES.map(x => '.' + x).join(',')} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) choose(f); }} />
       {!d ? (
         <div className={`drop ${err ? 'bad' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) choose(f); }}>
           <Upload size={22} aria-hidden />
-          <b>{one && !used.length ? t('Upload the whole design in one file. Put it on our template, or send the logo and the details together.', 'ارفع التصميم كاملاً في ملف واحد، مرتباً على قالبنا، أو الشعار والبيانات معاً.') : on === 'base' ? t('Upload a picture or a pattern for the whole sleeve (optional)', 'ارفع صورة أو نقشة خلفية للغلاف كاملاً (اختياري)') : on === 'front' ? t('Upload your logo for the front of the sleeve.', 'ارفع شعارك لوجه الغلاف.') : on === 'sides' ? t('Upload a pattern for the two sides of the sleeve (optional)', 'ارفع نقشة لجانبي الغلاف (اختياري)') : t('Upload your contact details for the back of the sleeve (optional)', 'ارفع بيانات التواصل لظهر الغلاف (اختياري)')}</b>
+          <b>{one && !used.length ? t('Upload the whole design in one file. Put it on our template, or send the logo and the details together.', 'ارفع التصميم كاملاً في ملف واحد، مرتباً على قالبنا، أو الشعار والبيانات معاً.') : on === 'base' ? t('Upload a picture or a pattern for the whole sleeve (optional)', 'ارفع صورة أو نقشة خلفية للغلاف كاملاً (اختياري)') : on === 'front' ? t('Upload your logo for the front of the sleeve.', 'ارفع شعارك لوجه الغلاف.') : on === 'top' ? t('Upload a name or a design for the lid (optional)', 'ارفع اسماً أو تصميماً للغطاء (اختياري)') : on === 'sides' ? t('Upload a pattern for the two sides of the sleeve (optional)', 'ارفع نقشة لجانبي الغلاف (اختياري)') : t('Upload your contact details for the back of the sleeve (optional)', 'ارفع بيانات التواصل لظهر الغلاف (اختياري)')}</b>
           <button type="button" className="btn ghost sm" onClick={() => input.current?.click()}>{t('Choose file', 'اختر الملف')}</button>
           <small className="muted">{t('PDF, PNG or JPG. Best: PDF, or PNG with a clear background.', 'PDF أو PNG أو JPG. الأفضل: PDF، أو PNG بخلفية شفافة.')}</small>
+          <small className="cp-size">{sizeText}</small>
         </div>
       ) : !art && file}
       {err && <p className="field-err" role="alert"><AlertCircle size={14} />{err}</p>}
@@ -237,8 +266,8 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
         { id: 'size', label: t('Size', 'الحجم'), icon: <Maximize2 size={18} aria-hidden />, body: <>
         <div className="cp-row">
           <button type="button" hidden={on === 'base'} className={`chip ${at(middle) ? 'on' : ''}`} aria-pressed={at(middle)} onClick={() => patch({ ...middle, tile: false })}>{t('In the middle', 'بالمنتصف')}</button>
-          {on === 'sides' && <button type="button" className={`chip ${d.tile ? 'on' : ''}`} aria-pressed={d.tile} onClick={() => patch({ tile: !d.tile })}><Repeat size={16} aria-hidden />{t('Repeat the pattern', 'تكرار النقشة')}</button>}
-          <button type="button" className={`chip ${at(fills.face) ? 'on' : ''}`} aria-pressed={at(fills.face)} onClick={() => patch({ ...fills.face, tile: false })}>{on === 'sides' ? t('Fill the side', 'املأ الجانب') : on === 'back' ? t('Fill the back', 'املأ الظهر') : on === 'base' ? t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل') : t('Fill the front', 'املأ الوجه')}</button>
+          {on === 'sides' && !stands && <button type="button" className={`chip ${d.tile ? 'on' : ''}`} aria-pressed={d.tile} onClick={() => patch({ tile: !d.tile })}><Repeat size={16} aria-hidden />{t('Repeat the pattern', 'تكرار النقشة')}</button>}
+          <button type="button" className={`chip ${at(fills.face) ? 'on' : ''}`} aria-pressed={at(fills.face)} onClick={() => patch({ ...fills.face, tile: false })}>{on === 'sides' ? t('Fill the side', 'املأ الجانب') : on === 'back' ? t('Fill the back', 'املأ الظهر') : on === 'base' ? t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل') : on === 'top' ? t('Fill the lid', 'املأ الغطاء') : t('Fill the front', 'املأ الوجه')}</button>
           {on === 'front' && <button type="button" className={`chip ${at(fills.sleeve) ? 'on' : ''}`} aria-pressed={at(fills.sleeve)} onClick={() => patch({ ...fills.sleeve, tile: false })}>{t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل')}</button>}
         </div>
         {slider(t('Design size', 'حجم التصميم'), d.zoom, 0.25, most, 0.01, zoom => patch({ zoom }), <b className="num" dir="ltr">{cm(box1.w * d.ink.w)} × {cm(box1.h * d.ink.h)} cm</b>)}
@@ -250,10 +279,10 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
 </> },
         { id: 'colour', label: t('Colours', 'الألوان'), icon: <Palette size={18} aria-hidden />, body: <>
         {colours(t('Colour of the sleeve', 'لون الغلاف'), bg, paper, t('From the design', 'من التصميم'), setBg)}
-        {colours(t('Colour of the inner tray (plain)', 'لون الدرج الداخلي (سادة)'), tray, inner, t('Same as the sleeve', 'نفس لون الغلاف'), setTray)}
-        <div className="cp-bg" role="group" aria-label={t('How the tray opens', 'اتجاه فتح الدرج')}><span>{t('How the tray opens', 'اتجاه فتح الدرج')}</span><div className="cp-row">
+        {!stands && colours(t('Colour of the inner tray (plain)', 'لون الدرج الداخلي (سادة)'), tray, inner, t('Same as the sleeve', 'نفس لون الغلاف'), setTray)}
+        {!stands && <div className="cp-bg" role="group" aria-label={t('How the tray opens', 'اتجاه فتح الدرج')}><span>{t('How the tray opens', 'اتجاه فتح الدرج')}</span><div className="cp-row">
           {([0, 1] as const).map(n => <button key={n} type="button" className={`chip ${turn === n ? 'on' : ''}`} aria-pressed={turn === n} onClick={() => { if (turn !== n) flip(); }}>{n ? t('Below the design', 'من أسفل التصميم') : t('Beside the design', 'من جانب التصميم')}</button>)}
-        </div></div>
+        </div></div>}
 </> },
         { id: 'file', label: t('File', 'الملف'), icon: <FileUp size={18} aria-hidden />, body: <>{file}</> },
       ]} />}

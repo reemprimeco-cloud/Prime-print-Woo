@@ -11,13 +11,15 @@ const add = (a: V, b: V, k = 1): V => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + 
 const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a: V): V => { const l = Math.hypot(...a); return [a[0] / l, a[1] / l, a[2] / l]; };
 type Paint = 'print' | 'tray' | 'paper' | 'seam' | 'ribbon';
 /** A flat piece of paper: a corner, two directions, its outline in mm along them, and which way its printed side looks. `sheet`: where it is on the sheet: x, y, which way x runs, and -1 when y runs up. */
-type Face = { o: V; u: V; v: V; n: V; poly: [number, number][]; w: number; h: number; out: Paint; in: Paint; sheet?: [number, number, number, number?]; thin?: boolean; /** a bent piece: how it looks at its two ends, so the bend reads as one curve */ bend?: [V, V]; light?: { nu: number; nv: number; out: Float32Array; in: Float32Array } };
+type Face = { o: V; u: V; v: V; n: V; poly: [number, number][]; w: number; h: number; out: Paint; in: Paint; sheet?: [number, number, number, number?]; /** or any place on the sheet: x = m0 a + m2 b + m4, y = m1 a + m3 b + m5 */ map?: number[]; /** the hand hole */ hole?: [number, number, number, number]; thin?: boolean; /** a bent piece: how it looks at its two ends, so the bend reads as one curve */ bend?: [V, V]; light?: { nu: number; nv: number; out: Float32Array; in: Float32Array } };
 export type BoxPose = 'open' | 'closed' | 'back';
 export type BoxView = { pose: BoxPose; turn: BoxTurn; /** degrees round the box from its front, and above the table */ az: number; el: number };
 /** The ready views: open, both narrow sides, and the back. Where the sides are depends on how the design reads. */
 export const BOX_LOOKS = ['open', 'front', 'side1', 'side2', 'back'] as const;
 export type BoxLook = typeof BOX_LOOKS[number];
-export function boxLook(look: BoxLook, turn: BoxTurn): BoxView {
+export const looksOf = (M: BoxModel): BoxLook[] => (M.stands ? ['front', 'side1', 'side2', 'back'] : [...BOX_LOOKS]);
+export function boxLook(look: BoxLook, turn: BoxTurn, stands?: BoxModel['stands']): BoxView {
+  if (stands) return { pose: look === 'back' ? 'back' : 'closed', turn: 1, az: look === 'side1' ? -68 : look === 'side2' ? 68 : look === 'back' ? 154 : -26, el: stands === 'bag' ? 13 : look === 'front' || look === 'open' ? 33 : 24 };
   const v = (pose: BoxPose, az: number, el: number): BoxView => ({ pose, turn, az, el });
   return look === 'open' ? v('open', -24, 47) : look === 'front' ? v('closed', -30, 40) : look === 'back' ? v('back', -24, 47) : v('closed', (look === 'side1' ? -14 : 166) + (turn ? (look === 'side1' ? -76 : -76) : 0), 15);
 }
@@ -25,7 +27,35 @@ export function boxLook(look: BoxLook, turn: BoxTurn): BoxView {
 const rect = (w: number, h: number): [number, number][] => [[0, 0], [w, 0], [w, h], [0, h]];
 /** How far the tray is pulled out, and towards which end: to the right of the design, or below it. */
 const slideOf = (M: BoxModel, pose: BoxPose, turn: BoxTurn) => (pose !== 'open' ? 0 : (turn === 0 && M.up === -1 ? -1 : 1) * (M.b * 0.42 + 9.5));
+/** The bag as it stands closed, its front and back leaning together with the sides folded in, or the cube. The front looks towards -Y. */
+function standing(M: BoxModel): Face[] {
+  const f: Face[] = [], { a: A, b: B, h: H, front: FR, back: BK, left: LF, right: RT } = M, X: V = [1, 0, 0], XX: V = [-1, 0, 0], D: V = [0, 0, -1];
+  const put = (o: V, u: V, v: V, n: V, w: number, h: number, sheet?: Face['sheet'], x: Partial<Face> = {}) => f.push({ o, u, v, n, w, h, poly: rect(w, h), out: sheet ? 'print' : 'paper', in: 'paper', sheet, ...x });
+  if (M.stands === 'cube') {
+    const T = H + .2; put([0, 0, H], X, D, [0, -1, 0], A, H, [FR.x, FR.y, 1]); put([A, B, H], XX, D, [0, 1, 0], A, H, [BK.x, BK.y, 1]);
+    put([0, B, H], [0, -1, 0], D, XX, B, H, [LF.x, LF.y, 1]); put([A, 0, H], [0, 1, 0], D, X, B, H, [RT.x, RT.y, 1]);
+    put([0, 0, T], X, [0, 1, 0], [0, 0, 1], A, B, [M.lid!.x + M.lid!.w, M.lid!.y, -1]); put([0, 0, .3], X, [0, 1, 0], [0, 0, 1], A, B); return f;
+  }
+  const half = B / 2, z = Math.sqrt(H * H - half * half), cy = half / H, cz = z / H, hole = M.hole, flap = 42.6;
+  put([0, half - .15, z], X, [0, -cy, -cz], [0, -cz, cy], A, H, [FR.x, FR.y, 1], { hole }); put([A, half + .15, z], XX, [0, cy, -cz], [0, cz, cy], A, H, [BK.x, BK.y, 1], { hole });
+  put([A, half + .6, z + .3], XX, [0, cy, -cz], [0, cz, cy], A, flap, [FR.x + A, 63.6, -1, -1], { hole });   // the flap of the front, folded over the back
+  put([0, half - .4, z + .35], X, [0, 1, 0], [0, 0, 1], A, 1, [FR.x, 63.6, 1]); put([0, 0, .3], X, [0, 1, 0], [0, 0, 1], A, B);
+  const at = [0, 55, 78, 103, 130, 155, H], deep = (s: number) => (s <= 55 ? 0 : half * Math.pow((s - 55) / (H - 55), .72));
+  for (const [x, dir, R, near] of [[0, 1, LF, 1], [A, -1, RT, -1]] as const) for (let i = 0; i < at.length - 1; i++) {
+    const p = (s: number, k: number): V => [x + dir * (k === 0 ? deep(s) : 0), k === 0 ? half : half + k * (half - half * s / H), z * s / H], q = (s: number, k: number) => [R.x + R.w / 2 - k * near * R.w / 2, R.y + H - s] as const;   // k: -1 the front edge, 0 the fold, 1 the back edge
+    for (const k of [-1, 1]) for (const t of [[[at[i], k], [at[i], 0], [at[i + 1], 0]], [[at[i], k], [at[i + 1], 0], [at[i + 1], k]]]) {
+      const [P, Q, S] = t.map(([s, j]) => p(s, j)), [ps, qs, ss] = t.map(([s, j]) => q(s, j)), e = add(Q, P, -1), g = add(S, P, -1), c = cross(e, g); if (Math.hypot(...c) < 1e-3) continue;
+      let n = unit(c); if (n[0] * -dir < 0) n = [-n[0], -n[1], -n[2]]; const u = unit(e), v = cross(n, u), ab = [P, Q, S].map(w => [dot(add(w, P, -1), u), dot(add(w, P, -1), v)] as [number, number]), a0 = Math.min(...ab.map(w => w[0])), b0 = Math.min(...ab.map(w => w[1])), poly = ab.map(([a, b]) => [a - a0, b - b0] as [number, number]);
+      const [[a1, b1], [a2, b2], [a3, b3]] = poly, det = (a2 - a1) * (b3 - b1) - (a3 - a1) * (b2 - b1), fit = (j: 0 | 1) => { const m = ((qs[j] - ps[j]) * (b3 - b1) - (ss[j] - ps[j]) * (b2 - b1)) / det, w = ((ss[j] - ps[j]) * (a2 - a1) - (qs[j] - ps[j]) * (a3 - a1)) / det; return [m, w, ps[j] - m * a1 - w * b1]; }, fx = fit(0), fy = fit(1);
+      f.push({ o: add(add(P, u, a0), v, b0), u, v, n, w: Math.max(...poly.map(w => w[0])), h: Math.max(...poly.map(w => w[1])), poly, out: 'print', in: 'print', map: [fx[0], fy[0], fx[1], fy[1], fx[2], fy[2]] });
+    }
+  }
+  return f;
+}
+const inHole = (h: [number, number, number, number], a: number, b: number) => { const x = Math.max(0, Math.abs(a - h[0]) - (h[2] - h[3])), y = b - h[1]; return x * x + y * y < h[3] * h[3]; };
+const placeOf = (f: Face, a: number, b: number): [number, number] => (f.map ? [f.map[0] * a + f.map[2] * b + f.map[4], f.map[1] * a + f.map[3] * b + f.map[5]] : [f.sheet![0] + f.sheet![2] * a, f.sheet![1] + (f.sheet![3] ?? 1) * b]);
 function build(M: BoxModel, pose: BoxPose, turn: BoxTurn): Face[] {
+  if (M.stands) return standing(M);
   const f: Face[] = [], { a: A, b: B, h: H, ta: L, tb: K, wall, rim, front: FRONT, back: BACK } = M, slide = slideOf(M, pose, turn);
   const put = (o: V, u: V, v: V, n: V, w: number, h: number, out: Paint, back: Paint, x: Partial<Face> = {}) => f.push({ o, u, v, n, w, h, poly: rect(w, h), out, in: back, ...x });
   const X: V = [1, 0, 0], S: V = [0, -1, 0], D: V = [0, 0, -1], U: V = [0, 0, 1], N: V = [0, 1, 0], XX: V = [-1, 0, 0];   // the sheet's y runs towards -Y
@@ -89,14 +119,14 @@ function inside(p: [number, number][], a: number, b: number) {
 const SKY = 72, LAMPS = 14, HEMI: V[] = Array.from({ length: SKY }, (_, i) => { const r = Math.sqrt((i + .5) / SKY), a = i * 2.399963; return [r * Math.cos(a), r * Math.sin(a), Math.sqrt(1 - r * r)]; });
 type Scene = { faces: Face[]; ground: Float32Array; key: V };
 const GN = 92, GS0 = 460;   // the table: points a side, mm a side
-const centre = (M: BoxModel, pose: BoxPose, turn: BoxTurn): V => [M.a / 2, -M.b / 2 - slideOf(M, pose, turn) / 2, 0];
+const centre = (M: BoxModel, pose: BoxPose, turn: BoxTurn): V => (M.stands ? [M.a / 2, M.b / 2, 0] : [M.a / 2, -M.b / 2 - slideOf(M, pose, turn) / 2, 0]);
 /** Everything grows with the box: 1 = the square box. */
-const scaleOf = (M: BoxModel) => Math.hypot(M.a, M.b * 1.51) / Math.hypot(106.75, 106 * 1.51);
+const scaleOf = (M: BoxModel) => (M.stands ? (M.stands === 'bag' ? 1.3 : .92) : Math.hypot(M.a, M.b * 1.51) / Math.hypot(106.75, 106 * 1.51));
 const facing = (M: BoxModel, turn: BoxTurn) => (turn === 1 ? -Math.PI / 2 : M.up === 1 ? Math.PI : 0);   // where we stand so the design reads upright
 const scenes = new Map<string, Scene>();
 function scene(M: BoxModel, pose: BoxPose, turn: BoxTurn): Scene {
   const id = M.kind + pose + turn, had = scenes.get(id); if (had) return had;
-  const faces = build(M, pose, turn), GS = GS0 * scaleOf(M), th = facing(M, turn) + 2.35, key = unit([Math.cos(th), Math.sin(th), 1.55]);   // the lamp stands behind, on the left
+  const faces = build(M, pose, turn), GS = GS0 * scaleOf(M), th = facing(M, turn) + (M.stands ? (pose === 'back' ? 2.52 : -.62) : 2.35), key = unit([Math.cos(th), Math.sin(th), M.stands ? 1.05 : 1.55]);   // the lamp stands behind, on the left; for a bag or a cube, whose front stands up, in front
   const kx = unit(cross(key, [0, 0, 1])), ky = cross(key, kx), lamps = Array.from({ length: LAMPS }, (_, i): V => { const r = 0.17 * Math.sqrt((i + .5) / LAMPS), a = i * 2.399963; return unit(add(add(key, kx, r * Math.cos(a)), ky, r * Math.sin(a))); });
   const c = centre(M, pose, turn), light = (p: V, n: V) => {
     const t = unit(Math.abs(n[2]) > .9 ? [1, 0, 0] : cross([0, 0, 1], n)), b = cross(n, t), q = add(p, n, 0.05); let e = 0, s = 0;
@@ -121,10 +151,12 @@ const lerp2 = (g: Float32Array, nu: number, nv: number, a: number, b: number) =>
 export const TABLE = [233, 237, 241];
 /** Pixels per mm of the sleeve's picture given to renderBox. */
 export const BOX_FLAT = 7;
-export const sleeveSize = (M: BoxModel) => ({ w: Math.round(M.sleeve.w * BOX_FLAT), h: Math.round(M.sleeve.h * BOX_FLAT) });
+/** The bag and the cube have a large sheet and fewer pixels are enough. */
+export const flatOf = (M: BoxModel) => (M.stands ? 5.5 : BOX_FLAT);
+export const sleeveSize = (M: BoxModel) => ({ w: Math.round(M.sleeve.w * flatOf(M)), h: Math.round(M.sleeve.h * flatOf(M)) });
 const cameraOf = (M: BoxModel, view: BoxView, w: number, h: number) => {
-  const grow = scaleOf(M), th = facing(M, view.turn) + view.az * Math.PI / 180, el = Math.max(8, Math.min(86, view.el)) * Math.PI / 180, aim = add(centre(M, view.pose, view.turn), [0, 0, M.h * .38]), dist = (view.pose === 'open' ? 560 : 500) * grow;
-  const away: V = [Math.cos(th) * Math.cos(el), Math.sin(th) * Math.cos(el), Math.sin(el)], eye = add(aim, away, dist), fw: V = [-away[0], -away[1], -away[2]], rt = unit(cross(fw, [0, 0, 1])), up = cross(rt, fw), foc = Math.min(w / 215, h / 172) / grow * dist * (view.pose === 'open' ? .92 : 1 + .28 * Math.max(0, Math.min(1, (34 - view.el) / 18)));
+  const grow = scaleOf(M), th = facing(M, view.turn) + view.az * Math.PI / 180, el = Math.max(8, Math.min(86, view.el)) * Math.PI / 180, aim = add(centre(M, view.pose, view.turn), [0, 0, M.h * (M.stands ? .47 : .38)]), dist = (view.pose === 'open' ? 560 : 500) * grow;
+  const away: V = [Math.cos(th) * Math.cos(el), Math.sin(th) * Math.cos(el), Math.sin(el)], eye = add(aim, away, dist), fw: V = [-away[0], -away[1], -away[2]], rt = unit(cross(fw, [0, 0, 1])), up = cross(rt, fw), foc = Math.min(w / 215, h / 172) / grow * dist * (M.stands ? 1 : view.pose === 'open' ? .92 : 1 + .28 * Math.max(0, Math.min(1, (34 - view.el) / 18)));
   return { eye, fw, rt, up, foc, away };
 };
 /** The place on the printed sheet, mm, that shows at a point of the picture (x and y as shares of its width and height), or null when that is not the sleeve. */
@@ -132,8 +164,8 @@ export function boxHit(M: BoxModel, view: BoxView, x: number, y: number): { x: n
   const w = 800, h = 640, { eye, fw, rt, up, foc } = cameraOf(M, view, w, h), d = add(add([fw[0] * foc, fw[1] * foc, fw[2] * foc], rt, x * w - w / 2), up, h / 2 - y * h); let best = Infinity, at: { x: number; y: number } | null = null;
   for (const f of scene(M, view.pose, view.turn).faces) {
     const q = dot(f.n, d); if (Math.abs(q) < 1e-9) continue; const o = add(f.o, eye, -1), t = dot(f.n, o) / q; if (t <= 0 || t >= best) continue;
-    const p = add(add([0, 0, 0], d, t), o, -1), a = dot(p, f.u), b = dot(p, f.v); if (a < 0 || b < 0 || a > f.w || b > f.h || !inside(f.poly, a, b)) continue;
-    best = t; at = f.sheet && q < 0 ? { x: f.sheet[0] + f.sheet[2] * a, y: f.sheet[1] + (f.sheet[3] ?? 1) * b } : null;
+    const p = add(add([0, 0, 0], d, t), o, -1), a = dot(p, f.u), b = dot(p, f.v); if (a < 0 || b < 0 || a > f.w || b > f.h || !inside(f.poly, a, b) || (f.hole && inHole(f.hole, a, b))) continue;
+    best = t; const c = (f.sheet || f.map) && q < 0 ? placeOf(f, a, b) : null; at = c && { x: c[0], y: c[1] };
   }
   return at;
 }
@@ -155,14 +187,15 @@ export function renderBox(M: BoxModel, o: { view: BoxView; sleeve: Pixels | null
     const rel = add(f.o, eye, -1), an = dot(f.n, rel), outer = an < 0, paint = outer ? f.out : f.in, L = f.light!, grid = outer ? L.out : L.in, eu = -dot(rel, f.u), ev = -dot(rel, f.v);
     let x0 = w, x1 = 0, y0 = h, y1 = 0; for (const [a, b] of f.poly) { const p = add(add(rel, f.u, a), f.v, b), z = dot(p, fw), X = dot(p, rt) / z * foc + w / 2, Y = h / 2 - dot(p, up) / z * foc; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
     x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w - 1, Math.ceil(x1)); y1 = Math.min(h - 1, Math.ceil(y1));
-    const whole = f.poly[1][1] === 0 && f.poly[1][0] === f.w && f.poly[2][1] === f.h && f.poly[2][0] === f.w && f.poly[3][0] === 0, sgn = outer ? 1 : -1, shine = paint === 'paper' ? 0 : paint === 'ribbon' ? 0 : 7 * Math.pow(Math.max(0, sgn * dot(half, f.n)), 26), bias = f.thin ? -0.25 : 0;
+    const whole = f.poly.length === 4 && f.poly[1][1] === 0 && f.poly[1][0] === f.w && f.poly[2][1] === f.h && f.poly[2][0] === f.w && f.poly[3][0] === 0, sgn = outer ? 1 : -1, shine = paint === 'paper' ? 0 : paint === 'ribbon' ? 0 : 7 * Math.pow(Math.max(0, sgn * dot(half, f.n)), 26), bias = f.thin ? -0.25 : 0;
     const flat = paint === 'ribbon' ? toRgb(M.ribbon!) : paint === 'tray' ? tray : paint === 'seam' ? tray.map(v => v * .45 + 255 * .55 * .92) : [250, 250, 248];
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const d = dir(x, y), q = f.n[0] * d[0] + f.n[1] * d[1] + f.n[2] * d[2], t = an / q, i = y * w + x; if (!(t > 1) || t + bias >= deep[i]) continue;
-      const a = eu + t * (d[0] * f.u[0] + d[1] * f.u[1] + d[2] * f.u[2]), b = ev + t * (d[0] * f.v[0] + d[1] * f.v[1] + d[2] * f.v[2]); if (a < 0 || b < 0 || a > f.w || b > f.h || (!whole && !inside(f.poly, a, b))) continue;
+      const a = eu + t * (d[0] * f.u[0] + d[1] * f.u[1] + d[2] * f.u[2]), b = ev + t * (d[0] * f.v[0] + d[1] * f.v[1] + d[2] * f.v[2]); if (a < 0 || b < 0 || a > f.w || b > f.h || (!whole && !inside(f.poly, a, b)) || (f.hole && inHole(f.hole, a, b))) continue;
       deep[i] = t + bias; const e = Math.pow(Math.min(1, lerp2(grid, L.nu, L.nv, a / f.w, b / f.h)), .4545), gloss = f.bend ? 42 * Math.pow(Math.abs(dot(half, f.bend[0]) * (1 - b / f.h) + dot(half, f.bend[1]) * b / f.h), 9) : shine, p = i * 3; let r = flat[0], g = flat[1], bl = flat[2];
-      if (paint === 'print' && sleeve && f.sheet) {
-        const X = Math.min(sleeve.w - 1.001, Math.max(0, (f.sheet[0] + f.sheet[2] * a - SLEEVE.x) * BOX_FLAT - .5)), Y = Math.min(sleeve.h - 1.001, Math.max(0, (f.sheet[1] + (f.sheet[3] ?? 1) * b - SLEEVE.y) * BOX_FLAT - .5)), ix = X | 0, iy = Y | 0, fx = X - ix, fy = Y - iy, j = (iy * sleeve.w + ix) * 4, l = j + sleeve.w * 4, T = sleeve.data;
+      if (paint === 'print' && sleeve && (f.sheet || f.map)) {
+        const c = placeOf(f, a, b), Q = flatOf(M);
+        const X = Math.min(sleeve.w - 1.001, Math.max(0, (c[0] - SLEEVE.x) * Q - .5)), Y = Math.min(sleeve.h - 1.001, Math.max(0, (c[1] - SLEEVE.y) * Q - .5)), ix = X | 0, iy = Y | 0, fx = X - ix, fy = Y - iy, j = (iy * sleeve.w + ix) * 4, l = j + sleeve.w * 4, T = sleeve.data;
         const m = (n: number) => (T[j + n] * (1 - fx) + T[j + 4 + n] * fx) * (1 - fy) + (T[l + n] * (1 - fx) + T[l + 4 + n] * fx) * fy; r = m(0); g = m(1); bl = m(2);
       }
       rgb[p] = r * e + gloss; rgb[p + 1] = g * e + gloss; rgb[p + 2] = bl * e + gloss;

@@ -5,15 +5,16 @@
 import { inkBox, type Ink } from './paperCup.ts';
 import { coverScale, spin, type Edge } from './cardDesign.ts';
 import { GIVEAWAY_OUTLINE, GIVEAWAY_SHEET, GIVEAWAY_SLEEVES, GIVEAWAY_STEP, GIVEAWAY_TRAY } from '../data/giveawayDie.ts';
+import { GERGEAN_BAG, GERGEAN_BOX, GERGEAN_FRONT, GERGEAN_SHEET } from '../data/gergeanDie.ts';
 
 export { inkBox, type Ink };
 export type Rect = { x: number; y: number; w: number; h: number };
-/** `bukhour`: the square box, 33 x 48 cm sheet. `bukhour-rect`: the long box, 33 x 70 cm sheet. `slide-10x14`: the giveaway box with a ribbon, sleeves and drawers on their own 33 x 48 cm sheets. */
-export type BoxKind = 'bukhour' | 'bukhour-rect' | 'slide-10x14';
+/** `bukhour`: the square box, 33 x 48 cm sheet. `bukhour-rect`: the long box, 33 x 70 cm sheet. `slide-10x14`: the giveaway box with a ribbon, sleeves and drawers on their own 33 x 48 cm sheets. `gergean-bag` and `gergean-box`: a bag with a handle and a cube, one on a 45 x 33 cm sheet. */
+export type BoxKind = 'bukhour' | 'bukhour-rect' | 'slide-10x14' | 'gergean-bag' | 'gergean-box';
 /** A design the customer sends: for the front, the back, both narrow sides at once, or a background under them all, the way the sleeve lies on the sheet. */
-export type BoxSide = 'base' | 'front' | 'back' | 'sides';
+export type BoxSide = 'base' | 'front' | 'back' | 'sides' | 'top';
 /** A face of the sleeve. `left` is the narrow side before the front on the sheet, `right` the one after it. */
-export type BoxFace = 'whole' | 'front' | 'back' | 'left' | 'right';
+export type BoxFace = 'whole' | 'front' | 'back' | 'left' | 'right' | 'top';
 /** How the design reads on the box: 0 = the tray slides out at its side (the print examples), 1 = the tray slides out below it. */
 export type BoxTurn = 0 | 1;
 type Size = { w: number; h: number };
@@ -22,13 +23,16 @@ export type BoxModel = {
   /** What is printed, with its bleed: the strip of the sleeve, and the tray (a block, or a shape of its own). */ sleeve: Rect; tray: Rect; trayShape?: string; /** a point in the middle of the tray */ trayAt: [number, number];
   front: Rect; back: Rect; left: Rect; right: Rect; /** which way is up on the front at turn 0: +1 = the sheet's right, -1 = its left */ up: 1 | -1; /** the way a design reads until the customer changes it */ first?: BoxTurn; /** a ribbon to pull the tray, and its colour in the pictures */ ribbon?: string;
   /** the finished box: across the opening, along it, height; then the tray across, along, its wall and the width of its frame */ a: number; b: number; h: number; ta: number; tb: number; wall: number; rim: number;
-  /** the size of a logo in the print example, for each way it can read */ fit: Record<'front' | 'back' | 'sides', [Size, Size]>;
+  /** the size of a logo in the print example, for each way it can read */ fit: Record<'front' | 'back' | 'sides', [Size, Size]> & { top?: [Size, Size] };
   /** sleeves and drawers printed on sheets of their own: the sheet, how many sleeves on one and how far apart, and how far the drawer is moved down here */ pages?: { sheet: Size; sleeves: number; step: number; trayAt: number };
   /** extra print past the face at its top and at its bottom, when the paper goes on above the face; and a top closed by flaps */ ends?: [number, number]; closed?: boolean;
+  /** a bag or a cube that stands: one piece, no tray, every side reads upright. `lid`: its top, which reads from the front. `region`: the outline of the print. `hole`: the hand hole, from the top left of the front: middle, half width, half height */
+  stands?: 'bag' | 'cube'; lid?: Rect; region?: string; hole?: [number, number, number, number];
   /** proportions of a file made for the sleeve strip */ strip: [number, number];
 };
 const TRAY_DOWN = 190, down = (d: string) => d.replace(/([ML])(-?[\d.]+) (-?[\d.]+)/g, (_, c: string, x: string, y: string) => `${c}${x} ${Math.round((Number(y) + TRAY_DOWN) * 1e4) / 1e4}`);
 const same = (w: number, h: number): [Size, Size] => [{ w, h }, { w, h }];
+const NO_TRAY = { tray: { x: 0, y: 320, w: 0, h: 0 }, trayAt: [0, 0] as [number, number], ta: 0, tb: 0, wall: 0, rim: 0 };
 export const BOXES: Record<BoxKind, BoxModel> = {
   'bukhour': {
     kind: 'bukhour', sheet: { w: 330, h: 480 }, sleeve: { x: 15.714, y: 37.958, w: 300, h: 120 }, tray: { x: 20, y: 158.722, w: 290, h: 281.95 }, trayAt: [161, 300],
@@ -55,18 +59,31 @@ export const BOXES: Record<BoxKind, BoxModel> = {
     pieces: { sleeve: GIVEAWAY_OUTLINE.sleeve, tray: down(GIVEAWAY_OUTLINE.tray) }, trayShape: down(GIVEAWAY_OUTLINE.colour),
     crease: GIVEAWAY_SLEEVES[0].crease + down(GIVEAWAY_TRAY.crease), cut: GIVEAWAY_SLEEVES[0].cut + down(GIVEAWAY_TRAY.cut),
   },
+  'gergean-bag': {
+    kind: 'gergean-bag', stands: 'bag', first: 1, sheet: GERGEAN_SHEET, sleeve: { x: 24.95, y: 16.37, w: 400.05, h: 301.93 }, region: GERGEAN_BAG.print, ...NO_TRAY, ends: [2, 2], hole: [64.965, 20.33, 28.49, 8.64],
+    front: { x: 232.875, y: 64.552, w: 130, h: 180 }, back: { x: 42.875, y: 64.552, w: 130, h: 180 }, left: { x: 172.875, y: 64.552, w: 60, h: 180 }, right: { x: 362.875, y: 64.552, w: 59.25, h: 180 }, up: 1,
+    a: 130, b: 60, h: 180, fit: { front: same(104, 104), back: same(104, 104), sides: same(42, 90) }, strip: [0, 0], pieces: { sleeve: GERGEAN_BAG.print, tray: '' }, crease: GERGEAN_BAG.crease, cut: GERGEAN_BAG.cut,
+  },
+  'gergean-box': {
+    kind: 'gergean-box', stands: 'cube', first: 1, sheet: GERGEAN_SHEET, sleeve: { x: 35, y: 38.27, w: 376.96, h: 261.73 }, region: GERGEAN_BOX.print, ...NO_TRAY, ends: [2, 2], lid: { x: 55.69, y: 54.82, w: 88.46, h: 88.45 },
+    front: { x: 232.6, y: 143.82, w: 88.45, h: 86.83 }, back: { x: 55.69, y: 143.82, w: 88.46, h: 86.83 }, left: { x: 144.15, y: 143.82, w: 88.45, h: 86.83 }, right: { x: 321.05, y: 143.82, w: 87.9, h: 86.83 }, up: 1,
+    a: 88.45, b: 88.45, h: 86.83, fit: { front: same(72, 70), back: same(66, 60), sides: same(64, 60), top: same(68, 60) }, strip: [0, 0], pieces: { sleeve: GERGEAN_BOX.print, tray: '' }, crease: GERGEAN_BOX.crease, cut: GERGEAN_BOX.cut + GERGEAN_FRONT,
+  },
 };
 export const isBoxKind = (v: unknown): v is BoxKind => typeof v === 'string' && Object.prototype.hasOwnProperty.call(BOXES, v);
 
+/** The parts a design can be sent for, in the order they are offered. */
+export const sidesOf = (M: BoxModel): BoxSide[] => (M.lid ? ['base', 'front', 'top', 'sides', 'back'] : ['base', 'front', 'sides', 'back']);
 export const facesOf = (s: BoxSide): BoxFace[] => (s === 'sides' ? ['left', 'right'] : s === 'base' ? ['whole'] : [s]);
 const main = (s: BoxSide): BoxFace => facesOf(s)[0];
-const rectOf = (M: BoxModel, f: BoxFace): Rect => (f === 'whole' ? M.sleeve : M[f]);
+const rectOf = (M: BoxModel, f: BoxFace): Rect => (f === 'whole' ? M.sleeve : f === 'top' ? M.lid ?? M.front : M[f]);
 /**
  * Turns the design's own frame (u to the right, v down, from the top left corner of the face as it is read) into the sheet: x = m0 u + m2 v + m4, y = m1 u + m3 v + m5.
  * The narrow sides always read with their top at the front face.
  */
-export function boxFrame(M: BoxModel, face: BoxFace, turn: BoxTurn): { w: number; h: number; m: [number, number, number, number, number, number]; deg: 0 | 90 | 270 } {
-  const r = rectOf(M, face); if (face === 'whole' || (turn === 1 && (face === 'front' || face === 'back'))) return { w: r.w, h: r.h, m: [1, 0, 0, 1, r.x, r.y], deg: 0 };
+export function boxFrame(M: BoxModel, face: BoxFace, turn: BoxTurn): { w: number; h: number; m: [number, number, number, number, number, number]; deg: 0 | 90 | 180 | 270 } {
+  const r = rectOf(M, face); if (face === 'top') return { w: r.w, h: r.h, m: [-1, 0, 0, -1, r.x + r.w, r.y + r.h], deg: 180 };   // the lid hangs from the back, so it lies upside down on the sheet
+  if (M.stands || face === 'whole' || (turn === 1 && (face === 'front' || face === 'back'))) return { w: r.w, h: r.h, m: [1, 0, 0, 1, r.x, r.y], deg: 0 };
   // up is the sheet's right (+1) or its left (-1). The square box's back reads the other way from its front, the long box's back the same way: as on the print examples
   const up = face === 'left' ? 1 : face === 'right' || face === 'back' ? -1 : M.up;
   return up === 1 ? { w: r.h, h: r.w, m: [0, 1, -1, 0, r.x + r.w, r.y], deg: 90 } : { w: r.h, h: r.w, m: [0, -1, 1, 0, r.x, r.y + r.h], deg: 270 };
@@ -86,7 +103,7 @@ export function clipOf(M: BoxModel, face: BoxFace): Rect {
   const s = M.sleeve; if (face === 'front' || face === 'whole') return s;
   const r = rectOf(M, face), first = Math.min(M.front.x, M.back.x, M.left.x, M.right.x), x = r.x === first ? s.x : r.x, [e0, e1] = M.ends ?? [r.y - s.y, s.y + s.h - r.y - r.h]; return { x, y: r.y - e0, w: r.x + r.w - x, h: r.h + e0 + e1 };
 }
-const fitOf = (M: BoxModel, side: BoxSide, turn: BoxTurn): Size => (side === 'base' ? M.sleeve : M.fit[side][turn]);
+const fitOf = (M: BoxModel, side: BoxSide, turn: BoxTurn): Size => (side === 'base' ? M.sleeve : (M.fit[side] ?? M.fit.front)[turn]);
 /** Where a design of iw x ih goes. `zoom` 1 = the size of the example; `dx`, `dy`: its middle from the middle of the face, mm; `rot`: turned clockwise round that middle, degrees. The rectangle is the design before it is turned; it turns round the rectangle's own middle. */
 export function boxPlace(M: BoxModel, side: BoxSide, turn: BoxTurn, iw: number, ih: number, ink: Ink, zoom: number, dx = 0, dy = 0, rot = 0): Rect {
   const f = boxFrame(M, main(side), turn), t = fitOf(M, side, turn), k = Math.min(t.w / (iw * ink.w), t.h / (ih * ink.h)) * zoom, w = iw * k, h = ih * k;
@@ -102,7 +119,7 @@ export function boxFill(M: BoxModel, side: BoxSide, turn: BoxTurn, what: 'face' 
 }
 /** A logo starts in the middle at the example's size; a picture that runs to its own edges starts over the whole face. A small motif for the sides starts repeated along them. */
 export const boxStart = (M: BoxModel, side: BoxSide, turn: BoxTurn, e: Edge, iw: number, ih: number, ink: Ink) => {
-  const logo = side !== 'base' && (e.clear || e.even >= 0.7); return { ...(logo ? { zoom: 1, dx: 0, dy: 0 } : boxFill(M, side, turn, 'face', iw, ih, ink)), tile: side === 'sides' && logo && iw * ink.w < 2.2 * ih * ink.h };
+  const logo = side !== 'base' && (e.clear || e.even >= 0.7); return { ...(logo ? { zoom: 1, dx: 0, dy: 0 } : boxFill(M, side, turn, 'face', iw, ih, ink)), tile: side === 'sides' && !M.stands && logo && iw * ink.w < 2.2 * ih * ink.h };
 };
 /** Every place a design is printed at: both narrow sides, and a repeated motif side by side along its face. */
 export function boxSpots(M: BoxModel, side: BoxSide, turn: BoxTurn, p: Rect & { tile?: boolean; rot?: number }): { face: BoxFace; at: Rect }[] {
@@ -124,8 +141,8 @@ export type Part = { side: BoxSide; crop: Ink };
 export function shareOut(M: BoxModel, px: { data: Uint8ClampedArray | Uint8Array; w: number; h: number }, edge: Edge): { kind: 'sheet' | 'strip' | 'logo' | 'split' | 'photo'; parts: Part[]; tray?: string } {
   const r = px.w / px.h, page = M.pages?.sheet ?? M.sheet, all: Ink = { x: 0, y: 0, w: 1, h: 1 }, hex = (x: number, y: number) => { const o = (Math.round(y * (px.h - 1)) * px.w + Math.round(x * (px.w - 1))) * 4, d = px.data; return d[o + 3] < 128 ? '#ffffff' : '#' + [0, 1, 2].map(i => d[o + i].toString(16).padStart(2, '0')).join(''); };
   if (Math.abs(r - page.w / page.h) < 0.01) {
-    const white = [[0.02, 0.5], [0.98, 0.5], [0.5, 0.985], [0.5, 0.02]].every(([x, y]) => hex(x, y) === '#ffffff' || parseInt(hex(x, y).slice(1, 3), 16) > 244), body = M.pages ? undefined : hex(M.trayAt[0] / page.w, M.trayAt[1] / page.h);
-    if (white && hex(M.sleeve.x / page.w + 0.02, (M.sleeve.y + 8) / page.h) !== '#ffffff') return { kind: 'sheet', tray: body, parts: [{ side: 'base', crop: { x: M.sleeve.x / page.w, y: M.sleeve.y / page.h, w: M.sleeve.w / page.w, h: M.sleeve.h / page.h } }] };
+    const white = [[0.02, 0.5], [0.98, 0.5], [0.5, 0.985], [0.5, 0.02]].every(([x, y]) => hex(x, y) === '#ffffff' || parseInt(hex(x, y).slice(1, 3), 16) > 244), body = M.pages || M.stands ? undefined : hex(M.trayAt[0] / page.w, M.trayAt[1] / page.h);
+    if (white && hex(M.sleeve.x / page.w + 0.02, (M.sleeve.y + (M.stands ? 110 : 8)) / page.h) !== '#ffffff') return { kind: 'sheet', tray: body, parts: [{ side: 'base', crop: { x: M.sleeve.x / page.w, y: M.sleeve.y / page.h, w: M.sleeve.w / page.w, h: M.sleeve.h / page.h } }] };
   }
   const plain = edge.clear || edge.even >= 0.9;
   if (r > M.strip[0] && r < M.strip[1] && !edge.clear) { const i = inkBox(px, edge); if (!plain || i.w > 0.6) return { kind: 'strip', parts: [{ side: 'base', crop: all }] }; }

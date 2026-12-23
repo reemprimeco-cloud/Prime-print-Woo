@@ -30,9 +30,9 @@ export function Stage({ design, min, max, onEdit, children }: { design: { zoom: 
 }
 
 /** How to move the design with the hand, under the preview. */
-export function HandHint({ box = false }: { box?: boolean }) {
+export function HandHint({ box = false }: { box?: boolean | 'bag' }) {
   const { t } = useLang();
-  return <p className="cp-hint"><span className="touch"><Hand size={15} aria-hidden />{t('Drag the design to move it. Use two fingers to resize and turn it.', 'اسحب التصميم لتحريكه، وبإصبعين تكبّره وتدوّره.')}</span><span className="mouse"><Move size={15} aria-hidden />{box ? t('Drag the design to move it, or drag the box to turn it.', 'اسحب التصميم لتحريكه، أو اسحب العلبة لتدويرها.') : t('Drag the design to move it.', 'اسحب التصميم لتحريكه.')}</span></p>;
+  return <p className="cp-hint"><span className="touch"><Hand size={15} aria-hidden />{t('Drag the design to move it. Use two fingers to resize and turn it.', 'اسحب التصميم لتحريكه، وبإصبعين تكبّره وتدوّره.')}</span><span className="mouse"><Move size={15} aria-hidden />{box === 'bag' ? t('Drag the design to move it, or drag the bag to turn it.', 'اسحب التصميم لتحريكه، أو اسحب الكيس لتدويره.') : box ? t('Drag the design to move it, or drag the box to turn it.', 'اسحب التصميم لتحريكه، أو اسحب العلبة لتدويرها.') : t('Drag the design to move it.', 'اسحب التصميم لتحريكه.')}</span></p>;
 }
 
 export type Tool = { id: string; label: string; icon: ReactNode; body: ReactNode };

@@ -1043,3 +1043,4 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 @media (max-width: 900px) { .cp > .cp-key, .cp > .cp-note { order: 1; } .cp-live ~ .seg .seg-h { display: none; } .st-panel.p-size .cp-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -14px; padding-inline: 14px; } .st-panel.p-size .cp-row .chip { flex: none; } }
 /* the open template is for reading: as wide as the page allows, so it is not pinned */
 .cp-live:has(> .cp-stage:not([hidden]) > .box-flat) { position: static; } .cp-live .cp-stage > .box-flat { width: 100%; max-width: 680px; height: auto; } .cp-live.edit .box-flat { touch-action: auto; }
+.cp-size { font-size: 14px; font-weight: 600; color: var(--navy); }

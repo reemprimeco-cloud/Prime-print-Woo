@@ -202,5 +202,7 @@ test('the square box: one sheet a box, the print PDF, the cut EPS and the shop�
   const long = await buy({ front: plan, approved: true, tray: '#c1b7ab', turn: 1 }, ['front']); assert.deepEqual([long.f.map(x => x.original_name.split('.').pop()), long.f[0].meta!.sheet], [['pdf', 'eps', 'png'], '33 × 70']);
   await pool!.query("UPDATE products SET pricing_config = '{\"box\":\"slide-10x14\"}' WHERE id = 9272");
   const gift = await buy(undefined, ['']); assert.deepEqual([gift.f.map(x => x.original_name.split('.').pop()), gift.f[0].meta!.approved, gift.f[0].meta!.sheet], [['pdf', 'eps', 'dxf', 'eps', 'dxf', 'png'], false, '33 × 48']);
+  await pool!.query("UPDATE products SET pricing_config = '{\"box\":\"gergean-box\"}' WHERE id = 9272");
+  const cube = await buy({ front: plan, top: plan, approved: true, turn: 1 }, ['front', 'top']); assert.deepEqual([cube.f.map(x => x.original_name.split('.').pop()), cube.f[0].meta!.approved, cube.f[0].meta!.sheet], [['pdf', 'eps', 'dxf', 'png'], true, '45 × 33']);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9272");
 });
