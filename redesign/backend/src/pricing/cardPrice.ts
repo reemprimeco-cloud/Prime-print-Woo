@@ -9,7 +9,7 @@ export type CardConfig = {
   minQty: number;
   upTo: number[];                                                        // last sheet count of each price band; above the last one: ask for a quote
   perSheet: { single: { none: number[]; lam: number[] }; double: { none: number[]; lam: number[] } };   // KWD for one sheet, one price per band
-  /** Priced by the piece instead (bookmarks): [pieces, KWD for one piece], smallest first. Between two points the total rises evenly; above the last its piece price stays. */
+  /** Priced by the piece instead (bookmarks): [pieces, KWD for one piece], smallest first. Between two points the total rises evenly; above the last its piece price stays. Whole dinars, rounded up. */
   byPiece?: [number, number][];
 };
 /** One side without lamination, for a product priced by the piece. */
@@ -30,9 +30,9 @@ export function priceCard(c: CardConfig, i: CardChoice): CardPrice {
   if (i.qty < c.minQty) return { ok: false, code: 'MIN_QTY' };
   const per = cardsPerSheet(c), sheets = Math.ceil(i.qty / per), rates = c.perSheet[i.sides][i.lamination ? 'lam' : 'none'], band = c.upTo.findIndex(n => sheets <= n);
   if (band < 0) return { ok: false, code: 'TOO_MANY' };
-  if (c.byPiece?.length) {   // both sides and lamination add what they add for each sheet in the price list
+  if (c.byPiece?.length) {   // both sides and lamination add what they add for each sheet in the price list; the total is a whole number of dinars, rounded up
     const total = pieces(c.byPiece, i.qty) + sheets * (rates[band] - c.perSheet.single.none[band]);
-    return { ok: true, total: Math.round(total * 1000) / 1000, sheets, perSheet: per };
+    return { ok: true, total: Math.ceil(total - 1e-6), sheets, perSheet: per };
   }
   // a bigger order never costs less than a smaller one: just under a cheaper band, the customer pays what the first order of that band costs
   let total = sheets * rates[band];
