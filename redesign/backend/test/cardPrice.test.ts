@@ -19,6 +19,13 @@ test('a bigger order never costs less than a smaller one', () => {
     let before = 0; for (let q = c.minQty; q <= maxCards(c); q++) { const n = total(c, q, s, lam) as number; assert.ok(n >= before, `${c.shape} ${s} ${lam} ${q}: ${n} < ${before}`); before = n; }
   }
 });
+test('bookmarks by the piece: 300 fils at 50, 100 fils at 300, evenly in between, and more never costs less', () => {
+  const c: CardConfig = { ...mark, byPiece: [[50, 0.3], [300, 0.1]] };
+  assert.deepEqual([50, 100, 150, 200, 300, 480].map(q => total(c, q)), [15, 18, 21, 24, 30, 48]);
+  assert.deepEqual([total(c, 49), total(c, 481)], ['MIN_QTY', 'TOO_MANY']);
+  assert.deepEqual([total(c, 100, 'double'), total(c, 100, 'single', true), total(c, 100, 'double', true)], [18.567, 18.245, 19.057]);   // 7 sheets: +0.081, +0.035, +0.151 each
+  for (const s of ['single', 'double'] as const) for (const lam of [false, true]) { let before = 0, unit = 9; for (let q = 50; q <= 480; q++) { const n = total(c, q, s, lam) as number; assert.ok(n >= before, `${q}`); if (s === 'single' && !lam) { assert.ok(n / q <= unit + 1e-5, `unit ${q}`); unit = n / q; } before = n; } }
+});
 test('the server charges the list and refuses another size; the job shows the same sheets', () => {
   const p = { id: 1, pricingConfig: { card: tag } } as never, line = (over: object, qty = 100) => ({ productId: 1, qty, diecut: { w: 5.1, h: 8.9, sides: 'double', lamination: 'matt', shape: 'tag', ...over } }) as never;
   assert.equal(priceDiecut(p, line({})).total, 10.604);

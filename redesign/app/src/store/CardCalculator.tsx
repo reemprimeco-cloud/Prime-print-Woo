@@ -20,6 +20,7 @@ export default function CardCalculator({ card, onChange, initial }: { card: Card
   const set = (p: Partial<Input>) => setI(x => ({ ...x, ...p }));
   const per = useMemo(() => cardsPerSheet(card), [card]), max = maxCards(card);
   const r = useMemo(() => priceCard(card, { qty: i.qty, sides: i.sides, lamination: !!i.lamination }), [card, i]);
+  const how = !r.ok ? '' : card.byPiece ? t(`${money(r.total / i.qty)} per piece`, `${money(r.total / i.qty)} للحبة`) : t(`${r.sheets} sheet(s), ${per} per sheet`, `${r.sheets} شيت، ${per} حبة في الشيت`);
   const [last, setLast] = useState({ total: 0, unit: 0, qty: card.minQty });
   const error = r.ok ? '' : r.code === 'MIN_QTY' ? t(`Minimum order is ${card.minQty} pieces.`, `الحد الأدنى للطلب ${card.minQty} حبة.`)
     : r.code === 'TOO_MANY' ? t(`For more than ${max} pieces, request a quote below.`, `للكميات فوق ${max} حبة، اطلب عرض سعر من الأسفل.`)
@@ -30,7 +31,7 @@ export default function CardCalculator({ card, onChange, initial }: { card: Card
     onChange({
       api: { diecut: { w: card.w / 10, h: card.h / 10, shape: card.shape, sides: i.sides, lamination: i.lamination, ...(card.shape === 'bookmark' && i.hole ? { hole: true } : {}) } }, valid: r.ok, error, ...now,
       spec: [`${card.w / 10} × ${card.h / 10} cm`, i.sides === 'double' ? 'Both sides' : 'One side', ...(i.lamination ? [`${i.lamination === 'matt' ? 'Matt' : 'Gloss'} lamination`] : []), ...(card.shape === 'bookmark' && i.hole ? ['With a hole'] : [])],
-      rows: r.ok ? [{ l: t(`${r.sheets} sheet(s), ${per} per sheet`, `${r.sheets} شيت، ${per} حبة في الشيت`), v: money(r.total) }] : [],
+      rows: r.ok ? [{ l: how, v: money(r.total) }] : [],
     });
   }, [r, i.hole, lang]);   // eslint-disable-line react-hooks/exhaustive-deps
   const chips = [50, 100, 200, 300, 500].filter(q => q >= card.minQty && q <= max);
@@ -61,7 +62,7 @@ export default function CardCalculator({ card, onChange, initial }: { card: Card
         </div>
       </div>
       {error && <p className="field-err" role="alert"><AlertCircle size={14} />{error}</p>}
-      {r.ok && <dl className="bag-break"><div><dt>{t(`${r.sheets} sheet(s), ${per} per sheet`, `${r.sheets} شيت، ${per} حبة في الشيت`)}</dt><dd className="num">{money(r.total)}</dd></div></dl>}
+      {r.ok && <dl className="bag-break"><div><dt>{how}</dt><dd className="num">{money(r.total)}</dd></div></dl>}
     </div>
   );
 }
