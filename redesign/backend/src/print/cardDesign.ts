@@ -1,0 +1,104 @@
+/**
+ * The customer's design on a card cut to a shape: the outline, where the design sits, and its colours. Pure functions with no Node modules, so the
+ * product page shows with them exactly what the print and cut files are made with.
+ */
+import { CARD_BLEED } from './cardLayout.ts';
+
+const K = 0.5522847498;
+export const CARD_SAFE = 4;            // mm inside the cut line where text should stay
+export const CARD_MIN_DPI = 150, CARD_GOOD_DPI = 250;
+export type CardShape = 'rect' | 'rounded' | 'tag' | 'arch' | 'oval';
+/** Millimetres. `hole`: diameter and the distance of its centre from the top edge. */
+export type CardSpec = { w: number; h: number; shape: CardShape; bleed: number; hole?: { d: number; top: number } | null };
+
+/** The shape of each product: a tag has its corners cut and a hole for the string, a bookmark has round corners and no hole. */
+export const specFor = (shape: 'tag' | 'bookmark', w: number, h: number): CardSpec => ({ w, h, bleed: CARD_BLEED, shape: shape === 'tag' ? 'tag' : 'rounded', hole: shape === 'tag' ? { d: 5, top: 8 } : null });
+
+export type P = [number, number];
+export type Seg = { t: 'M' | 'L'; p: P } | { t: 'C'; a: P; b: P; p: P } | { t: 'Z' };
+export const ellipse = (cx: number, cy: number, rx: number, ry: number): Seg[] => [
+  { t: 'M', p: [cx + rx, cy] },
+  { t: 'C', a: [cx + rx, cy + ry * K], b: [cx + rx * K, cy + ry], p: [cx, cy + ry] }, { t: 'C', a: [cx - rx * K, cy + ry], b: [cx - rx, cy + ry * K], p: [cx - rx, cy] },
+  { t: 'C', a: [cx - rx, cy - ry * K], b: [cx - rx * K, cy - ry], p: [cx, cy - ry] }, { t: 'C', a: [cx + rx * K, cy - ry], b: [cx + rx, cy - ry * K], p: [cx + rx, cy] }, { t: 'Z' }];
+
+/** The outline of the finished card, y downwards, in mm. */
+export function cardOutline(s: CardSpec): Seg[] {
+  const { w, h } = s, L = (x: number, y: number): Seg => ({ t: 'L', p: [x, y] });
+  if (s.shape === 'oval') return ellipse(w / 2, h / 2, w / 2, h / 2);
+  const r = s.shape === 'rect' ? 0 : Math.min(s.shape === 'rounded' ? 5 : 3, w / 4, h / 4), q = r * (1 - K);
+  const bottom: Seg[] = r ? [L(w, h - r), { t: 'C', a: [w, h - q], b: [w - q, h], p: [w - r, h] }, L(r, h), { t: 'C', a: [q, h], b: [0, h - q], p: [0, h - r] }] : [L(w, h), L(0, h)];
+  if (s.shape === 'tag') { const c = Math.min(w, h) * 0.23, d = c * 1.15; return [{ t: 'M', p: [c, 0] }, L(w - c, 0), L(w, d), ...bottom, L(0, d), { t: 'Z' }]; }
+  if (s.shape === 'arch') {
+    const a = w / 2, b = Math.min(w / 2, h * 0.6);
+    return [{ t: 'M', p: [0, b] }, { t: 'C', a: [0, b - b * K], b: [a - a * K, 0], p: [a, 0] }, { t: 'C', a: [a + a * K, 0], b: [w, b - b * K], p: [w, b] }, ...bottom, { t: 'Z' }];
+  }
+  if (!r) return [{ t: 'M', p: [0, 0] }, L(w, 0), ...bottom, { t: 'Z' }];
+  return [{ t: 'M', p: [r, 0] }, L(w - r, 0), { t: 'C', a: [w - q, 0], b: [w, q], p: [w, r] }, ...bottom, L(0, r), { t: 'C', a: [0, q], b: [q, 0], p: [r, 0] }, { t: 'Z' }];
+}
+export const cutLines = (s: CardSpec): Seg[] => [...cardOutline(s), ...(s.hole ? ellipse(s.w / 2, s.hole.top, s.hole.d / 2, s.hole.d / 2) : [])];
+
+export const svgPath = (g: Seg[]) => { const n = (p: P) => `${+p[0].toFixed(3)} ${+p[1].toFixed(3)}`; return g.map(s => (s.t === 'Z' ? 'Z' : s.t === 'C' ? `C${n(s.a)} ${n(s.b)} ${n(s.p)}` : `${s.t}${n(s.p)}`)).join(''); };
+/** Shrinks the outline to the safe area, for an SVG `transform`. */
+export const safeTransform = (s: CardSpec) => `translate(${CARD_SAFE} ${CARD_SAFE}) scale(${(s.w - 2 * CARD_SAFE) / s.w} ${(s.h - 2 * CARD_SAFE) / s.h})`;
+
+/**
+ * One side as the customer approved it, stored with the order line: the picture's place in mm from the top left corner of the finished card, the
+ * colour around it, and (when the design's own flat background was recoloured) the old background colour to take out. `page`: which page of a PDF.
+ */
+export type FacePlan = { x: number; y: number; w: number; h: number; bg: string; strip?: string; page?: number };
+/** `same`: the back is printed from the front's file. */
+export type CardDesign = { front: FacePlan; back?: FacePlan & { same?: boolean }; approved: true };
+
+export type Pixels = { data: Uint8ClampedArray | Uint8Array; w: number; h: number };   // RGBA
+/** The design's colour along its edges, how even it is (1 = one flat colour), and its main other colours. `clear`: a transparent background. */
+export type Edge = { c: string; even: number; clear: boolean; colours: string[] };
+export const toHex = (p: ArrayLike<number>) => '#' + [0, 1, 2].map(i => Math.min(255, Math.max(0, Math.round(p[i]))).toString(16).padStart(2, '0')).join('');
+export const toRgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const far = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/** Reads a small copy of the design (about 120 px is enough). */
+export function readEdge({ data: d, w, h }: Pixels): Edge {
+  const groups = (list: number[]) => {
+    const m = new Map<number, number[]>();
+    for (const o of list) { const q = (d[o] >> 4) << 8 | (d[o + 1] >> 4) << 4 | d[o + 2] >> 4, t = m.get(q) ?? [0, 0, 0, 0]; t[0] += d[o]; t[1] += d[o + 1]; t[2] += d[o + 2]; t[3]++; m.set(q, t); }
+    return [...m.values()].sort((a, b) => b[3] - a[3]).map(t => ({ n: t[3], p: [t[0] / t[3], t[1] / t[3], t[2] / t[3]] }));
+  };
+  const rim: number[] = [], all: number[] = []; let rimAll = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const o = (y * w + x) * 4, edge = x < 2 || y < 2 || x > w - 3 || y > h - 3;
+    if (edge) { rimAll++; if (d[o + 3] >= 128) rim.push(o); }
+    if (d[o + 3] > 200) all.push(o);
+  }
+  const clear = rim.length < rimAll / 2, top = clear ? [255, 255, 255] : groups(rim)[0].p.map(Math.round), used = clear ? [] : [top], colours: string[] = [];
+  for (const g of groups(all)) {
+    if (g.n < all.length * 0.008 || colours.length === 4) break;
+    if (used.every(u => far(u, g.p) > 60)) { used.push(g.p); colours.push(toHex(g.p)); }
+  }
+  return { c: toHex(top), clear, colours, even: clear ? 1 : rim.filter(o => [0, 1, 2].every(i => Math.abs(d[o + i] - top[i]) < 26)).length / rim.length };
+}
+/** The design sits on one flat colour that can be swapped for another. */
+export const isFlat = (e: Edge) => !e.clear && e.even >= 0.9;
+
+/** Makes the flat background clear, in place, so the new colour shows through. Soft edges keep their softness. */
+export function stripFlat(d: Uint8ClampedArray | Uint8Array, colour: string) {
+  const q = toRgb(colour);
+  for (let i = 0; i < d.length; i += 4) {
+    const t = Math.max(Math.abs(d[i] - q[0]), Math.abs(d[i + 1] - q[1]), Math.abs(d[i + 2] - q[2])), a = Math.min(1, Math.max(0, (t - 8) / 42));
+    if (a >= 1) continue;
+    if (a > 0) for (let j = 0; j < 3; j++) d[i + j] = Math.min(255, Math.max(0, (d[i + j] - q[j] * (1 - a)) / a));
+    d[i + 3] = d[i + 3] * a;
+  }
+}
+
+/** Zoom 1 = the design just covers the card and its bleed. */
+const cover = (s: CardSpec, iw: number, ih: number) => Math.max((s.w + 2 * s.bleed) / iw, (s.h + 2 * s.bleed) / ih);
+/** The zoom at which the whole design sits inside the safe area. */
+export const fitZoom = (s: CardSpec, iw: number, ih: number) => Math.min((s.w - 2 * CARD_SAFE) / iw, (s.h - 2 * CARD_SAFE) / ih) / cover(s, iw, ih);
+/** Place of a design of iw x ih (any unit) on the card. `dx`, `dy`: its centre from the card's centre, mm. */
+export function place(s: CardSpec, iw: number, ih: number, zoom: number, dx = 0, dy = 0) {
+  const k = cover(s, iw, ih) * zoom, w = iw * k, h = ih * k;
+  return { x: s.w / 2 + dx - w / 2, y: s.h / 2 + dy - h / 2, w, h };
+}
+export const covers = (s: CardSpec, b: { x: number; y: number; w: number; h: number }) => b.x <= -s.bleed + 0.05 && b.y <= -s.bleed + 0.05 && b.x + b.w >= s.w + s.bleed - 0.05 && b.y + b.h >= s.h + s.bleed - 0.05;
+/** Where a design goes when nobody placed it: whole and inside the safe area over its own background colour, or covering the card when its edges are a picture. */
+export const startZoom = (s: CardSpec, e: Edge, iw: number, ih: number) => (e.even >= 0.7 ? fitZoom(s, iw, ih) : 1);

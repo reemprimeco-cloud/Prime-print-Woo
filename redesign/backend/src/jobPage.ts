@@ -23,7 +23,7 @@ export function checkJobLink(secret: string, orderId: number, exp: number, given
 }
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const KIND: Record<string, string> = { artwork: 'Customer file · ملف العميل', uv_tiff: 'UV print file (TIFF) · ملف طباعة UV', pop_print: 'Print PDF · ملف الطباعة', pop_diecut: 'Die-cut (EPS) · ملف القص', pop_proof: 'Proof · البروفة' };
+const KIND: Record<string, string> = { artwork: 'Customer file · ملف العميل', uv_tiff: 'UV print file (TIFF) · ملف طباعة UV', pop_print: 'Print PDF · ملف الطباعة', pop_diecut: 'Die-cut (EPS) · ملف القص', pop_proof: 'Proof · البروفة', print_pdf: 'Print PDF · ملف الطباعة', cut_file: 'Cut file · ملف القص', proof: 'Proof with cut lines · البروفة مع خط القص' };
 const DELIVERY: Record<string, string> = { delivery: 'Delivery · توصيل', pickup: 'Pickup · استلام من المحل', digital: 'Digital · رقمي' };
 const size = (b: number | null) => (b == null ? '' : b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
@@ -40,7 +40,7 @@ export async function jobPageHtml(pool: Pool, orderId: number, base: string): Pr
   const due = o.due_at ?? o.eta ?? o.placed_at;   // as the back office shows it
   const rows = items.map(it => {
     const own = files.filter(f => f.order_item_id === it.id);
-    const art = own.find(f => f.kind === 'artwork');
+    const art = own.find(f => f.kind === 'proof') ?? own.find(f => f.kind === 'artwork');   // tags and bookmarks show the finished proof
     const spec = specText(it.spec), made = productionInfo(it.model, it.config, it.qty);
     return `<section class="it${art ? '' : ' noart'}">
       ${art ? `<a class="art" href="${base}/file/${art.id}"><img src="${base}/thumb/${art.id}" alt="" loading="lazy" onerror="this.parentNode.classList.add('none')"></a>` : ''}

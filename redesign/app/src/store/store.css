@@ -965,3 +965,24 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .page-wait { display: grid; place-items: center; min-height: 60vh; } .page-wait .spinner { border-color: rgba(16, 37, 74, .2); border-top-color: var(--navy); }
 
 .cookie-line { position: fixed; z-index: 45; inset-inline: 0; bottom: calc(env(safe-area-inset-bottom) + 78px); margin: 0 auto; width: fit-content; max-width: calc(100vw - 32px); padding: 7px 14px; border-radius: 999px; background: rgba(16, 37, 74, .88); color: #fff; font-size: 12.5px; text-align: center; } .cookie-line a { color: #fff; text-decoration: underline; text-underline-offset: 3px; padding: 4px; }
+
+/* tags and bookmarks: the customer's design on the real shape */
+.cp { display: grid; gap: 14px; margin-top: 10px; }
+.cp .drop { margin-top: 0; }
+.cp-file { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r); background: var(--bg-soft); }
+.cp-file > div { flex: 1; min-width: 0; display: grid; gap: 4px; } .cp-file .linkbtn { min-height: 44px; }
+.cp-stage { display: grid; place-items: center; padding: 12px; border-radius: var(--r); background: var(--bg-soft); }
+.cp-stage.final { background: #dfe5ec; } .cp-hole { fill: #dfe5ec; }
+.cp-svg { display: block; width: 100%; height: min(62vh, 520px); } @media (hover: hover) { .cp-svg { cursor: grab; } .cp-svg:active { cursor: grabbing; } }
+.cp-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); }
+.cp-key li { display: flex; align-items: center; gap: 7px; } .cp-key i { width: 18px; border-top: 2.5px solid #e0245e; } .cp-key i.safe { border-top: 2px dashed var(--navy); } .cp-key i.off { height: 12px; border: 0; border-radius: 3px; background: var(--line-2); opacity: .6; }
+.cp-tools { display: grid; gap: 12px; } .cp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cp-row .chip { min-height: 44px; }
+.cp-range { display: grid; gap: 2px; font-size: 14px; color: var(--navy); } .cp-range input { height: 32px; }
+.cp-bg { display: grid; gap: 8px; font-size: 14px; color: var(--navy); }
+.cp-dot { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-2); padding: 0; cursor: pointer; } .cp-dot[aria-pressed=true] { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--navy); }
+.cp-pick { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: var(--r-pill); background: #fff; cursor: pointer; } .cp-pick.on { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); }
+.cp-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; } .cp-pick:focus-within { outline: 2px solid var(--navy); outline-offset: 2px; }
+.cp-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; } .cp-checks li { display: flex; gap: 8px; align-items: flex-start; color: var(--ink-2); } .cp-checks svg { flex: none; margin-top: 3px; }
+.cp-checks .ok svg { color: var(--ok); } .cp-checks .warn svg { color: var(--warn); } .cp-checks .bad { color: var(--danger); }
+.cp-ok { border: 1px solid var(--line-2); border-radius: var(--r); padding: 12px 14px; }

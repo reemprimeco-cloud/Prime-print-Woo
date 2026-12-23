@@ -104,7 +104,7 @@ async function loadOrder(pool: Pool, orderId: number): Promise<{ order: PfOrder;
   const items = (await pool.query<{ id: number; name: string; qty: number; spec: PfItem['spec'] }>('SELECT id, product_name_en AS name, qty, spec FROM order_items WHERE order_id = $1 ORDER BY position, id', [orderId])).rows;
   const files = (await pool.query<{ id: number; order_item_id: number; name: string }>(
     `SELECT f.id, f.order_item_id, f.original_name AS name FROM order_files f JOIN order_items i ON i.id = f.order_item_id
-      WHERE i.order_id = $1 AND f.kind = 'artwork' AND f.purged_at IS NULL AND coalesce(f.bytes, 0) <= $2 ORDER BY f.id`, [orderId, MAX_FILE_BYTES])).rows
+      WHERE i.order_id = $1 AND f.kind IN ('artwork', 'print_pdf', 'cut_file') AND f.purged_at IS NULL AND coalesce(f.bytes, 0) <= $2 ORDER BY (f.kind = 'artwork'), f.id`, [orderId, MAX_FILE_BYTES])).rows
     .filter(f => PF_FILE_EXT.includes(f.name.toLowerCase().split('.').pop() ?? ''));
   return { order: { ...o, payment: o.gateway ?? o.method }, items: items.map(i => ({ name: i.name, qty: i.qty, spec: i.spec, files: files.filter(f => f.order_item_id === i.id) })) };
 }

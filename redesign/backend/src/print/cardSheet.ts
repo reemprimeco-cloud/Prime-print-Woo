@@ -11,41 +11,16 @@ import { deflate } from 'node:zlib';
 import { promisify } from 'node:util';
 import { rgbToCmyk } from '../iccCmyk.ts';
 import { MARK_ROOM, SHEET, cardLayout, type SheetLayout } from './cardLayout.ts';
-export { SHEET, cardLayout, type SheetLayout };
+import { cardOutline, cutLines, ellipse, safeTransform, svgPath, type CardShape, type CardSpec, type P, type Seg } from './cardDesign.ts';
+export { SHEET, cardLayout, cardOutline, type SheetLayout, type CardShape, type CardSpec, type Seg };
 
 const zip = promisify(deflate) as (b: Buffer, o?: object) => Promise<Buffer>;
 export const CARD_DPI = 300;
-const BLACK_L = 11.9, MARK_R = 2.5, MARK_AT = 13.5, PT = 72 / 25.4, K = 0.5522847498;
+const BLACK_L = 11.9, MARK_R = 2.5, MARK_AT = 13.5, PT = 72 / 25.4;
 
-export type CardShape = 'rect' | 'rounded' | 'tag' | 'arch' | 'oval';
-/** Millimetres. `hole`: diameter and the distance of its centre from the top edge. */
-export type CardSpec = { w: number; h: number; shape: CardShape; bleed: number; hole?: { d: number; top: number } | null };
 /** One side as approved: the picture's place in mm from the top left corner of the finished card, over a flat colour that runs to the bleed. */
 export type CardFace = { image: Buffer; x: number; y: number; w: number; h: number; background: string };
 export class CardError extends Error {}
-
-type P = [number, number];
-export type Seg = { t: 'M' | 'L'; p: P } | { t: 'C'; a: P; b: P; p: P } | { t: 'Z' };
-const ellipse = (cx: number, cy: number, rx: number, ry: number): Seg[] => [
-  { t: 'M', p: [cx + rx, cy] },
-  { t: 'C', a: [cx + rx, cy + ry * K], b: [cx + rx * K, cy + ry], p: [cx, cy + ry] }, { t: 'C', a: [cx - rx * K, cy + ry], b: [cx - rx, cy + ry * K], p: [cx - rx, cy] },
-  { t: 'C', a: [cx - rx, cy - ry * K], b: [cx - rx * K, cy - ry], p: [cx, cy - ry] }, { t: 'C', a: [cx + rx * K, cy - ry], b: [cx + rx, cy - ry * K], p: [cx + rx, cy] }, { t: 'Z' }];
-
-/** The outline of the finished card, y downwards, in mm. */
-export function cardOutline(s: CardSpec): Seg[] {
-  const { w, h } = s, L = (x: number, y: number): Seg => ({ t: 'L', p: [x, y] });
-  if (s.shape === 'oval') return ellipse(w / 2, h / 2, w / 2, h / 2);
-  const r = s.shape === 'rect' ? 0 : Math.min(s.shape === 'rounded' ? 5 : 3, w / 4, h / 4), q = r * (1 - K);
-  const bottom: Seg[] = r ? [L(w, h - r), { t: 'C', a: [w, h - q], b: [w - q, h], p: [w - r, h] }, L(r, h), { t: 'C', a: [q, h], b: [0, h - q], p: [0, h - r] }] : [L(w, h), L(0, h)];
-  if (s.shape === 'tag') { const c = Math.min(w, h) * 0.23, d = c * 1.15; return [{ t: 'M', p: [c, 0] }, L(w - c, 0), L(w, d), ...bottom, L(0, d), { t: 'Z' }]; }
-  if (s.shape === 'arch') {
-    const a = w / 2, b = Math.min(w / 2, h * 0.6);
-    return [{ t: 'M', p: [0, b] }, { t: 'C', a: [0, b - b * K], b: [a - a * K, 0], p: [a, 0] }, { t: 'C', a: [a + a * K, 0], b: [w, b - b * K], p: [w, b] }, ...bottom, { t: 'Z' }];
-  }
-  if (!r) return [{ t: 'M', p: [0, 0] }, L(w, 0), ...bottom, { t: 'Z' }];
-  return [{ t: 'M', p: [r, 0] }, L(w - r, 0), { t: 'C', a: [w - q, 0], b: [w, q], p: [w, r] }, ...bottom, L(0, r), { t: 'C', a: [0, q], b: [q, 0], p: [r, 0] }, { t: 'Z' }];
-}
-const cutLines = (s: CardSpec): Seg[] => [...cardOutline(s), ...(s.hole ? ellipse(s.w / 2, s.hole.top, s.hole.d / 2, s.hole.d / 2) : [])];
 
 const n = (v: number) => (Math.round(v * 1000) / 1000).toString();
 /** Every cut line on the sheet, in mm from its top left corner. */
@@ -96,7 +71,16 @@ function pdf(objects: (string | Buffer)[], info: number): Buffer {
 const stream = (dict: string, body: Buffer) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${body.length} >>\nstream\n`, 'latin1'), body, Buffer.from('\nendstream')]);
 const str = (s: string) => `(${s.replace(/[^\x20-\x7e]/g, '').replace(/[\\()]/g, c => '\\' + c)})`;
 
-export type CardSheetFiles = { layout: SheetLayout; printPdf: Buffer; cutPdf: Buffer; cutEps: Buffer; cutDxf: Buffer };
+export type CardSheetFiles = { layout: SheetLayout; printPdf: Buffer; cutPdf: Buffer; cutEps: Buffer; cutDxf: Buffer; proof: Buffer };
+
+/** What was approved, as one picture: each side with its bleed, the cut line and the hole (pink) and the safe area (dashed). Front on the left. */
+async function proofPng(s: CardSpec, faces: { W: number; H: number; rgb: Buffer }[]): Promise<Buffer> {
+  const sharp = (await import('sharp')).default, gap = 60, { W, H } = faces[0], k = CARD_DPI / 25.4, b = s.bleed;
+  const line = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><g transform="scale(${k}) translate(${b} ${b})" fill="none"><path d="${svgPath(cutLines(s))}" stroke="#e0245e" stroke-width=".5"/>
+    <path d="${svgPath(cardOutline(s))}" transform="${safeTransform(s)}" stroke="#10254a" stroke-width=".35" stroke-dasharray="2 1.4"/></g></svg>`;
+  const over = faces.flatMap((f, i) => { const left = gap + i * (W + gap); return [{ input: f.rgb, raw: { width: W, height: H, channels: 3 as const }, left, top: gap }, { input: Buffer.from(line), left, top: gap }]; });
+  return sharp({ create: { width: gap + faces.length * (W + gap), height: H + 2 * gap, channels: 3, background: '#e9edf2' } }).composite(over).removeAlpha().png().toBuffer();
+}
 
 export async function makeCardSheet(o: { spec: CardSpec; front: CardFace; back?: CardFace | null; qty: number; icc: Buffer; name: string }): Promise<CardSheetFiles> {
   const s = o.spec, l = cardLayout(s, o.qty);
@@ -127,7 +111,7 @@ export async function makeCardSheet(o: { spec: CardSpec; front: CardFace; back?:
     stream('', Buffer.from(`/CS1 CS 1 SCN 0.25 w\n${pdfPath(cuts)}\nS\n0 0 0 1 k\n${pdfPath(markPath())}\nf`)), `<< /Title ${str(`${o.name} CUT`)} /Creator (Prime Printing Co.) >>`], 5);
   const ps = (g: Seg[]) => pdfPath(g).replace(/ m$/gm, ' moveto').replace(/ l$/gm, ' lineto').replace(/ c$/gm, ' curveto').replace(/^h$/gm, 'closepath');
   const cutEps = Buffer.from(`%!PS-Adobe-3.0 EPSF-3.0\n%%Creator: Prime Printing Co.\n%%Title: ${str(o.name).slice(1, -1)} CUT\n%%BoundingBox: 0 0 ${Math.ceil(SHEET.w * PT)} ${Math.ceil(SHEET.h * PT)}\n%%HiResBoundingBox: 0 0 ${n(SHEET.w * PT)} ${n(SHEET.h * PT)}\n%%LanguageLevel: 2\n%%DocumentCustomColors: (CutContour)\n%%CMYKCustomColor: 0 1 0 0 (CutContour)\n%%EndComments\n%%Page: 1 1\ngsave\n[/Separation /CutContour /DeviceCMYK {0 exch 0 0}] setcolorspace 1 setcolor 0.25 setlinewidth\nnewpath\n${ps(cuts)}\nstroke\n0 0 0 1 setcmykcolor newpath\n${ps(markPath())}\nfill\ngrestore\nshowpage\n%%EOF\n`, 'latin1');
-  return { layout: l, printPdf: pdf(objs, 4), cutPdf, cutEps, cutDxf: dxf(cuts) };
+  return { layout: l, printPdf: pdf(objs, 4), cutPdf, cutEps, cutDxf: dxf(cuts), proof: await proofPng(s, faces) };
 }
 
 /** AutoCAD R12, millimetres, layers CUT and MARKS. Curves become short lines, never more than 0.02 mm off. */

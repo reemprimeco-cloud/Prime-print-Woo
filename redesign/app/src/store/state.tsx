@@ -8,7 +8,7 @@ import type { L10n } from '../shared/i18n';
 import { products, type Address, type Product, type Selection, priceOf } from '../shared/data';
 
 /** `custom` carries a price calculated outside the option matrix (paper bags). */
-export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string; blob?: File; tooBig?: number; uploadId?: string; /** Order again: use the design files of this earlier order item */ reuse?: { item: number; pass: string }; /** Prime Designer: the approved design */ designId?: number }; custom?: { total: number; qty: number; spec: (string | L10n)[]; api?: Record<string, unknown> } };
+export type CartLine = { key: string; productId: number; sel: Selection; artwork: { kind: 'upload' | 'designer' | 'later'; file?: string; blob?: File; tooBig?: number; uploadId?: string; /** Tags and bookmarks: the file for the back */ back?: { file: string; uploadId: string }; /** Order again: use the design files of this earlier order item */ reuse?: { item: number; pass: string }; /** Prime Designer: the approved design */ designId?: number }; custom?: { total: number; qty: number; spec: (string | L10n)[]; api?: Record<string, unknown> } };
 export type ReorderResponse = { lines: { line: { productId: number; qty: number; [k: string]: unknown }; total: number; qty: number; name: L10n; image: string | null; spec: { value: L10n }[] | null; files: string[]; filesGone: boolean; reuse: { item: number; pass: string } | null }[]; skipped: { name: L10n; reason: string }[] };
 export type PlacedOrder = { number: string; total: number; method: 'upayments' | 'deema'; lines: CartLine[]; address?: Address; pickup: boolean; email: string; accessToken?: string; test?: boolean; uploadFailed?: string[]; sendLater?: string[] };
 
@@ -78,7 +78,7 @@ function restoreCart(s: SavedCart | null | undefined): CartLine[] {
     .map(l => {
       const a = l.artwork ?? { kind: 'later' as const };
       // a file that had not finished uploading (or whose upload is too old to attach) becomes "send it later"
-      if (a.kind === 'upload' && !a.reuse && !(a.uploadId && fresh.some(u => u.id === a.uploadId)) && !a.tooBig) return { ...l, artwork: { kind: 'later' as const, file: a.file } };
+      if (a.kind === 'upload' && !a.reuse && !([a.uploadId, ...(a.back ? [a.back.uploadId] : [])].every(id => id && fresh.some(u => u.id === id))) && !a.tooBig) return { ...l, artwork: { kind: 'later' as const, file: a.file } };
       return { ...l, artwork: { ...a, blob: undefined } };
     });
 }
@@ -134,7 +134,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let saved: SavedCart | null = null;
     try {
       const prev = (JSON.parse(localStorage.getItem(CART_KEY) ?? 'null') as SavedCart | null)?.uploads ?? [];
-      saved = { at: Date.now(), lines: cart.map(l => ({ ...l, artwork: { ...l.artwork, blob: undefined } })), uploads: savedUploads(cart.map(l => l.artwork.uploadId), prev) };
+      saved = { at: Date.now(), lines: cart.map(l => ({ ...l, artwork: { ...l.artwork, blob: undefined } })), uploads: savedUploads(cart.flatMap(l => [l.artwork.uploadId, l.artwork.back?.uploadId]), prev) };
       if (!cart.length) localStorage.removeItem(CART_KEY); else localStorage.setItem(CART_KEY, JSON.stringify(saved));
     } catch { /* private mode or full storage: the server copy still works */ }
     if (!serverChecked.current) return;

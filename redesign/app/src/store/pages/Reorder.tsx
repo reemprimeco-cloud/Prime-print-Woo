@@ -44,7 +44,7 @@ function Editor({ row, onChange }: { row: Row; onChange: (e: Row['edit']) => voi
   const fee = extrasFee(p, api0.extras), exSpec = extrasSpec(p, api0.extras);
   const keepExtras = api0.extras ? { extras: api0.extras } : {};
 
-  if (p.card) return <CardCalculator card={p.card} initial={cardInitial(api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: r.spec, api: r.api, valid: r.valid, error: r.error })} />;
+  if (p.card) return <CardCalculator card={p.card} initial={cardInitial(api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: r.spec, api: { ...r.api, ...(api0.design ? { design: api0.design } : {}) } /* the approved design stays */, valid: r.valid, error: r.error })} />;
   if (p.calc) return <StickerCalculator model={p.calc} initial={stickerInitial(p.calc, api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: r.spec, api: r.api, valid: r.valid, error: r.error })} />;
   if (p.bag || p.slug === 'paper-bags') return <BagCalculator initial={{ ...(api0.bag as object | undefined), qty: from.qty }} onChange={(b: BagResult) => onChange({
     total: onSale(p, b.total), qty: b.qty, spec: [`${b.input.w} × ${b.input.h} × ${b.input.d} cm`, b.paper.label, b.handle.label], valid: b.valid && !b.quote, error: b.valid && !b.quote ? undefined : t('Check the bag size and quantity.', 'راجع مقاس الكيس والكمية.'),
@@ -124,6 +124,7 @@ export default function ReorderPage({ number, token }: { number: string; token?:
       const { valid: _v, error: _e, ...custom } = r.edit ?? { ...original(r.src), valid: true, error: undefined };
       const artwork: CartLine['artwork'] = r.newFile ? (r.newFile.tooBig ? { kind: 'later', file: r.newFile.name, tooBig: r.newFile.tooBig } : { kind: 'upload', file: r.newFile.name, uploadId: r.newFile.uploadId })
         : r.src.reuse ? { kind: 'upload', file: r.src.files.join('، '), reuse: r.src.reuse } : { kind: 'later' };
+      if (r.newFile && custom.api?.design) { const { design: _d, ...rest } = custom.api; custom.api = rest; }   // another file: the earlier placement does not belong to it
       return { productId: r.p.id, sel: { qty: String(custom.qty) } as Selection, artwork, custom };
     }));
     showToast(t('Added to your cart', 'أُضيف إلى سلتك'));

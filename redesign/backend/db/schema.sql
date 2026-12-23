@@ -475,7 +475,7 @@ CREATE TABLE order_files (
   uploaded_at   timestamptz NOT NULL DEFAULT now(),
   expires_at    timestamptz NOT NULL DEFAULT now() + interval '90 days',   -- customer artwork is kept for a limited time, then deleted to save space
   purged_at     timestamptz,                               -- set when the file itself was deleted; the row stays so the order still shows what was sent
-  kind          text NOT NULL DEFAULT 'artwork' CHECK (kind IN ('artwork', 'uv_tiff', 'pop_print', 'pop_diecut', 'pop_proof')),   -- all but artwork are files the server made from an artwork file (staff only)
+  kind          text NOT NULL DEFAULT 'artwork' CHECK (kind IN ('artwork', 'uv_tiff', 'pop_print', 'pop_diecut', 'pop_proof', 'print_pdf', 'cut_file', 'proof')),   -- all but artwork are files the server made from an artwork file (staff only)
   source_id     bigint REFERENCES order_files(id) ON DELETE CASCADE,                    -- the artwork a uv_tiff was made from
   meta          jsonb                                      -- uv_tiff: size, source DPI, crop; artwork: why a print file could not be made
 );

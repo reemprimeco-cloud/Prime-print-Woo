@@ -79,6 +79,7 @@ export function CartPage() {
                     <div className="line-f">
                       {takesFile(p) ? <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span> : <span />}
                       {l.artwork.uploadId && <UploadBar id={l.artwork.uploadId} compact />}
+                      {l.artwork.back && <><span className="art-chip upload"><FileText size={14} />{t('Back: ', 'الظهر: ')}<bdi>{l.artwork.back.file}</bdi></span><UploadBar id={l.artwork.back.uploadId} compact /></>}
                       <button type="button" className="linkbtn danger" onClick={() => remove(l.key)}><Trash2 size={15} />{t('Remove', 'حذف')}</button>
                     </div>
                   </div>
@@ -184,7 +185,7 @@ export function CheckoutPage() {
   const [step, setStep] = useState('');
   const reduce = useReducedMotion();
   const upload = useUploads();
-  const pending = cart.filter(l => l.artwork.kind === 'upload' && l.artwork.uploadId).map(l => ({ l, u: upload(l.artwork.uploadId) })).filter(x => x.u && (x.u.status === 'uploading' || x.u.status === 'failed'));
+  const pending = cart.filter(l => l.artwork.kind === 'upload').flatMap(l => [l.artwork.uploadId, l.artwork.back?.uploadId].filter((id): id is string => !!id).map(id => ({ l, id, u: upload(id) }))).filter(x => x.u && (x.u.status === 'uploading' || x.u.status === 'failed'));
   const [waitNote, setWaitNote] = useState(false);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF(x => ({ ...x, [k]: v }));
   useEffect(() => { if (!cart.length && !busy) go('cart'); }, [cart.length, busy]);
@@ -215,12 +216,13 @@ export function CheckoutPage() {
       // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
       // The files were uploaded while shopping: attach each one to its order line. Files storage refused as too large go to "send later".
       const failed: string[] = [], later: string[] = [];
-      const toSend = cart.map((l, i) => ({ l, i, u: getUpload(l.artwork.uploadId) })).filter(x => x.u || x.l.artwork.reuse || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
+      const toSend = cart.flatMap((l, i) => [{ l, i, u: getUpload(l.artwork.uploadId), back: false }, ...(l.artwork.back ? [{ l, i, u: getUpload(l.artwork.back.uploadId), back: true }] : [])]).filter(x => x.u || x.l.artwork.reuse || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
       if (toSend.length) {
         try {
           const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);
-          for (const { l, i, u } of toSend) {
-            const item = view.order.items[i], name = l.artwork.file ?? u?.name ?? '';
+          for (const { l, i, u, back } of toSend) {
+            const item = view.order.items[i], name = (back ? l.artwork.back?.file : l.artwork.file) ?? u?.name ?? '';
+            const side = l.custom?.api?.design ? { side: back ? 'back' : 'front' } : {};   // tags and bookmarks: which side this file is
             if (!item) { failed.push(name); continue; }
             if (l.artwork.kind === 'designer' && l.artwork.designId) {   // Prime Designer: the approved print file goes to the order line
               setStep(t('Attaching your design to the order…', 'جارٍ إرفاق تصميمك بالطلب…'));
@@ -237,7 +239,7 @@ export function CheckoutPage() {
             if (l.artwork.tooBig || u?.status === 'toobig') { later.push(name); await markSendLater(order.number, order.accessToken, item.id, { name, size: l.artwork.tooBig ?? u?.size ?? 0 }); continue; }
             if (u?.status !== 'done' || !u.key || !u.token) { failed.push(name); continue; }
             setStep(t('Attaching your files to the order…', 'جارٍ إرفاق ملفاتك بالطلب…'));
-            try { await api.post(`/orders/${encodeURIComponent(order.number)}/items/${item.id}/files/attach?token=${encodeURIComponent(order.accessToken)}`, { key: u.key, token: u.token, fileName: name }); }
+            try { await api.post(`/orders/${encodeURIComponent(order.number)}/items/${item.id}/files/attach?token=${encodeURIComponent(order.accessToken)}`, { key: u.key, token: u.token, fileName: name, ...side }); }
             catch { failed.push(name); }
           }
         } catch { failed.push(...toSend.map(x => x.l.artwork.file ?? '')); }
@@ -458,7 +460,7 @@ export function CheckoutPage() {
             <div id="upload-wait" className={waitNote ? 'upload-wait' : 'upload-wait quiet'} role={waitNote ? 'alert' : 'status'}>
               <b>{pending.some(x => x.u!.status === 'failed') ? t('A file did not finish uploading', 'لم يكتمل رفع أحد الملفات') : t('Wait, your file is still uploading', 'انتظر، ملفك ما زال يُرفع')}</b>
               <small>{t('You can place the order as soon as every file reaches 100%.', 'يمكنك إتمام الطلب فور وصول كل الملفات إلى 100%.')}</small>
-              {pending.map(x => <UploadBar key={x.l.key} id={x.l.artwork.uploadId} />)}
+              {pending.map(x => <UploadBar key={x.id} id={x.id} />)}
             </div>
           )}
           {step && <p className="muted xsmall center" role="status">{step}</p>}
