@@ -341,7 +341,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
                 {modes.includes('later') && <button type="button" role="radio" aria-checked={art === 'later'} className={art === 'later' ? 'on' : ''} onClick={() => setArt('later')}><Clock size={20} /><b>{t('Upload it later', 'أرفعه لاحقاً')}</b><small>{t('From your order page', 'من صفحة طلبك')}</small></button>}
               </div>
 
-              {p.card && modes.includes('upload') && <div hidden={art !== 'upload'}><CardPreview key={p.id} card={p.card} both={(st?.api?.diecut as { sides?: string } | undefined)?.sides === 'double'} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
+              {p.card && modes.includes('upload') && <div hidden={art !== 'upload'}><CardPreview key={p.id} card={p.card} both={(st?.api?.diecut as { sides?: string } | undefined)?.sides === 'double'} hole={!!(st?.api?.diecut as { hole?: boolean } | undefined)?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
               <AnimatePresence mode="wait" initial={false}>
                 {art === 'upload' && !p.card && (
                   <motion.div key="up" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>

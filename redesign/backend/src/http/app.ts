@@ -98,7 +98,7 @@ const line = z.object({
   extras: z.record(z.string().max(60), z.union([z.string().max(600), z.array(z.string().max(80)).max(30)])).optional(),
   bag: z.object({ w: z.number(), h: z.number(), d: z.number(), paper: z.string(), handle: z.string() }).optional(),
   sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional() }).optional(),
-  diecut: z.object({ w: z.number(), h: z.number(), lamination: z.enum(['', 'matt', 'gloss']).optional(), sides: z.enum(['single', 'double']).optional(), shape: z.string().max(30).optional() }).optional(),
+  diecut: z.object({ w: z.number(), h: z.number(), lamination: z.enum(['', 'matt', 'gloss']).optional(), sides: z.enum(['single', 'double']).optional(), shape: z.string().max(30).optional(), hole: z.boolean().optional() }).optional(),
   design: z.object({ front: facePlan, back: facePlan.extend({ same: z.boolean().optional() }).strict().optional(), approved: z.literal(true) }).strict().optional(),
   artwork: z.enum(['uploaded', 'designer', 'later']).optional(),
   /** The secret of an answered quote: the server takes the product, choices and price from it. */

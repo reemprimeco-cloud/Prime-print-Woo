@@ -81,9 +81,9 @@ function Empty({ spec, final }: { spec: CardSpec; final: boolean }) {
 }
 
 /** Tags and bookmarks: the customer's file on the real shape, with the cut line, before it goes in the cart. What is approved here is what the print and cut files are made from. */
-export default function CardPreview({ card, both, onChange }: { card: CardConfig; both: boolean; onChange: (a: CardArt) => void }) {
+export default function CardPreview({ card, both, hole = false, onChange }: { card: CardConfig; both: boolean; hole?: boolean; onChange: (a: CardArt) => void }) {
   const { t } = useLang();
-  const spec = useMemo(() => specFor(card.shape, card.w, card.h), [card]);
+  const spec = useMemo(() => specFor(card.shape, card.w, card.h, hole), [card, hole]);
   const [sides, setSides] = useState<Partial<Record<Which, Side>>>({});
   const [on, setOn] = useState<Which>('front');
   const [view, setView] = useState<'cut' | 'final'>('cut');
@@ -92,7 +92,7 @@ export default function CardPreview({ card, both, onChange }: { card: CardConfig
   const input = useRef<HTMLInputElement>(null), latest = useRef(sides); latest.current = sides;
   const get = useUploads(), which: Which = both ? on : 'front', side = sides[which];
   useEffect(() => () => { drop(latest.current.front?.art); drop(latest.current.back?.art); }, []);
-  useEffect(() => { setOk(false); if (!both) setOn('front'); }, [both]);
+  useEffect(() => { setOk(false); if (!both) setOn('front'); }, [both, hole]);
 
   /** Only the side that still holds this file and page is changed: a slow file never lands on the one that replaced it. */
   const settle = useCallback((k: Which, uploadId: string, page: number, p: Partial<Side>) => setSides(s => { const x = s[k]; if (!x || x.uploadId !== uploadId || x.page !== page) { drop(p.art); return s; } return { ...s, [k]: { ...x, ...p } }; }), []);

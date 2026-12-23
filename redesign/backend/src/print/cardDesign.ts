@@ -11,8 +11,8 @@ export type CardShape = 'rect' | 'rounded' | 'tag' | 'arch' | 'oval';
 /** Millimetres. `hole`: diameter and the distance of its centre from the top edge. */
 export type CardSpec = { w: number; h: number; shape: CardShape; bleed: number; hole?: { d: number; top: number } | null };
 
-/** The shape of each product: a tag has its corners cut and a hole for the string, a bookmark has round corners and no hole. */
-export const specFor = (shape: 'tag' | 'bookmark', w: number, h: number): CardSpec => ({ w, h, bleed: bleedFor(shape), shape: shape === 'tag' ? 'tag' : 'rounded', hole: shape === 'tag' ? { d: 5, top: 8 } : null });
+/** The shape of each product: a tag has its corners cut and a hole for the string, a bookmark has round corners, and the same hole only when the customer asks for it. */
+export const specFor = (shape: 'tag' | 'bookmark', w: number, h: number, hole = false): CardSpec => ({ w, h, bleed: bleedFor(shape), shape: shape === 'tag' ? 'tag' : 'rounded', hole: shape === 'tag' || hole ? { d: 5, top: 8 } : null });
 
 export type P = [number, number];
 export type Seg = { t: 'M' | 'L'; p: P } | { t: 'C'; a: P; b: P; p: P } | { t: 'Z' };

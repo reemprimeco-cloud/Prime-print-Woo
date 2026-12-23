@@ -5,18 +5,18 @@ import { cardsPerSheet, maxCards, priceCard, type CardConfig } from '../../../ba
 import type { StickerResult } from './StickerCalculator';
 import { Segmented } from './ui';
 
-type Input = { qty: number; sides: 'single' | 'double'; lamination: '' | 'matt' | 'gloss' };
+type Input = { qty: number; sides: 'single' | 'double'; lamination: '' | 'matt' | 'gloss'; hole: boolean };
 /** What an earlier order stored (order again). */
 export function cardInitial(api: Record<string, unknown>, qty: number): Partial<Input> {
   const d = (api.diecut ?? {}) as Partial<Input>;
-  return { qty, sides: d.sides === 'double' ? 'double' : 'single', lamination: d.lamination === 'matt' || d.lamination === 'gloss' ? d.lamination : '' };
+  return { qty, sides: d.sides === 'double' ? 'double' : 'single', lamination: d.lamination === 'matt' || d.lamination === 'gloss' ? d.lamination : '', hole: d.hole === true };
 }
 
 /** Tags and bookmarks: the size is fixed; one or both sides, lamination and the quantity set the price (the same function the server charges with). */
 export default function CardCalculator({ card, onChange, initial }: { card: CardConfig; onChange: (r: StickerResult) => void; initial?: Partial<Input> }) {
   const { t, lang } = useLang();
   const money = useMoney();
-  const [i, setI] = useState<Input>({ qty: Math.max(100, card.minQty), sides: 'single', lamination: '', ...initial });
+  const [i, setI] = useState<Input>({ qty: Math.max(100, card.minQty), sides: 'single', lamination: '', hole: false, ...initial });
   const set = (p: Partial<Input>) => setI(x => ({ ...x, ...p }));
   const per = useMemo(() => cardsPerSheet(card), [card]), max = maxCards(card);
   const r = useMemo(() => priceCard(card, { qty: i.qty, sides: i.sides, lamination: !!i.lamination }), [card, i]);
@@ -28,11 +28,11 @@ export default function CardCalculator({ card, onChange, initial }: { card: Card
     const now = r.ok ? { total: r.total, unit: r.total / i.qty, qty: i.qty } : last;
     if (r.ok) setLast(now);
     onChange({
-      api: { diecut: { w: card.w / 10, h: card.h / 10, shape: card.shape, sides: i.sides, lamination: i.lamination } }, valid: r.ok, error, ...now,
-      spec: [`${card.w / 10} × ${card.h / 10} cm`, i.sides === 'double' ? 'Both sides' : 'One side', ...(i.lamination ? [`${i.lamination === 'matt' ? 'Matt' : 'Gloss'} lamination`] : [])],
+      api: { diecut: { w: card.w / 10, h: card.h / 10, shape: card.shape, sides: i.sides, lamination: i.lamination, ...(card.shape === 'bookmark' && i.hole ? { hole: true } : {}) } }, valid: r.ok, error, ...now,
+      spec: [`${card.w / 10} × ${card.h / 10} cm`, i.sides === 'double' ? 'Both sides' : 'One side', ...(i.lamination ? [`${i.lamination === 'matt' ? 'Matt' : 'Gloss'} lamination`] : []), ...(card.shape === 'bookmark' && i.hole ? ['With a hole'] : [])],
       rows: r.ok ? [{ l: t(`${r.sheets} sheet(s), ${per} per sheet`, `${r.sheets} شيت، ${per} حبة في الشيت`), v: money(r.total) }] : [],
     });
-  }, [r, lang]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [r, i.hole, lang]);   // eslint-disable-line react-hooks/exhaustive-deps
   const chips = [50, 100, 200, 300, 500].filter(q => q >= card.minQty && q <= max);
   return (
     <div className="stickercalc">
@@ -40,6 +40,10 @@ export default function CardCalculator({ card, onChange, initial }: { card: Card
         <div className="opt-h"><span><Ruler size={16} /> {t('Size', 'المقاس')}</span><b className="num" dir="ltr">{card.w / 10} × {card.h / 10} cm</b></div>
         <p className="cp-note"><Info size={15} aria-hidden />{t('The string is not included with the card.', 'الكرت لا يشمل الحبل.')}</p>
       </div>
+      {card.shape === 'bookmark' && <div className="opt">
+        <div className="opt-h"><span>{t('Hole at the top', 'ثقب من الأعلى')}</span><small className="muted">{t('optional, same price', 'اختياري، بنفس السعر')}</small></div>
+        <Segmented label="card-hole" value={i.hole ? 'yes' : 'no'} onChange={v => set({ hole: v === 'yes' })} options={[{ id: 'no', label: t('No hole', 'بدون ثقب') }, { id: 'yes', label: t('With a hole', 'مع ثقب') }]} />
+      </div>}
       <div className="opt">
         <div className="opt-h"><span>{t('Printing', 'الطباعة')}</span></div>
         <Segmented label="card-sides" value={i.sides} onChange={sides => set({ sides })} options={[{ id: 'single', label: t('One side', 'وجه واحد') }, { id: 'double', label: t('Both sides', 'وجهان') }]} />

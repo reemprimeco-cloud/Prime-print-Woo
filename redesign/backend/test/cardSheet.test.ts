@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import { cardLayout, cardOutline, makeCardSheet, SHEET, type CardSpec } from '../src/print/cardSheet.ts';
+import { specFor } from '../src/print/cardDesign.ts';
 import { COATED_ICC_B64 } from '../src/data/coatedIcc.ts';
 
 const icc = Buffer.from(COATED_ICC_B64, 'base64');
@@ -44,6 +45,13 @@ test('the files: two CMYK pages at real size, colours not inverted, and the same
   // the L marks land where they are in the shop's own 33 x 48 template (points, within a hundredth of a millimetre)
   const near = (text: string, x: number, y: number) => [...text.matchAll(/^([\d.]+) ([\d.]+) (?:m|l|moveto|lineto)$/gm)].some(m => Math.hypot(Number(m[1]) - x, Number(m[2]) - y) < 0.05);
   for (const [x, y] of [[41.53, 1319.1], [84.05, 1319.1], [893.91, 1276.58], [891.92, 43.51], [41.53, 84.05]]) { assert.ok(near(eps, x, y), `eps ${x} ${y}`); assert.ok(near(raw, x, y), `print ${x} ${y}`); }
+});
+
+test('a bookmark has no hole unless it is asked for; then the cut files carry one for each piece', async () => {
+  const plain = specFor('bookmark', 50, 150), punched = specFor('bookmark', 50, 150, true), front = await face(plain, '#336699');
+  assert.deepEqual([plain.hole, punched.hole, specFor('tag', 51, 89).hole], [null, { d: 5, top: 8 }, { d: 5, top: 8 }]);
+  const cuts = async (spec: CardSpec) => ((await makeCardSheet({ spec, front, qty: 50, icc, name: 'x' })).cutEps.toString('latin1').match(/^closepath$/gm) ?? []).length - 4;
+  assert.deepEqual([await cuts(plain), await cuts(punched)], [16, 32]);
 });
 
 test('one side gives one page; bad input is refused', async () => {

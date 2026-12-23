@@ -13,6 +13,7 @@ export const GLOSSARY: Record<string, string> = {
   // size calculators
   'Cut each piece': 'قص كل قطعة',
   'One side': 'وجه واحد',
+  'With a hole': 'مع ثقب',
   'Both sides': 'وجهان',
   'Matt lamination': 'سلوفان مطفي',
   'Star': 'نجمة',

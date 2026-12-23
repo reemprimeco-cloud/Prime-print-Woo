@@ -58,7 +58,7 @@ async function makeFace(s: CardSpec, raw: Buffer, name: string, plan: FacePlan |
 }
 
 export type CardPrepResult = { status: 'made'; files: string[]; sheets: number; perSheet: number; approved: boolean } | { status: 'skipped' | 'failed'; reason: string };
-type Item = { id: number; order_id: number; number: string; qty: number; model: string | null; card: { shape?: 'tag' | 'bookmark'; w: number; h: number } | null; config: { diecut?: { sides?: string }; design?: CardDesign } | null };
+type Item = { id: number; order_id: number; number: string; qty: number; model: string | null; card: { shape?: 'tag' | 'bookmark'; w: number; h: number } | null; config: { diecut?: { sides?: string; hole?: boolean }; design?: CardDesign } | null };
 type Art = { id: number; storage_key: string; original_name: string; expires_at: Date; purged: boolean; meta: { side?: 'front' | 'back' } | null };
 
 /**
@@ -97,7 +97,7 @@ export async function prepareCardFiles(pool: Pool, store: FileStore, itemId: num
       }
     }
     first = front!;
-    const spec = specFor(it.card.shape, it.card.w, it.card.h);
+    const spec = specFor(it.card.shape, it.card.w, it.card.h, !!it.config?.diecut?.hole);
     const f = await makeFace(spec, await read(front!), front!.original_name, approved ? design!.front : null, 1);
     const b = back ? await makeFace(spec, await read(back), back.original_name, approved ? design!.back! : null, backPage) : null;
     icc ??= Buffer.from(COATED_ICC_B64, 'base64');

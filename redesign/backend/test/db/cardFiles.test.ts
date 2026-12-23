@@ -99,3 +99,18 @@ test('an order without an approved design is refused when the placement is malfo
   const r = await app.request('/orders', json('POST', { contact: { email: 'tag@example.com', name: 'Tag', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: product, qty: 100, diecut: { w: 5.1, h: 8.9, shape: 'tag', sides: 'single', lamination: '' }, design: { front: { ...face, bg: 'red;}' }, approved: true } }], delivery: { method: 'pickup' } }));
   assert.equal(r.status, 400);
 });
+
+test('a bookmark with the optional hole: accepted at the same price, written on the order, and cut', { skip }, async () => {
+  await pool!.query("INSERT INTO products (id, slug_en, name_en, name_ar, kind, status, pricing_model, pricing_config) VALUES (9268, 'mark-test', 'Mark Test', 'بوك مارك تجربة', 'variable', 'published', 'diecut_cards', $1) ON CONFLICT DO NOTHING", [JSON.stringify({ card: { ...card, shape: 'bookmark', w: 50, h: 150 } })]);
+  const buy = async (hole?: boolean) => {
+    const r = await app.request('/orders', json('POST', { contact: { email: 'mark@example.com', name: 'Mark', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9268, qty: 50, diecut: { w: 5, h: 15, shape: 'bookmark', sides: 'single', lamination: '', ...(hole ? { hole } : {}) }, artwork: 'uploaded' }], delivery: { method: 'pickup' } }));
+    const o = (await r.json() as { order: { number: string; accessToken: string; orderId: number; total: number } }).order, it = (await pool!.query('SELECT id, spec FROM order_items WHERE order_id = $1', [o.orderId])).rows[0];
+    const f = await send(await png('#f6dfe3', 600, 1800), 'm.png');
+    assert.equal((await app.request(`/orders/${o.number}/items/${it.id}/files/attach?token=${o.accessToken}`, json('POST', f))).status, 200);
+    const eps = (await files(it.id, ['cut_file'])).find(x => x.original_name.endsWith('.eps'))!;
+    return [Number(o.total), (it.spec as { group: { en: string }; value: { ar: string } }[]).find(x => x.group.en === 'Hole')!.value.ar, ((await store.read(eps.storage_key, 1e8))!.toString('latin1').match(/^closepath$/gm) ?? []).length - 4];
+  };
+  const [a, b] = [await buy(), await buy(true)];
+  assert.deepEqual([a.slice(1), b.slice(1), a[0] === b[0]], [['بدون ثقب', 16], ['مع ثقب', 32], true]);
+  await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9268");
+});
