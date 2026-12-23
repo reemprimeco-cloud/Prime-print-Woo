@@ -9,6 +9,7 @@ import { PAPER_CUP_DIE, PAPER_CUP_MARKS, PAPER_CUP_SHEET, PAPER_CUP_TOP } from '
 import { PAPER_CUP_PHOTO_B64 } from '../data/paperCupPhoto.ts';
 import type { P } from './cardDesign.ts';
 
+// Both files carry a frame of the whole sheet (a clip in the EPS, as in the shop's own; no ink in the PDF): programs that measure the drawing and not the page still read 33 x 70 cm.
 const { w: SW, h: SH } = PAPER_CUP_SHEET, PT = 72 / 25.4;
 export const cupsPerSheet = (s: CupSize) => PAPER_CUP_DIE[s].print.length;
 /** The shop's short path words as PDF ones. The page is turned y down first, so the numbers stay exactly as they are in the shop's files. */
@@ -21,13 +22,17 @@ export function cupCutEps(size: CupSize, name: string): Buffer {
 %%Creator: Prime Printing Co.
 %%Title: ${str(name).slice(1, -1)} CUT
 %%BoundingBox: 0 0 936 1985
-%%HiResBoundingBox: 0 0 ${SW} ${SH}
+%%HiResBoundingBox: 0 0 935.4331 1984.2520
+%%CropBox: 0 0 935.4331 1984.2520
+%%Pages: 1
+%%PageBoundingBox: 0 0 936 1985
 %%LanguageLevel: 2
 %%EndComments
 %%Page: 1 1
 gsave
 /mo {moveto} bind def /li {lineto} bind def /cv {curveto} bind def /cp {closepath} bind def /lw {setlinewidth} bind def /ml {setmiterlimit} bind def /cmyk {setcmykcolor} bind def
 1 -1 scale 0 -${SH} translate
+newpath 0 0 mo 0 ${SH} li ${SW} ${SH} li ${SW} 0 li cp clip newpath
 0 setlinecap 0 setlinejoin [] 0 setdash
 ${d.line}
 ${d.cut.split('\n').map(p => `newpath ${p} stroke`).join('\n')}
@@ -62,9 +67,9 @@ export async function makeCupSheet(o: { size: CupSize; face: CardFace; pieces: n
   const b = c.bleed * PT, w = (c.w + 2 * c.bleed) * PT, h = (c.h + 2 * c.bleed) * PT;
   // twice: first every cup with its extra edge, then every cup inside its own cut line, so a neighbour's extra edge never lands on a cup
   const lay = (clip: P[]) => d.print.map(([turn, x, y]) => { const [a, s] = cos[turn as number]; return `q ${a} ${s} ${-s} ${a} ${x} ${y} cm ${path(clip)} ${n(w)} 0 0 ${n(-h)} ${n(-b)} ${n(h - b)} cm /Im0 Do Q`; }).join('\n');
-  const top = topAt(d.top?.print), page = `1 0 0 -1 0 ${SH} cm\n${lay(c.print)}\n${lay(c.cut)}\n0 0 0 1 k\n${asPdf(PAPER_CUP_MARKS)} f\n${top ? `q ${top} cm ${asPdf(PAPER_CUP_TOP)} f Q` : ''}`, box = `[0 0 ${SW} ${SH}]`;
+  const top = topAt(d.top?.print), page = `0 0 ${SW} ${SH} re W n\n0 0 0 0 k\n0 0 ${SW} ${SH} re f\n1 0 0 -1 0 ${SH} cm\n${lay(c.print)}\n${lay(c.cut)}\n0 0 0 1 k\n${asPdf(PAPER_CUP_MARKS)} f\n${top ? `q ${top} cm ${asPdf(PAPER_CUP_TOP)} f Q` : ''}`, box = `[0 0 ${SW} ${SH}]`;
   const printPdf = pdf(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [4 0 R] /Count 1 >>', `<< /Title ${str(o.name)} /Creator (Prime Printing Co.) >>`,
-    `<< /Type /Page /Parent 2 0 R /MediaBox ${box} /TrimBox ${box} /Resources << /XObject << /Im0 5 0 R >> >> /Contents 6 0 R >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox ${box} /CropBox ${box} /BleedBox ${box} /TrimBox ${box} /ArtBox ${box} /Resources << /XObject << /Im0 5 0 R >> >> /Contents 6 0 R >>`,
     stream(`/Type /XObject /Subtype /Image /Width ${face.W} /Height ${face.H} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /FlateDecode`, face.data), stream('', Buffer.from(page, 'latin1'))], 3);
   return { perSheet: d.print.length, sheets: Math.ceil(o.pieces / d.print.length), printPdf, cutEps: cupCutEps(o.size, o.name), proof: await proofPng(c, face) };
 }

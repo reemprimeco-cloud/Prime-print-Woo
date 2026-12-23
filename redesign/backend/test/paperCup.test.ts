@@ -26,7 +26,8 @@ test('the sheet holds the pieces of the shop’s files, and every printed cup co
 });
 test('the cut file has the lines, the L marks and nothing of the design', () => {
   for (const s of SIZES) {
-    const e = cupCutEps(s, 'PP-1').toString('latin1'); assert.ok(e.startsWith('%!PS-Adobe-3.0 EPSF-3.0') && e.includes('%%HiResBoundingBox: 0 0 935.433 1984.25'));
+    const e = cupCutEps(s, 'PP-1').toString('latin1'); assert.ok(e.startsWith('%!PS-Adobe-3.0 EPSF-3.0') && e.includes('%%HiResBoundingBox: 0 0 935.4331 1984.2520'));
+    assert.ok(e.includes('newpath 0 0 mo 0 1984.25 li 935.433 1984.25 li 935.433 0 li cp clip newpath'), 'the frame of the sheet');
     assert.equal(e.match(/ stroke$/gm)!.length, cupsPerSheet(s)); assert.ok(!/image|Do\b/.test(e)); assert.match(e, /newpath 891\.92 43\.512 mo/);
     assert.ok(e.includes(PAPER_CUP_DIE[s].cut.split('\n')[3]));
   }
@@ -55,6 +56,7 @@ test('the logo faces us on the cup, and the print has it at the example’s plac
     const mx = (c.photo.top[0] + c.photo.bottom[0]) / 2, my = (c.photo.top[1] + c.photo.bottom[1]) / 2; assert.ok(n > 30_000 && Math.abs(sx / n - mx) < 30 && Math.abs(sy / n - my) < 60, `${n} ${sx / n - mx} ${sy / n - my}`);
     const r = await makeCupSheet({ size: s, face: { image: art, ...b, background: '#e5dcd3' }, pieces: 100, icc: Buffer.from(COATED_ICC_B64, 'base64'), name: 'x' });
     assert.deepEqual([r.perSheet, r.sheets], s === '8oz' ? [9, 12] : [14, 8]);
+    const head = r.printPdf.toString('latin1'); for (const b of ['Media', 'Crop', 'Bleed', 'Trim', 'Art']) assert.ok(head.includes(`/${b}Box [0 0 935.433 1984.25]`), b); assert.ok(head.includes('0 0 0 0 k\n0 0 935.433 1984.25 re f'), 'the frame of the sheet, no ink');
     const { pdfPagePng } = await import('../src/pdfRaster.ts'), page = await pdfPagePng(r.printPdf, 935, {}); assert.deepEqual([Math.round(page.pageW), Math.round(page.pageH)], [935, 1984]);
     const im = await sharp(page.png).removeAlpha().raw().toBuffer({ resolveWithObject: true }), at = (X: number, Y: number) => [...im.data.subarray((Math.round(Y) * im.info.width + Math.round(X)) * 3, (Math.round(Y) * im.info.width + Math.round(X)) * 3 + 3)];
     for (const [turn, x0, y0] of PAPER_CUP_DIE[s].print) { const a = turn * Math.PI / 180, X = c.logo.x * 72 / 25.4, Y = c.logo.y * 72 / 25.4, p = at(X * Math.cos(a) - Y * Math.sin(a) + x0, X * Math.sin(a) + Y * Math.cos(a) + y0); assert.ok(p[0] < 60 && p[1] > p[0], `${s} ${turn} ${p}`); }
