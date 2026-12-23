@@ -179,3 +179,20 @@ test('paper cups: a CMYK print PDF, one cut EPS and no DXF, at the approved plac
   const later = await buy(); assert.deepEqual([later.f.length, later.f[0].meta!.approved], [3, false]);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9271");
 });
+
+test('the square box: one sheet a box, the print PDF, the cut EPS and the shop’s DXF, from the front, the sides and the back', { skip }, async () => {
+  await pool!.query("INSERT INTO products (id, slug_en, name_en, name_ar, kind, status, pricing_config) VALUES (9272, 'square-box-test', 'Box Test', 'علبة تجربة', 'variable', 'published', '{\"box\":\"bukhour\"}') ON CONFLICT DO NOTHING");
+  await pool!.query('INSERT INTO price_tiers VALUES (9272, 50, 32.5), (9272, 100, 60) ON CONFLICT DO NOTHING');
+  const pic = (c: string, w = 900, h = 600) => sharp({ create: { width: w, height: h, channels: 3, background: c } }).png().toBuffer(), plan = { x: 21, y: 32, w: 64, h: 42.667, bg: '#ebe0d4' };
+  const buy = async (design: object | undefined, sides: string[]) => {
+    const r = await app.request('/orders', json('POST', { contact: { email: 'box@example.com', name: 'Box', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9272, qty: 100, artwork: 'uploaded', ...(design ? { design } : {}) }], delivery: { method: 'pickup' } }));
+    assert.equal(r.status, 201, await r.clone().text()); const o = (await r.json() as { order: { number: string; accessToken: string; orderId: number } }).order, it = (await pool!.query('SELECT id, line_total FROM order_items WHERE order_id = $1', [o.orderId])).rows[0];
+    for (const s of sides) assert.equal((await app.request(`/orders/${o.number}/items/${it.id}/files/attach?token=${o.accessToken}`, json('POST', { ...await send(await pic('#8a1f2d'), 'b.png'), ...(s ? { side: s } : {}) }))).status, 200);
+    return { f: await files(it.id), total: Number(it.line_total) };
+  };
+  const a = await buy({ front: plan, back: plan, sides: { ...plan, x: 40, y: 10, w: 18, h: 12, tile: true }, tray: '#c1b7ab', turn: 0, approved: true }, ['front', 'back', 'sides']);
+  assert.deepEqual(a.f.map(x => [x.kind, x.original_name.split('.').pop()]), [['print_pdf', 'pdf'], ['cut_file', 'eps'], ['cut_file', 'dxf'], ['proof', 'png']]); assert.equal(a.total, 60);
+  assert.deepEqual([a.f[0].meta!.sheets, a.f[0].meta!.perSheet, a.f[0].meta!.approved], [100, 1, true]);
+  const later = await buy(undefined, ['']); assert.deepEqual([later.f.length, later.f[0].meta!.approved], [4, false]);
+  await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9272");
+});

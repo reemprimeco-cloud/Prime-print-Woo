@@ -14,8 +14,8 @@ type Design = { file: File; uploadId: string; art?: Art; ink: Ink; full?: HTMLIm
 type Opened = Pick<Design, 'art' | 'ink' | 'full' | 'clear' | 'zoom' | 'dx' | 'dy'>;
 const LOCAL = ['png', 'jpg', 'jpeg'], WHOLE: Ink = { x: 0, y: 0, w: 1, h: 1 };
 
-const picture = (src: string) => new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('decode')); i.src = src; });
-const pixels = (i: HTMLImageElement, w = i.naturalWidth, h = i.naturalHeight): Pixels => {
+export const picture = (src: string) => new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('decode')); i.src = src; });
+export const pixels = (i: HTMLImageElement, w = i.naturalWidth, h = i.naturalHeight): Pixels => {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(i, 0, 0, w, h);
   return { data: g.getImageData(0, 0, w, h).data, w, h };
 };

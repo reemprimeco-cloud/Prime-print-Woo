@@ -51,6 +51,7 @@ import { preparePopFiles } from '../popPrep.ts';
 import { cardPreview, prepareCardFiles } from '../cardPrep.ts';
 import { cupPreview, prepareCupFiles } from '../cupPrep.ts';
 import { preparePaperCupFiles } from '../paperCupPrep.ts';
+import { prepareBoxFiles } from '../boxPrep.ts';
 import { UvTiffError } from '../uvTiff.ts';
 import { PdfError } from '../pdfRaster.ts';
 import { CardError } from '../print/cardSheet.ts';
@@ -95,7 +96,7 @@ const latinDigits = (v: string) => v.replace(/[\u0660-\u0669]/g, c => String(c.c
 const phone = z.string().trim().max(30).transform(latinDigits);
 const mm = z.number().finite().min(-2000).max(4000), hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const cupFace = z.object({ w: z.number().min(0.2).max(5), h: z.number().min(0.1).max(5), x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), same: z.boolean().optional() }).strict();
-const facePlan = z.object({ x: mm, y: mm, w: z.number().positive().max(4000), h: z.number().positive().max(4000), bg: hex, strip: hex.optional(), page: z.number().int().min(1).max(50).optional() }).strict();
+const facePlan = z.object({ x: mm, y: mm, w: z.number().positive().max(4000), h: z.number().positive().max(4000), bg: hex, strip: hex.optional(), page: z.number().int().min(1).max(50).optional(), tile: z.boolean().optional() }).strict();
 const line = z.object({
   productId: z.number().int().positive(), qty: z.number().int().positive().max(1_000_000),
   options: z.record(z.string(), z.string()).optional(),
@@ -104,7 +105,7 @@ const line = z.object({
   sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional(), background: z.boolean().optional() }).optional(),
   diecut: z.object({ w: z.number(), h: z.number(), lamination: z.enum(['', 'matt', 'gloss']).optional(), sides: z.enum(['single', 'double']).optional(), shape: z.string().max(30).optional(), hole: z.boolean().optional() }).optional(),
   cup: z.object({ outside: cupFace.optional(), inside: cupFace.optional(), approved: z.literal(true) }).strict().refine(c => c.outside || c.inside, 'No design').optional(),
-  design: z.object({ front: facePlan, back: facePlan.extend({ same: z.boolean().optional() }).strict().optional(), approved: z.literal(true), cut: z.array(z.tuple([z.number().finite().min(-1).max(500), z.number().finite().min(-1).max(500)])).min(8).max(1500).optional() }).strict().optional(),
+  design: z.object({ front: facePlan, back: facePlan.extend({ same: z.boolean().optional() }).strict().optional(), approved: z.literal(true), cut: z.array(z.tuple([z.number().finite().min(-1).max(500), z.number().finite().min(-1).max(500)])).min(8).max(1500).optional(), sides: facePlan.optional(), tray: hex.optional(), turn: z.union([z.literal(0), z.literal(1)]).optional() }).strict().optional(),
   artwork: z.enum(['uploaded', 'designer', 'later']).optional(),
   /** The secret of an answered quote: the server takes the product, choices and price from it. */
   quote: z.string().max(60).optional(),
@@ -1004,7 +1005,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await requireStaff(c);
     const o = (await pool.query<OrderRow & { contact_phone: string | null; customer_note: string | null }>(`SELECT ${ORDER_COLUMNS}, contact_phone, customer_note FROM orders WHERE id = $1`, [Number(c.req.param('id'))])).rows[0];
     if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
-    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (i.config->\'sticker\'->>\'background\')::boolean AS uv_background, (p.print_prep = \'pop_box\') AS pop_item, (p.pricing_model::text = \'diecut_cards\') AS card_item, coalesce(p.pricing_config ? \'cup\', false) AS cup_item, coalesce(p.pricing_config ? \'wrap\', false) AS wrap_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows
+    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (i.config->\'sticker\'->>\'background\')::boolean AS uv_background, (p.print_prep = \'pop_box\') AS pop_item, (p.pricing_model::text = \'diecut_cards\') AS card_item, coalesce(p.pricing_config ? \'cup\', false) AS cup_item, coalesce(p.pricing_config ? \'wrap\', false) AS wrap_item, coalesce(p.pricing_config ? \'box\', false) AS box_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows
       .map((f: { id: number; original_name: string; expired: boolean }) => ({ ...f, url: f.expired ? null : staffFileLink(config.codePepper, f.id, f.original_name) }));
     const events = (await pool.query('SELECT e.at, e.kind, e.from_stage, e.to_stage, e.note, e.data, s.name AS staff FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = $1 ORDER BY e.at, e.id', [o.id])).rows;
     const shipment = (await pool.query('SELECT s.status, d.name AS driver, d.phone AS driver_phone FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id WHERE s.order_id = $1 ORDER BY s.id LIMIT 1', [o.id])).rows[0] ?? null;
@@ -1596,7 +1597,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json(await recordUpload(o, itemId, b.key, b.fileName, st));
   });
   /** Records an uploaded file on an order item and makes the print files (UV DTF, POP box). Shared by the order page and checkout. */
-  const recordUpload = async (o: { id: number }, itemId: number, key: string, fileName: string, st: FileStore, side?: 'front' | 'back') => {
+  const recordUpload = async (o: { id: number }, itemId: number, key: string, fileName: string, st: FileStore, side?: 'front' | 'back' | 'sides') => {
     const info = await st.info(key);
     if (!info || info.size < 1) throw new FlowError('NOT_FOUND', 'The upload did not arrive. Try again.');
     const b = { key, fileName };
@@ -1611,7 +1612,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     // POP box: the print PDF, die-cut EPS and proof are made the same way (a few seconds). Tags and bookmarks: the print sheet, the cut files and the proof.
     if (fileId) {
       const id = fileId; let timer: NodeJS.Timeout | undefined;
-      const work = (async () => { if ((await prepareUvFile(pool, st, id)).status !== 'skipped') return; if ((await preparePopFiles(pool, st, id)).status !== 'skipped') return; if ((await prepareCardFiles(pool, st, itemId)).status !== 'skipped') return; if ((await preparePaperCupFiles(pool, st, itemId)).status !== 'skipped') return; await prepareCupFiles(pool, st, itemId); })().catch(() => undefined);
+      const work = (async () => { if ((await prepareUvFile(pool, st, id)).status !== 'skipped') return; if ((await preparePopFiles(pool, st, id)).status !== 'skipped') return; if ((await prepareCardFiles(pool, st, itemId)).status !== 'skipped') return; if ((await preparePaperCupFiles(pool, st, itemId)).status !== 'skipped') return; if ((await prepareBoxFiles(pool, st, itemId)).status !== 'skipped') return; await prepareCupFiles(pool, st, itemId); })().catch(() => undefined);
       await Promise.race([work, new Promise(r => { timer = setTimeout(r, 20_000); })]); clearTimeout(timer);
     }
     return { ok: true, keptDays: retention };
@@ -1642,7 +1643,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const itemId = Number(c.req.param('itemId'));
     const { o, item, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
     if (item.n >= MAX_FILES_PER_ITEM) throw new FlowError('BAD_TRANSITION', `You can add up to ${MAX_FILES_PER_ITEM} files to one item`);
-    const b = z.object({ key: z.string().min(1).max(300), token: z.string().min(10).max(100), fileName: z.string().min(1).max(200), side: z.enum(['front', 'back']).optional() }).parse(await c.req.json());
+    const b = z.object({ key: z.string().min(1).max(300), token: z.string().min(10).max(100), fileName: z.string().min(1).max(200), side: z.enum(['front', 'back', 'sides']).optional() }).parse(await c.req.json());
     if (!b.key.startsWith(INCOMING) || b.key.includes('..') || !tokenOk(b.key, b.token)) throw new FlowError('FORBIDDEN', 'Unknown file');
     if ((await pool.query('SELECT 1 FROM order_files WHERE storage_key = $1', [b.key])).rowCount) throw new FlowError('BAD_TRANSITION', 'This file is already attached to an order');
     return c.json(await recordUpload(o, itemId, b.key, b.fileName, st, b.side));
@@ -1665,7 +1666,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { o, item, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
     const b = z.object({ item: z.number().int().positive(), pass: z.string().min(10).max(100) }).strict().parse(await c.req.json());
     if (!checkReusePass(config.codePepper, b.item, b.pass)) throw new FlowError('FORBIDDEN', 'Unknown file');
-    const files = (await pool.query<{ id: number; storage_key: string; original_name: string; meta: { side?: 'front' | 'back' } | null }>(
+    const files = (await pool.query<{ id: number; storage_key: string; original_name: string; meta: { side?: 'front' | 'back' | 'sides' } | null }>(
       "SELECT id, storage_key, original_name, meta FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' AND purged_at IS NULL ORDER BY id LIMIT $2", [b.item, MAX_FILES_PER_ITEM - item.n])).rows;
     let copied = 0;
     for (const f of files) {
@@ -1788,7 +1789,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (limited(c, 'card', 20)) return tooMany(c);
     const item = (await pool.query<{ order_item_id: number }>('SELECT order_item_id FROM order_files WHERE id = $1', [f.id])).rows[0].order_item_id, r = await prepareCardFiles(pool, st, item);
     if (r.status !== 'skipped') return c.json(r);
-    const w = await preparePaperCupFiles(pool, st, item);
+    let w: { status: string } = await preparePaperCupFiles(pool, st, item); if (w.status === 'skipped') w = await prepareBoxFiles(pool, st, item);
     return c.json(w.status === 'skipped' ? await prepareCupFiles(pool, st, item) : w);
   });
   app.post('/staff/orders/:id/files/:fileId/pop-box', async c => {
