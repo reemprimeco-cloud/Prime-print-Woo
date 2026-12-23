@@ -5,6 +5,9 @@ import { ARTWORK_STATE } from './artworkNeed.ts';
 import type { Db } from './db/types.ts';
 import { mediaRef } from './serialize.ts';
 
+/** The shop only sees orders whose payment went through (or later refunded). One that stopped at the payment page stays in the database and shows up by itself if it is paid. */
+export const PAID_ORDER = "(o.total <= 0 OR EXISTS (SELECT 1 FROM payments y WHERE y.order_id = o.id AND y.status IN ('paid', 'partially_refunded', 'refunded')))";
+
 /** Everything the back office needs about recent orders, in a few queries. Staff only: includes contact details and internal notes. */
 export async function staffBoard(db: Db, limit = 300, staffId?: number) {
   const orders = (await db.query<{
@@ -16,7 +19,7 @@ export async function staffBoard(db: Db, limit = 300, staffId?: number) {
             o.contact_name, o.contact_phone, o.guest_email, o.customer_id, o.company_name, o.tax_number, o.whatsapp_optin, o.customer_note, o.address_snapshot, c.email AS customer_email, o.is_test,
             EXISTS (SELECT 1 FROM staff_order_views v WHERE v.order_id = o.id AND v.staff_id = $2) AS seen,
             (SELECT code::text FROM coupons WHERE id = o.coupon_id) AS coupon_code
-       FROM orders o LEFT JOIN customers c ON c.id = o.customer_id ORDER BY o.placed_at DESC, o.id DESC LIMIT $1`, [limit, staffId ?? null])).rows;
+       FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE ${PAID_ORDER} ORDER BY o.placed_at DESC, o.id DESC LIMIT $1`, [limit, staffId ?? null])).rows;
   const ids = orders.map(o => o.id);
   if (!ids.length) return { orders: [], drivers: (await drivers(db)) };
   const items = (await db.query<{ id: number; order_id: number; product_id: number | null; product_name_en: string; product_name_ar: string | null; qty: number; line_total: number; spec: unknown; config: unknown; model: string | null; artwork_kind: string; image: string | null }>(

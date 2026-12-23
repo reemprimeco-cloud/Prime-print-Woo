@@ -195,8 +195,8 @@ test('staff: sign-in, roles, and a separate session from customers', { skip }, a
   assert.equal((await get('/me', emp.cookie)).status, 401);                        // and the other way round
 
   const placed = (await post('/orders', orderBody('staffflow@example.com'))).body.order;
-  const list = await get('/staff/orders?stage=new', emp.cookie);
-  const id = list.body.orders.find((o: { number: string }) => o.number === placed.number).id;
+  const id = placed.orderId;
+  assert.ok(!(await get('/staff/orders?stage=new', emp.cookie)).body.orders.some((o: { number: string }) => o.number === placed.number));   // not paid: not on the staff list
   const detail = await get(`/staff/orders/${id}`, emp.cookie);
   assert.equal(detail.body.order.contact.email, 'staffflow@example.com');         // staff see contact details, customers' tracking view does not
 
@@ -225,10 +225,12 @@ test('categories are public; the owner records payments, the employee cannot', {
   const placed = (await post('/orders', orderBody('paytest@example.com'))).body.order;
   const emp = await staffLogin('staff@example.com');
   const own = await staffLogin('owner@example.com');
-  const id = (await get('/staff/orders?stage=new', own.cookie)).body.orders.find((o: { number: string }) => o.number === placed.number).id;
+  const id = placed.orderId, listed = async () => (await get('/staff/orders?stage=new', own.cookie)).body.orders.some((o: { number: string }) => o.number === placed.number);
+  assert.equal(await listed(), false);
   assert.equal((await post(`/staff/orders/${id}/payment`, { note: 'cash' }, emp.cookie)).status, 403);
   assert.equal((await post(`/staff/orders/${id}/payment`, { note: '' }, own.cookie)).status, 422);          // a reason is required
   assert.equal((await post(`/staff/orders/${id}/payment`, { note: 'Cash at the shop' }, own.cookie)).status, 200);
+  assert.equal(await listed(), true);                                                                          // paid: now it is there
   assert.equal((await post(`/staff/orders/${id}/payment`, { note: 'again' }, own.cookie)).status, 409);       // nothing pending any more
   const detail = await get(`/staff/orders/${id}`, own.cookie);
   assert.equal(detail.body.order.payment.status, 'paid');
@@ -249,10 +251,12 @@ test('the staff board carries what the back office needs, and only staff see it'
   assert.equal((await get('/staff/board')).status, 401);
   const emp = await staffLogin('staff@example.com');
   const placed = (await post('/orders', orderBody('board@example.com'))).body.order;
-  const b = await get('/staff/board', emp.cookie);
+  const shown = async () => { const r = await get('/staff/board', emp.cookie); return [r, r.body.orders.find((x: { number: string }) => x.number === placed.number)]; };
+  for (const status of ['pending', 'failed']) { await pool!.query('UPDATE payments SET status = $2 WHERE order_id = $1', [placed.orderId, status]); assert.equal((await shown())[1], undefined, status); }   // stopped at the payment page: the shop never sees it
+  await pool!.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1", [placed.orderId]);
+  const [b, o] = await shown();
   assert.equal(b.status, 200);
-  const o = b.body.orders.find((x: { number: string }) => x.number === placed.number);
-  assert.deepEqual([o.stage, o.contact.email, o.items[0].name.ar, o.payment.status, o.totals.total], ['new', 'board@example.com', 'بطاقات أعمال', 'pending', placed.total]);
+  assert.deepEqual([o.stage, o.contact.email, o.items[0].name.ar, o.payment.status, o.totals.total], ['new', 'board@example.com', 'بطاقات أعمال', 'paid', placed.total]);
   assert.ok(Array.isArray(b.body.drivers));
   assert.ok(!JSON.stringify(b.body).includes('password_hash'));
 });
@@ -261,6 +265,7 @@ test('opening an order marks it seen for that staff member only', { skip }, asyn
   const emp = await staffLogin('staff@example.com');
   const owner = await staffLogin('owner@example.com');
   const placed = (await post('/orders', orderBody('seen@example.com'))).body.order;
+  await pool!.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1", [placed.orderId]);
   const row = async (cookie?: string) => (await get('/staff/board', cookie)).body.orders.find((x: { number: string }) => x.number === placed.number);
   const seenBy = async (cookie?: string) => (await row(cookie)).seen;
   placed.id = (await row(emp.cookie)).id;

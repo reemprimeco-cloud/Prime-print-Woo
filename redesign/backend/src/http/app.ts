@@ -21,7 +21,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '../storage.ts';
 import { advance, assignDriver, cancelOrder, completeFromPrimeFlow, decideProof, FlowError, markPaid, releaseDownloads, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
 import { PricingError, priceCart, priceLine, type OrderLineInput } from '../pricing/index.ts';
-import { staffBoard, staffProducts } from '../staffViews.ts';
+import { PAID_ORDER, staffBoard, staffProducts } from '../staffViews.ts';
 import { productSales, salesOrders, salesReport, validRange, validUnit } from '../reports.ts';
 import { buildInvoicesPdf, loadInvoiceData, type InvoiceData } from '../invoice/pdf.ts';
 import { checkJobLink, JOB_LINK_DAYS, jobLink, jobPageHtml } from '../jobPage.ts';
@@ -992,7 +992,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await requireStaff(c);
     const stage = c.req.query('stage');
     if (stage && !([...ALL_STAGES, 'cancelled', 'quote'] as string[]).includes(stage)) return c.json({ error: 'BAD_REQUEST', message: 'Unknown stage' }, 400);
-    const rows = (await pool.query<OrderRow>(`SELECT ${ORDER_COLUMNS} FROM orders ${stage ? 'WHERE stage = $1' : ''} ORDER BY placed_at DESC LIMIT 200`, stage ? [stage] : [])).rows;
+    const rows = (await pool.query<OrderRow>(`SELECT ${ORDER_COLUMNS} FROM orders o WHERE ${PAID_ORDER} ${stage ? 'AND stage = $1' : ''} ORDER BY placed_at DESC LIMIT 200`, stage ? [stage] : [])).rows;
     return c.json({ orders: rows.map(o => ({ id: o.id, number: o.number, stage: o.stage, customer: o.contact_name, total: o.total, deliveryMethod: o.delivery_method, proofRequired: o.proof_required, placedAt: o.placed_at })) });
   });
   app.get('/staff/orders/:id', async c => {

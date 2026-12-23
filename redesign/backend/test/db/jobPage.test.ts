@@ -64,6 +64,7 @@ test('invoices of the ticked orders: staff only, one PDF, unknown orders refused
 
 test('a product that takes no customer file is never shown as missing one: back office, job page, customer page', { skip }, async () => {
   const ord = (await (await app.request('/orders', json({ contact: { email: 'ready@example.com', name: 'Ready', phone: '+96555512345' }, paymentMethod: 'knet', lines: [{ productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }], delivery: { method: 'pickup' } }))).json() as { order: { number: string; orderId: number; accessToken: string } }).order;
+  await pool!.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1", [ord.orderId]);   // the board only carries paid orders
   const cookie = (await app.request('/staff/login', json({ email: 'staff@example.com', password: 'a-long-password' }))).headers.get('set-cookie')!.split(';')[0];
   const { path } = await (await app.request(`/staff/orders/${ord.orderId}/job-link`, json({}, cookie))).json() as { path: string };
   const seen = async () => {
