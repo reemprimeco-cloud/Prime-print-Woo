@@ -18,6 +18,7 @@ import CardCalculator from '../CardCalculator';
 import { bleedFor, cardLayout } from '../../../../backend/src/print/cardLayout.ts';
 import { CARD_MIN_MM } from '../../../../backend/src/print/cardDesign.ts';
 import CupPreview, { type CupArt } from '../CupPreview';
+import PaperCupPreview from '../PaperCupPreview';
 import CardPreview, { type CardArt } from '../CardPreview';
 import UvBackground, { backgroundSpec } from '../UvBackground';
 import StickerCalculator, { type StickerResult } from '../StickerCalculator';
@@ -132,7 +133,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
     if (f.type === 'choice' || f.type === 'multi') return ([] as string[]).concat(v).map(k => f.options?.find(o => o.key === k)).filter(Boolean).map(o => ({ en: `${f.label.en}: ${o!.label.en}`, ar: `${f.label.ar}: ${o!.label.ar}` }));
     return [{ en: `${f.label.en}: ${v as string}`, ar: `${f.label.ar}: ${v as string}` }];
   });
-  useEffect(() => { const m = [p.upload !== false && 'upload', p.designer && 'designer', p.later !== false && 'later'].filter(Boolean) as CartLine['artwork']['kind'][]; setArt(wantsDesign && m.includes('designer') ? 'designer' : p.allowArtwork && !p.cup && m.includes('later') ? 'later' : m[0] ?? 'later'); }, [p.id, wantsDesign, p.allowArtwork, p.cup, p.upload, p.designer, p.later]);   // the first way offered; sending a design is optional for allowArtwork products
+  useEffect(() => { const m = [p.upload !== false && 'upload', p.designer && 'designer', p.later !== false && 'later'].filter(Boolean) as CartLine['artwork']['kind'][]; setArt(wantsDesign && m.includes('designer') ? 'designer' : p.allowArtwork && !p.cup && !p.wrap && m.includes('later') ? 'later' : m[0] ?? 'later'); }, [p.id, wantsDesign, p.allowArtwork, p.cup, p.wrap, p.upload, p.designer, p.later]);   // the first way offered; sending a design is optional for allowArtwork products
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
   const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File; resized?: { from: number; to: number; px: number }; uploadId?: string } | null>(null);
@@ -173,16 +174,16 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const dc = st?.api?.diecut as { w?: number; h?: number; shape?: string; sides?: string; hole?: boolean } | undefined;
   // tags and bookmarks have one size; a die-cut card is previewed at the size and shape entered, from 2 cm up to what fits the sheet
   const cardSize = p.card ?? (p.calc === 'diecut_cards' && dc && st?.valid && Math.min(Number(dc.w), Number(dc.h)) * 10 >= CARD_MIN_MM && cardLayout({ w: Number(dc.w) * 10, h: Number(dc.h) * 10, bleed: bleedFor('') }, 1) ? { shape: String(dc.shape), w: Math.round(Number(dc.w) * 100) / 10, h: Math.round(Number(dc.h) * 100) / 10 } : null);
-  const onCup = !!p.cup && art === 'upload';
+  const onCup = !!p.cup && art === 'upload', onWrap = !!p.wrap && art === 'upload';
   const onCard = !!cardSize && art === 'upload', uvFile = p.calc === 'uv_dtf' && !noFile && art !== 'designer';
-  const canAdd = noFile || (onCup ? !!cupArt?.ready : onCard ? !!cardArt?.ready : art === 'designer' ? designOk : art !== 'upload' || (file && file.progress >= 100));
+  const canAdd = noFile || (onCup ? !!cupArt?.ready : onCard || onWrap ? !!cardArt?.ready : art === 'designer' ? designOk : art !== 'upload' || (file && file.progress >= 100));
   const onAdd = () => {
     const miss = fields.find(f => f.required && !filled(f));
     if (miss) { setErr(t(`Please fill in: ${miss.label.en}`, `يرجى تعبئة: ${miss.label.ar}`)); document.getElementById(`ex-${miss.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     if (single) {
-      if (p.allowArtwork && !canAdd) { setErr(onCup ? cupArt?.error ?? '' : t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-      const cup = onCup ? cupArt?.cup : undefined;
-      add(p, sel, cup && cupArt ? { kind: 'upload', file: cupArt.file, uploadId: cupArt.uploadId, back: cupArt.back } : p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: [...extraSpec, ...(cup ? ([['outside', 'Outside', 'خارج'], ['inside', 'Inside', 'داخل']] as const).flatMap(([k, en, ar]) => { const f = cup[k]; return f ? [{ en: `${en} ${f.w} × ${f.h} cm`, ar: `${ar} ${f.w} × ${f.h} سم` }] : []; }) : [])], api: { ...(Object.keys(exClean).length ? { extras: exClean } : {}), ...(cup ? { cup } : {}) } });
+      if (p.allowArtwork && !canAdd) { setErr(onCup ? cupArt?.error ?? '' : onWrap ? cardArt?.error ?? '' : t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+      const cup = onCup ? cupArt?.cup : undefined, wrap = onWrap ? cardArt : null;
+      add(p, sel, cup && cupArt ? { kind: 'upload', file: cupArt.file, uploadId: cupArt.uploadId, back: cupArt.back } : wrap ? { kind: 'upload', file: wrap.file, uploadId: wrap.uploadId } : p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: [...extraSpec, ...(cup ? ([['outside', 'Outside', 'خارج'], ['inside', 'Inside', 'داخل']] as const).flatMap(([k, en, ar]) => { const f = cup[k]; return f ? [{ en: `${en} ${f.w} × ${f.h} cm`, ar: `${ar} ${f.w} × ${f.h} سم` }] : []; }) : [])], api: { ...(Object.keys(exClean).length ? { extras: exClean } : {}), ...(cup ? { cup } : {}), ...(wrap?.design ? { design: wrap.design } : {}) } });
       showToast(t('Added to cart', 'أُضيف إلى السلة')); return;
     }
     if (calc && st && !st.valid) { setErr(st.error); return; }
@@ -356,9 +357,10 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
 
               {uvFile && <UvBackground id="uv-bg" value={uvBg} missing={uvAsk && uvBg === undefined} onChange={setUvBg} />}
               {p.cup && modes.includes('upload') && <div hidden={art !== 'upload'}><CupPreview key={p.id} onChange={a => { setCupArt(a); if (a.ready) setErr(''); }} /></div>}
+              {p.wrap && modes.includes('upload') && <div hidden={art !== 'upload'}><PaperCupPreview key={p.id} size={p.wrap.size} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
               {cardSize && modes.includes('upload') && <div hidden={art !== 'upload'}><CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
               <AnimatePresence mode="wait" initial={false}>
-                {art === 'upload' && !cardSize && !p.cup && (
+                {art === 'upload' && !cardSize && !p.cup && !p.wrap && (
                   <motion.div key="up" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     {!file ? (
                       <div className={`drop ${drag ? 'over' : ''} ${err ? 'bad' : ''}`} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}

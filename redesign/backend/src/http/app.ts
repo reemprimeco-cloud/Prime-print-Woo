@@ -50,6 +50,7 @@ import { checkStaffFileLink, staffFileLink } from '../staffFileLink.ts';
 import { preparePopFiles } from '../popPrep.ts';
 import { cardPreview, prepareCardFiles } from '../cardPrep.ts';
 import { cupPreview, prepareCupFiles } from '../cupPrep.ts';
+import { preparePaperCupFiles } from '../paperCupPrep.ts';
 import { UvTiffError } from '../uvTiff.ts';
 import { PdfError } from '../pdfRaster.ts';
 import { CardError } from '../print/cardSheet.ts';
@@ -1003,7 +1004,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await requireStaff(c);
     const o = (await pool.query<OrderRow & { contact_phone: string | null; customer_note: string | null }>(`SELECT ${ORDER_COLUMNS}, contact_phone, customer_note FROM orders WHERE id = $1`, [Number(c.req.param('id'))])).rows[0];
     if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
-    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (i.config->\'sticker\'->>\'background\')::boolean AS uv_background, (p.print_prep = \'pop_box\') AS pop_item, (p.pricing_model::text = \'diecut_cards\') AS card_item, coalesce(p.pricing_config ? \'cup\', false) AS cup_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows
+    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (i.config->\'sticker\'->>\'background\')::boolean AS uv_background, (p.print_prep = \'pop_box\') AS pop_item, (p.pricing_model::text = \'diecut_cards\') AS card_item, coalesce(p.pricing_config ? \'cup\', false) AS cup_item, coalesce(p.pricing_config ? \'wrap\', false) AS wrap_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows
       .map((f: { id: number; original_name: string; expired: boolean }) => ({ ...f, url: f.expired ? null : staffFileLink(config.codePepper, f.id, f.original_name) }));
     const events = (await pool.query('SELECT e.at, e.kind, e.from_stage, e.to_stage, e.note, e.data, s.name AS staff FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = $1 ORDER BY e.at, e.id', [o.id])).rows;
     const shipment = (await pool.query('SELECT s.status, d.name AS driver, d.phone AS driver_phone FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id WHERE s.order_id = $1 ORDER BY s.id LIMIT 1', [o.id])).rows[0] ?? null;
@@ -1610,7 +1611,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     // POP box: the print PDF, die-cut EPS and proof are made the same way (a few seconds). Tags and bookmarks: the print sheet, the cut files and the proof.
     if (fileId) {
       const id = fileId; let timer: NodeJS.Timeout | undefined;
-      const work = (async () => { if ((await prepareUvFile(pool, st, id)).status !== 'skipped') return; if ((await preparePopFiles(pool, st, id)).status !== 'skipped') return; if ((await prepareCardFiles(pool, st, itemId)).status !== 'skipped') return; await prepareCupFiles(pool, st, itemId); })().catch(() => undefined);
+      const work = (async () => { if ((await prepareUvFile(pool, st, id)).status !== 'skipped') return; if ((await preparePopFiles(pool, st, id)).status !== 'skipped') return; if ((await prepareCardFiles(pool, st, itemId)).status !== 'skipped') return; if ((await preparePaperCupFiles(pool, st, itemId)).status !== 'skipped') return; await prepareCupFiles(pool, st, itemId); })().catch(() => undefined);
       await Promise.race([work, new Promise(r => { timer = setTimeout(r, 20_000); })]); clearTimeout(timer);
     }
     return { ok: true, keptDays: retention };
@@ -1786,7 +1787,9 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const { f, store: st } = await staffFile(c);
     if (limited(c, 'card', 20)) return tooMany(c);
     const item = (await pool.query<{ order_item_id: number }>('SELECT order_item_id FROM order_files WHERE id = $1', [f.id])).rows[0].order_item_id, r = await prepareCardFiles(pool, st, item);
-    return c.json(r.status === 'skipped' ? await prepareCupFiles(pool, st, item) : r);
+    if (r.status !== 'skipped') return c.json(r);
+    const w = await preparePaperCupFiles(pool, st, item);
+    return c.json(w.status === 'skipped' ? await prepareCupFiles(pool, st, item) : w);
   });
   app.post('/staff/orders/:id/files/:fileId/pop-box', async c => {
     const { f, store: st } = await staffFile(c);

@@ -22,7 +22,7 @@ const BLACK_L = 11.9, PT = 72 / 25.4;
 export type CardFace = { image: Buffer; x: number; y: number; w: number; h: number; background: string };
 export class CardError extends Error {}
 
-const n = (v: number) => (Math.round(v * 1000) / 1000).toString();
+export const n = (v: number) => (Math.round(v * 1000) / 1000).toString();
 /** Every cut line on the sheet, in mm from its top left corner. */
 function sheetCuts(s: CardSpec, l: SheetLayout): Seg[] {
   const one = cutLines(s), out: Seg[] = [];
@@ -46,7 +46,7 @@ const X = (v: number) => n(v * PT), Y = (v: number) => n((SHEET.h - v) * PT);
 const pdfPath = (g: Seg[]) => g.map(s => (s.t === 'Z' ? 'h' : s.t === 'C' ? `${X(s.a[0])} ${Y(s.a[1])} ${X(s.b[0])} ${Y(s.b[1])} ${X(s.p[0])} ${Y(s.p[1])} c` : `${X(s.p[0])} ${Y(s.p[1])} ${s.t === 'M' ? 'm' : 'l'}`)).join('\n');
 
 /** The card with its bleed as CMYK pixels. */
-async function facePixels(s: CardSpec, f: CardFace, icc: Buffer) {
+export async function facePixels(s: CardSpec, f: CardFace, icc: Buffer) {
   if (!/^#[0-9a-f]{6}$/i.test(f.background)) throw new CardError('The background colour is not valid');
   if (!(f.w > 0) || !(f.h > 0) || ![f.x, f.y].every(Number.isFinite)) throw new CardError('The design has no valid place on the card');
   const sharp = (await import('sharp')).default, px = (mm: number) => Math.round(mm / 25.4 * CARD_DPI);
@@ -68,15 +68,15 @@ async function facePixels(s: CardSpec, f: CardFace, icc: Buffer) {
   return { W, H, data: await zip(out, { level: 6 }), rgb };
 }
 
-function pdf(objects: (string | Buffer)[], info: number): Buffer {
+export function pdf(objects: (string | Buffer)[], info: number): Buffer {
   const parts: Buffer[] = [Buffer.from('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n', 'latin1')], offsets: number[] = []; let at = parts[0].length;
   const add = (b: Buffer) => { parts.push(b); at += b.length; };
   objects.forEach((o, i) => { offsets.push(at); add(Buffer.from(`${i + 1} 0 obj\n`)); add(typeof o === 'string' ? Buffer.from(o, 'latin1') : o); add(Buffer.from('\nendobj\n')); });
   parts.push(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(v => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${at}\n%%EOF\n`));
   return Buffer.concat(parts);
 }
-const stream = (dict: string, body: Buffer) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${body.length} >>\nstream\n`, 'latin1'), body, Buffer.from('\nendstream')]);
-const str = (s: string) => `(${s.replace(/[^\x20-\x7e]/g, '').replace(/[\\()]/g, c => '\\' + c)})`;
+export const stream = (dict: string, body: Buffer) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${body.length} >>\nstream\n`, 'latin1'), body, Buffer.from('\nendstream')]);
+export const str = (s: string) => `(${s.replace(/[^\x20-\x7e]/g, '').replace(/[\\()]/g, c => '\\' + c)})`;
 
 export type CardSheetFiles = { layout: SheetLayout; printPdf: Buffer; cutEps: Buffer; cutDxf: Buffer; proof: Buffer };
 

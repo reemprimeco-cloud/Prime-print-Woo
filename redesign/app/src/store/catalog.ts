@@ -1,10 +1,11 @@
 import { api } from '../shared/api';
 import { GLOSSARY } from '../shared/glossary';
+import { isCupSize } from '../../../backend/src/print/paperCup.ts';
 import { categories, products, type ExtraField, type OptionGroup, type Product } from '../shared/data';
 
 type ApiProduct = {
   id: number; slug: string; category: string | null; name: { en: string; ar: string }; short: { en: string; ar: string }; description?: { en: string; ar: string }; badge: { en: string; ar: string } | null;
-  kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; card?: Product['card']; sheetList?: Product['sheetList']; cup?: boolean; designerEnabled: boolean; uploadEnabled?: boolean; laterEnabled?: boolean; readyMade?: boolean; allowArtwork?: boolean; printPrep?: string | null; extras?: ExtraField[]; inStock: boolean; fromPrice: number | null; sale?: Product['sale'];
+  kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; card?: Product['card']; sheetList?: Product['sheetList']; cup?: boolean; wrap?: Product['wrap']; designerEnabled: boolean; uploadEnabled?: boolean; laterEnabled?: boolean; readyMade?: boolean; allowArtwork?: boolean; printPrep?: string | null; extras?: ExtraField[]; inStock: boolean; fromPrice: number | null; sale?: Product['sale'];
   tiers: { qty: number; price: number }[]; images: string[];
   oldSlugs?: string[];
   options: { key: string; kind: string; label: { en: string; ar?: string }; values: { key: string; label: { en: string; ar?: string }; mult: number; add: number; image?: string; isDefault?: boolean; tiers?: { qty: number; price: number }[]; details?: { en: string; ar: string }; unit?: number }[] }[];
@@ -41,7 +42,7 @@ export async function hydrateCatalog() {
       from: a.fromPrice ?? CALC_FROM[a.pricingModel], sale: a.sale ?? undefined,
       kind: a.kind, price: a.kind && a.kind !== 'variable' ? a.tiers[0]?.price : undefined, digital: a.digital ?? undefined,
       options, turnaround: a.turnaroundDays, proof: a.requiresProof, designer: a.designerEnabled && !!CALC[a.pricingModel],   /* the designer opens at the size entered in a calculator, so only those products can use it */
-      upload: a.uploadEnabled !== false, later: a.laterEnabled !== false, readyMade: a.readyMade || undefined, allowArtwork: a.allowArtwork || undefined, printPrep: a.printPrep ?? null, extras: a.extras?.length ? a.extras : undefined, sheetList: a.sheetList, cup: a.cup, card: a.card, calc: CALC[a.pricingModel], bag: a.pricingModel === 'paper_bag' || undefined,
+      upload: a.uploadEnabled !== false, later: a.laterEnabled !== false, readyMade: a.readyMade || undefined, allowArtwork: a.allowArtwork || undefined, printPrep: a.printPrep ?? null, extras: a.extras?.length ? a.extras : undefined, sheetList: a.sheetList, cup: a.cup, wrap: a.wrap && isCupSize(a.wrap.size) ? a.wrap : undefined, card: a.card, calc: CALC[a.pricingModel], bag: a.pricingModel === 'paper_bag' || undefined,
     };
   }));
   // a category shows only while something in it (or in one of its sub-categories) is published; it comes back by itself

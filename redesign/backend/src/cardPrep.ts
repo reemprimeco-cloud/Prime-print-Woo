@@ -7,15 +7,15 @@ import { CARD_MIN_DPI, fitDy, isFlat, place, readEdge, specFor, startZoom, strip
 import { TRACE_PX, traceDesign } from './print/cardTrace.ts';
 import { COATED_ICC_B64 } from './data/coatedIcc.ts';
 
-const MAX_SOURCE_BYTES = 60 * 1024 * 1024, MAX_PIXELS = 200_000_000;
+export const MAX_SOURCE_BYTES = 60 * 1024 * 1024; const MAX_PIXELS = 200_000_000;
 const READS = ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'pdf', 'ai'];
 export const CARD_FILE_KINDS = ['print_pdf', 'cut_file', 'proof'];
-const isPdf = (b: Buffer) => b.subarray(0, 1024).indexOf('%PDF') >= 0;
+export const isPdf = (b: Buffer) => b.subarray(0, 1024).indexOf('%PDF') >= 0;
 let icc: Buffer | null = null;
 
 /** A design opened: its size, whether it is a PDF (drawn at any size), its pages, and a picture of it `long` pixels on the longest side at most. */
-type Opened = { w: number; h: number; vector: boolean; pages: number; png: (width: number) => Promise<Buffer> };
-async function open(raw: Buffer, name: string, page = 1): Promise<Opened> {
+export type Opened = { w: number; h: number; vector: boolean; pages: number; png: (width: number) => Promise<Buffer> };
+export async function open(raw: Buffer, name: string, page = 1): Promise<Opened> {
   const ext = name.toLowerCase().split('.').pop() ?? '';
   if (isPdf(raw)) {
     const probe = await pdfPagePng(raw, 200, { transparent: true, page });
@@ -29,11 +29,11 @@ async function open(raw: Buffer, name: string, page = 1): Promise<Opened> {
   const turned = (m.orientation ?? 1) >= 5, w = turned ? m.height : m.width, h = turned ? m.width : m.height;
   return { w, h, vector: false, pages: 1, png: width => sharp(raw, { limitInputPixels: MAX_PIXELS }).rotate().toColourspace('srgb').resize({ width: Math.min(w, Math.max(1, width)), kernel: 'lanczos3' }).png({ compressionLevel: 3 }).toBuffer() };
 }
-const pixels = async (png: Buffer, width?: number) => {
+export const pixels = async (png: Buffer, width?: number) => {
   const sharp = (await import('sharp')).default, s = sharp(png).ensureAlpha(), r = await (width ? s.resize({ width }) : s).raw().toBuffer({ resolveWithObject: true });
   return { data: r.data, w: r.info.width, h: r.info.height };
 };
-const edgeOf = async (o: Opened): Promise<Edge> => readEdge(await pixels(await o.png(Math.max(4, Math.round(o.w * 120 / Math.max(o.w, o.h))))));
+export const edgeOf = async (o: Opened): Promise<Edge> => readEdge(await pixels(await o.png(Math.max(4, Math.round(o.w * 120 / Math.max(o.w, o.h))))));
 
 /** What the product page shows for a file the browser cannot open itself (PDF, AI, TIFF): the same drawing the print file is made from. */
 export async function cardPreview(raw: Buffer, name: string, page = 1) {

@@ -160,3 +160,22 @@ test('a printed cup: a cut-out UV TIFF for each side at the approved size, and t
   const no = await buy(undefined, [{ file: busy }]); assert.equal(no.f.length, 0); assert.match(no.note!, /clear background/);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9270");
 });
+
+test('paper cups: a CMYK print PDF, one cut EPS and no DXF, at the approved place; a file sent later is placed like the example', { skip }, async () => {
+  await pool!.query("INSERT INTO products (id, slug_en, name_en, name_ar, kind, status, allow_artwork, pricing_config) VALUES (9271, 'paper-cup-test', 'Paper Cup Test', 'كوب ورقي تجربة', 'simple', 'published', true, '{\"wrap\":{\"size\":\"4oz\",\"pieces\":50}}') ON CONFLICT DO NOTHING");
+  await pool!.query('INSERT INTO price_tiers VALUES (9271, 1, 12) ON CONFLICT DO NOTHING');
+  const logo = await sharp({ create: { width: 700, height: 700, channels: 3, background: '#ffffff' } }).composite([{ input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="700" height="700"><rect x="100" y="100" width="500" height="500" fill="#0a4a2a"/></svg>') }]).png().toBuffer();
+  const buy = async (design?: object) => {
+    const r = await app.request('/orders', json('POST', { contact: { email: 'pcup@example.com', name: 'Cup', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9271, qty: 2, artwork: 'uploaded', ...(design ? { design } : {}) }], delivery: { method: 'pickup' } }));
+    assert.equal(r.status, 201, await r.clone().text());
+    const o = (await r.json() as { order: { number: string; accessToken: string; orderId: number } }).order, it = (await pool!.query('SELECT id, line_total FROM order_items WHERE order_id = $1', [o.orderId])).rows[0];
+    assert.equal((await app.request(`/orders/${o.number}/items/${it.id}/files/attach?token=${o.accessToken}`, json('POST', { ...await send(logo, 'logo.png'), ...(design ? { side: 'front' } : {}) }))).status, 200);
+    return { f: await files(it.id), total: Number(it.line_total) };
+  };
+  const a = await buy({ front: { x: 70, y: 8, w: 40, h: 40, bg: '#e5dcd3', strip: '#ffffff' }, approved: true });
+  assert.deepEqual(a.f.map(x => [x.kind, x.original_name.split('.').pop()]), [['print_pdf', 'pdf'], ['cut_file', 'eps'], ['proof', 'png']]); assert.equal(a.total, 24);
+  assert.deepEqual([a.f[0].meta!.sheets, a.f[0].meta!.perSheet, a.f[0].meta!.approved], [8, 14, true]);
+  assert.ok((await store.read(a.f[0].storage_key, 1e8))!.includes(Buffer.from('/DeviceCMYK'))); assert.ok((await store.read(a.f[1].storage_key, 1e8))!.toString('latin1').startsWith('%!PS-Adobe-3.0 EPSF-3.0'));
+  const later = await buy(); assert.deepEqual([later.f.length, later.f[0].meta!.approved], [3, false]);
+  await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9271");
+});

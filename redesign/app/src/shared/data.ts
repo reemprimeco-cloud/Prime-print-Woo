@@ -61,6 +61,7 @@ export type Product = {
   /** "Upload my file" and "Send it later" offered (missing = on). All three off: no design step. */
   upload?: boolean; later?: boolean;
   /** Size-and-quantity calculators priced on the server from the live site's own formulas. */
+  wrap?: { size: '8oz' | '4oz'; pieces: number };   // printed paper cups: the design is shown on the cup, and the sheet files are made from it
   cup?: boolean;   // printed cups: the design is shown on the cup, outside and inside
   sheetList?: import('../../../backend/src/pricing/cardPrice.ts').SheetList;   // die-cut cards: price per sheet for any size
   card?: import('../../../backend/src/pricing/cardPrice.ts').CardConfig;   // tags and bookmarks: fixed size with its own price per sheet

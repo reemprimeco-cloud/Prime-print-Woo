@@ -1011,3 +1011,5 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 .uvbg-tick { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line-2); display: grid; place-items: center; color: #fff; } .uvbg-opts .on .uvbg-tick { background: var(--ok); border-color: var(--ok); }
 .cp-hand { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 12px 14px; border-radius: var(--r); background: var(--warn-wash); color: var(--navy); font-size: 14px; line-height: 1.7; } .cp-hand svg { flex: none; margin-top: 4px; color: var(--warn); }
 .cp-stage.cup { padding: 0; background: #fdfdfd; border: 1px solid var(--line); overflow: hidden; } .cup-canvas { display: block; width: 100%; max-width: 620px; height: auto; aspect-ratio: 720 / 580; }
+.cp-stage.pcup { padding: 0; background: #e9edf1; overflow: hidden; } .cp-stage.pcup[hidden] { display: none; } .cp-stage.pcup canvas { display: block; height: min(64vh, 560px); width: auto; max-width: 100%; object-fit: contain; }
+.cp-svg.wrap { height: auto; }

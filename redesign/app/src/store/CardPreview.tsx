@@ -12,18 +12,18 @@ import { beginUpload, UploadBar, useUploads } from './uploads';
 import { Segmented } from './ui';
 
 type Which = 'front' | 'back';
-type Art = { url: string; clear?: string; w: number; h: number; vector: boolean; pages: number; edge: Edge; /** small copy without its background, for a cut line that follows the drawing */ shape?: Pixels };
+export type Art = { url: string; clear?: string; w: number; h: number; vector: boolean; pages: number; edge: Edge; /** small copy without its background, for a cut line that follows the drawing */ shape?: Pixels };
 type Side = { file: File; uploadId: string; page: number; same?: boolean; art?: Art; asked?: boolean; error?: string; zoom: number; dx: number; dy: number; bg: 'auto' | string; recolour: boolean };
 export type CardArt = { ready: boolean; error: string; file?: string; uploadId?: string; back?: { file: string; uploadId: string }; design?: CardDesign };
 
-const TYPES = ['pdf', 'ai', 'png', 'jpg', 'jpeg', 'tif', 'tiff'], LOCAL = ['png', 'jpg', 'jpeg'];
-const extOf = (n: string) => n.split('.').pop()?.toLowerCase() ?? '';
+export const TYPES = ['pdf', 'ai', 'png', 'jpg', 'jpeg', 'tif', 'tiff'], LOCAL = ['png', 'jpg', 'jpeg'];
+export const extOf = (n: string) => n.split('.').pop()?.toLowerCase() ?? '';
 const canvas = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
 const link = (c: HTMLCanvasElement) => new Promise<string>((ok, no) => c.toBlob(b => (b ? ok(URL.createObjectURL(b)) : no(new Error('blob'))), 'image/png'));
 const picture = (src: string) => new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('decode')); i.src = src; });
 
 /** A screen-sized copy of the design, its colours, and (on a flat background) a copy with that background taken out. */
-async function read(src: string, real?: { w: number; h: number; vector: boolean; pages: number }): Promise<Art> {
+export async function read(src: string, real?: { w: number; h: number; vector: boolean; pages: number }): Promise<Art> {
   const i = await picture(src), w = i.naturalWidth, h = i.naturalHeight; if (!w || !h) throw new Error('empty');
   const k = Math.min(1, 1500 / Math.max(w, h)), big = canvas(w * k, h * k), g = big.getContext('2d', { willReadFrequently: true })!; g.drawImage(i, 0, 0, big.width, big.height);
   const s = 120 / Math.max(w, h), small = canvas(Math.max(4, w * s), Math.max(4, h * s)), sg = small.getContext('2d')!; sg.drawImage(big, 0, 0, small.width, small.height);
@@ -36,7 +36,7 @@ async function read(src: string, real?: { w: number; h: number; vector: boolean;
   if (isFlat(edge)) { const px = g.getImageData(0, 0, big.width, big.height); stripFlat(px.data, edge.c); g.putImageData(px, 0, 0); clear = await link(big); }
   return { url, clear, w: real?.w ?? w, h: real?.h ?? h, vector: real?.vector ?? false, pages: real?.pages ?? 1, edge, shape };
 }
-const drop = (a?: Art) => { if (a) { URL.revokeObjectURL(a.url); if (a.clear) URL.revokeObjectURL(a.clear); } };
+export const drop = (a?: Art) => { if (a) { URL.revokeObjectURL(a.url); if (a.clear) URL.revokeObjectURL(a.clear); } };
 
 /** Follows the drawing: the front of a custom shape sits where its own cut line puts it. */
 const traced = new WeakMap<Side, Trace>();
