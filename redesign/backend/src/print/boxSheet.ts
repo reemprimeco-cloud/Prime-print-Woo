@@ -58,7 +58,7 @@ showpage
 `, 'latin1'); };
 
 /** One design ready for the box: its picture and its place in the design's own frame (box.ts). */
-export type BoxArt = { side: BoxSide; image: Buffer; at: Rect & { tile?: boolean } };
+export type BoxArt = { side: BoxSide; image: Buffer; at: Rect & { tile?: boolean; rot?: number } };
 /** The strip of the sleeve as pixels, the way it lies on the sheet. */
 async function strip(M: BoxModel, arts: BoxArt[], bg: string, turn: BoxTurn, perMm: number, size: { w: number; h: number }): Promise<Buffer> {
   const sharp = (await import('sharp')).default, SLEEVE = M.sleeve, layers: { input: Buffer; left: number; top: number }[] = [], px = (v: number) => Math.round(v * perMm);
@@ -67,9 +67,15 @@ async function strip(M: BoxModel, arts: BoxArt[], bg: string, turn: BoxTurn, per
     const ready = new Map<string, Buffer>();
     for (const { face, at } of boxSpots(M, a.side, turn, a.at)) {
       const f = boxFrame(M, face, turn), r = onSheet(M, face, turn, at), c = clipOf(M, face), full = { l: px(r.x - SLEEVE.x), t: px(r.y - SLEEVE.y), w: Math.max(1, px(r.w)), h: Math.max(1, px(r.h)) };
+      const rot = a.at.rot ?? 0; let size0: { w: number; h: number } | null = null, turned = ready.get(`r${f.deg}`);
+      if (rot) {   // turned by the customer: drawn upright, turned once with the face, and set down by its middle
+        size0 = f.deg ? { w: full.h, h: full.w } : { w: full.w, h: full.h }; if (size0.w * size0.h > 60_000_000) throw new CardError('The design is enlarged too much');
+        if (!turned) { const up = await sharp(a.image, { limitInputPixels: 400_000_000 }).rotate().toColourspace('srgb').ensureAlpha().resize(size0.w, size0.h, { fit: 'fill', kernel: 'lanczos3' }).png({ compressionLevel: 1 }).toBuffer(); turned = await sharp(up).rotate(f.deg + rot, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png({ compressionLevel: 1 }).toBuffer(); ready.set(`r${f.deg}`, turned); }
+        const m = await sharp(turned).metadata(), cx = (r.x + r.w / 2 - SLEEVE.x) * perMm, cy = (r.y + r.h / 2 - SLEEVE.y) * perMm; full.w = m.width!; full.h = m.height!; full.l = Math.round(cx - full.w / 2); full.t = Math.round(cy - full.h / 2);
+      }
       if (full.w * full.h > 200_000_000) throw new CardError('The design is enlarged too much');
       const l = Math.max(0, px(c.x - SLEEVE.x), full.l), t = Math.max(0, px(c.y - SLEEVE.y), full.t), R = Math.min(size.w, px(c.x + c.w - SLEEVE.x), full.l + full.w), B = Math.min(size.h, px(c.y + c.h - SLEEVE.y), full.t + full.h); if (R <= l || B <= t) continue;
-      let art = ready.get(`${f.deg}`);
+      let art = size0 ? turned : ready.get(`${f.deg}`);
       if (!art) { const up = await sharp(a.image, { limitInputPixels: 400_000_000 }).rotate().toColourspace('srgb').ensureAlpha().resize(f.deg ? full.h : full.w, f.deg ? full.w : full.h, { fit: 'fill', kernel: 'lanczos3' }).png({ compressionLevel: 1 }).toBuffer(); art = f.deg ? await sharp(up).rotate(f.deg).png({ compressionLevel: 1 }).toBuffer() : up; ready.set(`${f.deg}`, art); }
       layers.push({ input: await sharp(art).extract({ left: l - full.l, top: t - full.t, width: R - l, height: B - t }).png({ compressionLevel: 1 }).toBuffer(), left: l, top: t });
     }

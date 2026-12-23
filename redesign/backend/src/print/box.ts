@@ -85,10 +85,11 @@ export function clipOf(M: BoxModel, face: BoxFace): Rect {
   const r = rectOf(M, face), first = Math.min(M.front.x, M.back.x, M.left.x, M.right.x), x = r.x === first ? s.x : r.x; return { x, y: s.y, w: r.x + r.w - x, h: s.h };
 }
 const fitOf = (M: BoxModel, side: BoxSide, turn: BoxTurn): Size => (side === 'base' ? M.sleeve : M.fit[side][turn]);
-/** Where a design of iw x ih goes. `zoom` 1 = the size of the example; `dx`, `dy`: its middle from the middle of the face, mm. */
-export function boxPlace(M: BoxModel, side: BoxSide, turn: BoxTurn, iw: number, ih: number, ink: Ink, zoom: number, dx = 0, dy = 0): Rect {
+/** Where a design of iw x ih goes. `zoom` 1 = the size of the example; `dx`, `dy`: its middle from the middle of the face, mm; `rot`: turned clockwise round that middle, degrees. The rectangle is the design before it is turned; it turns round the rectangle's own middle. */
+export function boxPlace(M: BoxModel, side: BoxSide, turn: BoxTurn, iw: number, ih: number, ink: Ink, zoom: number, dx = 0, dy = 0, rot = 0): Rect {
   const f = boxFrame(M, main(side), turn), t = fitOf(M, side, turn), k = Math.min(t.w / (iw * ink.w), t.h / (ih * ink.h)) * zoom, w = iw * k, h = ih * k;
-  return { x: f.w / 2 + dx - (ink.x + ink.w / 2) * w, y: f.h / 2 + dy - (ink.y + ink.h / 2) * h, w, h };
+  const a = rot * Math.PI / 180, ox = (0.5 - ink.x - ink.w / 2) * w, oy = (0.5 - ink.y - ink.h / 2) * h;   // from the middle of what is drawn to the middle of the file
+  return { x: f.w / 2 + dx + ox * Math.cos(a) - oy * Math.sin(a) - w / 2, y: f.h / 2 + dy + ox * Math.sin(a) + oy * Math.cos(a) - h / 2, w, h };
 }
 const over = (M: BoxModel) => Math.max(M.front.y - M.sleeve.y, M.sleeve.y + M.sleeve.h - M.front.y - M.front.h) + 0.05;   // the bleed at the open ends
 /** The zoom and place at which the whole file covers its face with the bleed, or the whole strip of the sleeve. */
@@ -102,11 +103,11 @@ export const boxStart = (M: BoxModel, side: BoxSide, turn: BoxTurn, e: Edge, iw:
   const logo = side !== 'base' && (e.clear || e.even >= 0.7); return { ...(logo ? { zoom: 1, dx: 0, dy: 0 } : boxFill(M, side, turn, 'face', iw, ih, ink)), tile: side === 'sides' && logo && iw * ink.w < 2.2 * ih * ink.h };
 };
 /** Every place a design is printed at: both narrow sides, and a repeated motif side by side along its face. */
-export function boxSpots(M: BoxModel, side: BoxSide, turn: BoxTurn, p: Rect & { tile?: boolean }): { face: BoxFace; at: Rect }[] {
+export function boxSpots(M: BoxModel, side: BoxSide, turn: BoxTurn, p: Rect & { tile?: boolean; rot?: number }): { face: BoxFace; at: Rect }[] {
   return facesOf(side).flatMap(face => {
     if (!p.tile || p.w < 3) return [{ face, at: p }];
-    const f = boxFrame(M, face, turn), n = Math.max(1, Math.floor(f.w / p.w + 0.15)), step = f.w / n, e = over(M), out: { face: BoxFace; at: Rect }[] = [], shift = p.x + p.w / 2 - f.w / 2;   // a whole number of repeats, so none is cut in half at the ends
-    for (let i = -Math.ceil(Math.abs(shift) / step) - 1; i <= n + Math.ceil(Math.abs(shift) / step); i++) { const x = shift + step * (i + 0.5) - p.w / 2; if (x + p.w > -e && x < f.w + e) out.push({ face, at: { x, y: p.y, w: p.w, h: p.h } }); }
+    const a = (p.rot ?? 0) * Math.PI / 180, wide = Math.abs(p.w * Math.cos(a)) + Math.abs(p.h * Math.sin(a)), f = boxFrame(M, face, turn), n = Math.max(1, Math.floor(f.w / wide + 0.15)), step = f.w / n, e = over(M), out: { face: BoxFace; at: Rect }[] = [], shift = p.x + p.w / 2 - f.w / 2;   // a whole number of repeats, so none is cut in half at the ends
+    for (let i = -Math.ceil(Math.abs(shift) / step) - 1; i <= n + Math.ceil(Math.abs(shift) / step); i++) { const x = shift + step * (i + 0.5) - p.w / 2; if (x + p.w / 2 + wide / 2 > -e && x + p.w / 2 - wide / 2 < f.w + e) out.push({ face, at: { x, y: p.y, w: p.w, h: p.h } }); }
     return out;
   });
 }

@@ -46,7 +46,7 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
         image = await sharp(image).extract({ left, top, width: Math.max(1, Math.min(W - left, Math.round(crop[2] * W))), height: Math.max(1, Math.min(H - top, Math.round(crop[3] * H))) }).png({ compressionLevel: 3 }).toBuffer();
       }
       if (p.strip) { const px = await pixels(image); stripFlat(px.data, p.strip); image = await (await import('sharp')).default(px.data, { raw: { width: px.w, height: px.h, channels: 4 } }).png({ compressionLevel: 3 }).toBuffer(); }   // the design's own flat background goes, exactly as in the preview
-      if (!o.vector) dpis.push(Math.round(o.w * (crop?.[2] ?? 1) / (p.w / 25.4))); out.push({ side: t.side, image, at: { x: p.x, y: p.y, w: p.w, h: p.h, tile: p.tile } });
+      if (!o.vector) dpis.push(Math.round(o.w * (crop?.[2] ?? 1) / (p.w / 25.4))); out.push({ side: t.side, image, at: { x: p.x, y: p.y, w: p.w, h: p.h, tile: p.tile, rot: p.rot } });
     }
     icc ??= Buffer.from(COATED_ICC_B64, 'base64');
     const base = safeName(`${it.number}_${it.id}_${it.box}-box_${it.qty}`), dpi = dpis.length ? Math.min(...dpis) : null, r = await makeBoxSheet({ model, arts: out, bg, tray: (approved && d!.tray) || bg, turn, icc, name: base, qty: it.qty });

@@ -73,3 +73,12 @@ test('the giveaway box is the long box’s construction at 10 x 14 x 4.6 cm: the
   const [p, q] = M.cut.slice(M.cut.lastIndexOf('M') + 1).split('L').map(v => v.split(' ').map(Number)); assert.ok(Math.abs(q[0] - p[0] - 18) < 1e-6 && Math.abs((p[0] + q[0]) / 2 - 165) < 1e-6);
   const e = boxEps(M, 'x').toString('latin1'); assert.ok(e.includes('%%HiResBoundingBox: 0 0 935.433 1984.252') && !/NaN|undefined/.test(e));
 });
+test('a turned design keeps its middle, and prints turned the same way on every box and side', async () => {
+  const ink = { x: .1, y: .2, w: .5, h: .3 }, bar = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect x="0" y="0" width="600" height="120" fill="#c00000"/><rect x="0" y="480" width="600" height="120" fill="#0000c0"/></svg>')).png().toBuffer();
+  for (const M of KINDS) for (const turn of TURNS) for (const rot of [0, 37, 90, -120]) { const p = boxPlace(M, 'front', turn, 800, 500, ink, 1, 3, -4, rot), a = rot * Math.PI / 180, x = (ink.x + ink.w / 2 - .5) * p.w, y = (ink.y + ink.h / 2 - .5) * p.h; assert.ok(Math.hypot(p.x + p.w / 2 + x * Math.cos(a) - y * Math.sin(a) - (turn ? M.front.w : M.front.h) / 2 - 3, p.y + p.h / 2 + x * Math.sin(a) + y * Math.cos(a) - (turn ? M.front.h : M.front.w) / 2 + 4) < 1e-6); }
+  const M = KINDS[2], at = boxPlace(M, 'front', 1, 600, 600, ALL, 1), cx = M.front.x + 50, cy = M.front.y + 70, d = at.w * .4, { pdfPagePng } = await import('../src/pdfRaster.ts');
+  for (const [rot, red, blue] of [[0, [0, -d], [0, d]], [90, [d, 0], [-d, 0]], [180, [0, d], [0, -d]], [45, [d * .707, -d * .707], [-d * .707, d * .707]]] as const) {
+    const r = await makeBoxSheet({ model: M, arts: [{ side: 'front', image: bar, at: { ...at, rot } }], bg: '#ffffff', tray: '#ffffff', turn: 1, icc, name: 'x', qty: 50 }), p = await pdfPagePng(r.printPdf, 990, {}), im = await sharp(p.png).removeAlpha().raw().toBuffer({ resolveWithObject: true }), px = ([x, y]: readonly [number, number]) => { const o = (Math.round((cy + y) * 3) * im.info.width + Math.round((cx + x) * 3)) * 3; return [...im.data.subarray(o, o + 3)]; };
+    assert.ok(px(red)[0] > px(red)[2] + 60 && px(blue)[2] > px(blue)[0] + 40, `${rot} ${px(red)} ${px(blue)}`);
+  }
+});

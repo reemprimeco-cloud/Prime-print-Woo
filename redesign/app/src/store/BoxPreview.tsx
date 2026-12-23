@@ -11,7 +11,7 @@ import { limitLabel, UPLOAD_MAX_MB } from './uploadArtwork';
 import { beginUpload, UploadBar, useUploads } from './uploads';
 import { Segmented } from './ui';
 
-type Design = { file: File; uploadId: string; art?: Art; ink: Ink; full?: HTMLImageElement; clear?: HTMLImageElement; asked?: boolean; error?: boolean; zoom: number; dx: number; dy: number; tile: boolean; /** one file shared out: the page and the part of it that this face takes */ page?: number; crop?: Ink; shared?: boolean };
+type Design = { file: File; uploadId: string; art?: Art; ink: Ink; full?: HTMLImageElement; clear?: HTMLImageElement; asked?: boolean; error?: boolean; zoom: number; dx: number; dy: number; /** turned clockwise, degrees */ rot: number; tile: boolean; /** one file shared out: the page and the part of it that this face takes */ page?: number; crop?: Ink; shared?: boolean };
 type Opened = Partial<Design>;
 const LOCAL = ['png', 'jpg', 'jpeg'], SIDES: BoxSide[] = ['base', 'front', 'sides', 'back'], W = 800, H = 640;
 const LOOK_OF: Record<BoxSide, BoxLook> = { base: 'open', front: 'open', sides: 'side1', back: 'back' };
@@ -55,8 +55,8 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
   /** The design's own flat background goes when it is not the colour of the sleeve. */
   const cleared = useCallback((x: Design) => !!x.clear && (over || x.art!.edge.c.toLowerCase() !== paper.toLowerCase()), [paper, over]);   // over a background picture it always goes
   const planOf = useCallback((k: BoxSide, x: Design): FacePlan => {
-    const b = boxPlace(M, k, turn, x.art!.w, x.art!.h, x.ink, x.zoom, x.dx, x.dy), r = (n: number) => Math.round(n * 1000) / 1000;
-    return { x: r(b.x), y: r(b.y), w: r(b.w), h: r(b.h), bg: paper, ...(cleared(x) && k !== 'base' ? { strip: x.art!.edge.c } : {}), ...(x.tile ? { tile: true } : {}), ...((x.page ?? 1) > 1 ? { page: x.page } : {}), ...(x.crop && x.crop !== WHOLE && (x.crop.w < 1 || x.crop.h < 1) ? { crop: [x.crop.x, x.crop.y, x.crop.w, x.crop.h].map(v => Math.round(v * 1e5) / 1e5) as [number, number, number, number] } : {}) };
+    const b = boxPlace(M, k, turn, x.art!.w, x.art!.h, x.ink, x.zoom, x.dx, x.dy, x.rot), r = (n: number) => Math.round(n * 1000) / 1000;
+    return { x: r(b.x), y: r(b.y), w: r(b.w), h: r(b.h), bg: paper, ...(cleared(x) && k !== 'base' ? { strip: x.art!.edge.c } : {}), ...(x.tile ? { tile: true } : {}), ...(x.rot ? { rot: x.rot } : {}), ...((x.page ?? 1) > 1 ? { page: x.page } : {}), ...(x.crop && x.crop !== WHOLE && (x.crop.w < 1 || x.crop.h < 1) ? { crop: [x.crop.x, x.crop.y, x.crop.w, x.crop.h].map(v => Math.round(v * 1e5) / 1e5) as [number, number, number, number] } : {}) };
   }, [turn, paper, cleared]);
 
   /** Only the file that is still chosen is changed: a slow one never lands on the one that replaced it. */
@@ -65,7 +65,7 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
   /** One file for the whole box: its pages, or its parts, each to the face they are for. */
   const share = async (f: File, id: string, src: string, real?: { w: number; h: number; vector: boolean; pages: number }, page?: (n: number) => Promise<Opened>) => {
     try {
-      const a = await open(M, 'front', turn, src, real), base = { file: f, uploadId: id, zoom: 1, dx: 0, dy: 0, tile: false, ink: WHOLE }, next: Partial<Record<BoxSide, Design>> = {}; let kind: string, inside: string | undefined;
+      const a = await open(M, 'front', turn, src, real), base = { file: f, uploadId: id, zoom: 1, dx: 0, dy: 0, rot: 0, tile: false, ink: WHOLE }, next: Partial<Record<BoxSide, Design>> = {}; let kind: string, inside: string | undefined;
       if (page && (real?.pages ?? 1) > 1) { kind = 'pages'; next.front = { ...base, ...a }; next.back = { ...base, ...await page(2), page: 2 }; if (real!.pages > 2) next.sides = { ...base, ...await page(3), page: 3 }; }
       else {
         const k = 480 / Math.max(a.full!.naturalWidth, a.full!.naturalHeight), px = pixels(a.full!, Math.max(8, Math.round(a.full!.naturalWidth * k)), Math.max(8, Math.round(a.full!.naturalHeight * k))), s = shareOut(M, px, a.art!.edge); kind = s.kind; inside = s.tray;
@@ -88,8 +88,8 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
     if (!TYPES.includes(ext)) { setErr(t('We can’t show this type on the box. Use PNG, JPG or PDF, or choose “Upload it later”.', 'لا يمكن عرض هذا النوع على العلبة. استخدم PNG أو JPG أو PDF، أو اختر «أرفعه لاحقاً».')); return; }
     if (f.size > Math.min(60, UPLOAD_MAX_MB) * 1048576) { const l = UPLOAD_MAX_MB < 60 ? limitLabel() : '60 MB'; setErr(t(`The file is larger than ${l}. Choose “Upload it later”.`, `الملف أكبر من ${l}. اختر «أرفعه لاحقاً».`)); return; }
     setErr(''); setSaid(''); const id = beginUpload(f);
-    if (one && (!used.length || d?.shared || d?.uploadId === all.front?.uploadId && on === 'front')) { setOk(false); setAll(s => { for (const k of SIDES) drop(s[k]?.art); return { front: { file: f, uploadId: id, ink: WHOLE, zoom: 1, dx: 0, dy: 0, tile: false, shared: true } }; }); setBg('auto'); setTray('auto'); setOn('front'); see('open'); if (LOCAL.includes(ext)) { const u = URL.createObjectURL(f); void share(f, id, u).finally(() => URL.revokeObjectURL(u)); } return; }
-    const k = on; put(k, { file: f, uploadId: id, ink: { x: 0, y: 0, w: 1, h: 1 }, zoom: 1, dx: 0, dy: 0, tile: false }); see(LOOK_OF[k]);
+    if (one && (!used.length || d?.shared || d?.uploadId === all.front?.uploadId && on === 'front')) { setOk(false); setAll(s => { for (const k of SIDES) drop(s[k]?.art); return { front: { file: f, uploadId: id, ink: WHOLE, zoom: 1, dx: 0, dy: 0, rot: 0, tile: false, shared: true } }; }); setBg('auto'); setTray('auto'); setOn('front'); see('open'); if (LOCAL.includes(ext)) { const u = URL.createObjectURL(f); void share(f, id, u).finally(() => URL.revokeObjectURL(u)); } return; }
+    const k = on; put(k, { file: f, uploadId: id, ink: { x: 0, y: 0, w: 1, h: 1 }, zoom: 1, dx: 0, dy: 0, rot: 0, tile: false }); see(LOOK_OF[k]);
     if (LOCAL.includes(ext)) { const u = URL.createObjectURL(f); void open(M, k, turn, u).then(a => settle(k, id, a)).catch(() => settle(k, id, { error: true })).finally(() => URL.revokeObjectURL(u)); }
   };
   // PDF, AI and TIFF: the server draws them once they are up, with the code that draws the print file
@@ -113,7 +113,7 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
         const x = all[k]; if (!x?.art || !x.full) continue; const im = cleared(x) && k !== 'base' ? x.clear! : x.full, p = planOf(k, x);
         for (const { face, at } of boxSpots(M, k, turn, p)) {
           const { m } = boxFrame(M, face, turn), r = clipOf(M, face), F = BOX_FLAT; g.save(); g.setTransform(F, 0, 0, F, -M.sleeve.x * F, -M.sleeve.y * F); g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
-          g.transform(...m); g.drawImage(im, at.x, at.y, at.w, at.h); g.restore();
+          g.transform(...m); g.translate(at.x + at.w / 2, at.y + at.h / 2); g.rotate(x.rot * Math.PI / 180); g.drawImage(im, -at.w / 2, -at.h / 2, at.w, at.h); g.restore();
         }
       }
       setDrawn({ data: g.getImageData(0, 0, s.w, s.h).data, w: s.w, h: s.h });
@@ -145,7 +145,7 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
     const f = drag.current; if (!f) return; const k = 260 / e.currentTarget.getBoundingClientRect().width;
     setLook(''); setView(v => ({ ...v, az: f.az - (e.clientX - f.x) * k, el: e.pointerType === 'mouse' ? Math.min(80, Math.max(10, f.el + (e.clientY - f.y) * k * .7)) : v.el }));
   };
-  const box1 = d && art ? boxPlace(M, on, turn, art.w, art.h, d.ink, d.zoom, d.dx, d.dy) : null;
+  const box1 = d && art ? boxPlace(M, on, turn, art.w, art.h, d.ink, d.zoom, d.dx, d.dy, d.rot) : null;
   const dpiOf = (k: BoxSide, x: Design) => (x.art!.vector ? null : Math.round(x.art!.w / (boxPlace(M, k, turn, x.art!.w, x.art!.h, x.ink, x.zoom).w / 25.4)));
   const used = SIDES.filter(k => all[k]), waiting = used.find(k => !all[k]!.art), low = used.find(k => all[k]!.art && (dpiOf(k, all[k]!) ?? 999) < CARD_MIN_DPI), can = !!main && !waiting && !low;
   const nameOf = (k: BoxSide) => (k === 'base' ? t('Background', 'الخلفية') : k === 'front' ? t('Front', 'الوجه') : k === 'sides' ? t('Sides', 'الجوانب') : t('Back', 'الظهر'));
@@ -159,7 +159,7 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
 
   const patch = (p: Partial<Design>) => { setOk(false); setAll(s => (s[on] ? { ...s, [on]: { ...s[on]!, ...p } } : s)); };
   const fills = useMemo(() => (art && d ? { face: boxFill(M, on, turn, 'face', art.w, art.h, d.ink), sleeve: boxFill(M, on, turn, 'sleeve', art.w, art.h, d.ink) } : null), [art, d?.ink, on, turn]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const near = (a: number, b: number) => Math.abs(a - b) < 0.02, at = (p: { zoom: number; dx: number; dy: number }, tile = false) => !!d && d.tile === tile && near(d.zoom, p.zoom) && near(d.dx, p.dx) && near(d.dy, p.dy), middle = { zoom: 1, dx: 0, dy: 0 };
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.02, at = (p: { zoom: number; dx: number; dy: number }, tile = false) => !!d && d.tile === tile && !d.rot && near(d.zoom, p.zoom) && near(d.dx, p.dx) && near(d.dy, p.dy), middle = { zoom: 1, dx: 0, dy: 0 };
   const flip = () => { const n: BoxTurn = turn ? 0 : 1; setOk(false); setTurn(n); see(look || 'open', n);   // a design that covers a face covers it again the other way round
     setAll(s => Object.fromEntries(SIDES.flatMap(k => { const x = s[k]; if (!x) return []; if (!x.art || k === 'sides' || k === 'base') return [[k, x]]; const is = (['face', 'sleeve'] as const).find(w => { const f = boxFill(M, k, turn, w, x.art!.w, x.art!.h, x.ink); return near(f.zoom, x.zoom) && near(f.dx, x.dx) && near(f.dy, x.dy); }); return [[k, is ? { ...x, ...boxFill(M, k, n, is, x.art.w, x.art.h, x.ink) } : { ...x, dx: 0, dy: 0 }]]; }))); };
   const fr = boxFrame(M, on === 'sides' ? 'left' : on === 'base' ? 'whole' : on, turn), q = d && art ? dpiOf(on, d) : null;
@@ -211,12 +211,15 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
 
       {d && art && box1 && fills && <div className="cp-tools">
         <div className="cp-row">
-          <button type="button" hidden={on === 'base'} className={`chip ${at(middle) ? 'on' : ''}`} aria-pressed={at(middle)} onClick={() => patch({ ...middle, tile: false })}>{t('In the middle', 'بالمنتصف')}</button>
+          <button type="button" hidden={on === 'base'} className={`chip ${at(middle) ? 'on' : ''}`} aria-pressed={at(middle)} onClick={() => patch({ ...middle, rot: 0, tile: false })}>{t('In the middle', 'بالمنتصف')}</button>
           {on === 'sides' && <button type="button" className={`chip ${d.tile ? 'on' : ''}`} aria-pressed={d.tile} onClick={() => patch({ tile: !d.tile })}><Repeat size={16} aria-hidden />{t('Repeat the pattern', 'تكرار النقشة')}</button>}
-          <button type="button" className={`chip ${at(fills.face) ? 'on' : ''}`} aria-pressed={at(fills.face)} onClick={() => patch({ ...fills.face, tile: false })}>{on === 'sides' ? t('Fill the side', 'املأ الجانب') : on === 'back' ? t('Fill the back', 'املأ الظهر') : on === 'base' ? t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل') : t('Fill the front', 'املأ الوجه')}</button>
-          {on === 'front' && <button type="button" className={`chip ${at(fills.sleeve) ? 'on' : ''}`} aria-pressed={at(fills.sleeve)} onClick={() => patch({ ...fills.sleeve, tile: false })}>{t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل')}</button>}
+          <button type="button" className={`chip ${at(fills.face) ? 'on' : ''}`} aria-pressed={at(fills.face)} onClick={() => patch({ ...fills.face, rot: 0, tile: false })}>{on === 'sides' ? t('Fill the side', 'املأ الجانب') : on === 'back' ? t('Fill the back', 'املأ الظهر') : on === 'base' ? t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل') : t('Fill the front', 'املأ الوجه')}</button>
+          {on === 'front' && <button type="button" className={`chip ${at(fills.sleeve) ? 'on' : ''}`} aria-pressed={at(fills.sleeve)} onClick={() => patch({ ...fills.sleeve, rot: 0, tile: false })}>{t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل')}</button>}
         </div>
         {slider(t('Design size', 'حجم التصميم'), d.zoom, 0.25, Math.max(2.5, (on === 'front' ? fills.sleeve : fills.face).zoom * 1.3), 0.01, zoom => patch({ zoom }), <b className="num" dir="ltr">{cm(box1.w * d.ink.w)} × {cm(box1.h * d.ink.h)} cm</b>)}
+        {slider(t('Rotate the design', 'تدوير التصميم'), d.rot, -180, 180, 1, rot => patch({ rot: Math.abs(rot) < 3 ? 0 : rot }), <span className="cp-turn"><b className="num" dir="ltr">{d.rot}°</b>
+          <button type="button" className="chip" onClick={() => patch({ rot: (d.rot + 90 + 180) % 360 - 180 || 0 })}><RotateCw size={16} aria-hidden />{t('Turn 90°', 'لفّ \u200e90°\u200e')}</button>
+          <button type="button" className={`chip ${d.rot ? '' : 'on'}`} aria-pressed={!d.rot} onClick={() => patch({ rot: 0 })}>{t('Straight', 'مستقيم')}</button></span>)}
         {slider(t('Left and right', 'يمين ويسار'), d.dx, -fr.w / 2, fr.w / 2, 0.25, dx => patch({ dx }), mid(d.dx, () => patch({ dx: 0 }), t('Center', 'توسيط أفقي'), <AlignCenterVertical size={16} aria-hidden />))}
         {slider(t('Up and down', 'فوق وتحت'), d.dy, -fr.h / 2, fr.h / 2, 0.25, dy => patch({ dy }), mid(d.dy, () => patch({ dy: 0 }), t('Middle', 'توسيط عمودي'), <AlignCenterHorizontal size={16} aria-hidden />))}
       </div>}
