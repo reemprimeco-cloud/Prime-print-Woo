@@ -17,6 +17,7 @@ import BagCalculator, { type BagResult } from '../BagCalculator';
 import CardCalculator from '../CardCalculator';
 import { bleedFor, cardLayout } from '../../../../backend/src/print/cardLayout.ts';
 import { CARD_MIN_MM } from '../../../../backend/src/print/cardDesign.ts';
+import CupPreview, { type CupArt } from '../CupPreview';
 import CardPreview, { type CardArt } from '../CardPreview';
 import UvBackground, { backgroundSpec } from '../UvBackground';
 import StickerCalculator, { type StickerResult } from '../StickerCalculator';
@@ -131,11 +132,12 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
     if (f.type === 'choice' || f.type === 'multi') return ([] as string[]).concat(v).map(k => f.options?.find(o => o.key === k)).filter(Boolean).map(o => ({ en: `${f.label.en}: ${o!.label.en}`, ar: `${f.label.ar}: ${o!.label.ar}` }));
     return [{ en: `${f.label.en}: ${v as string}`, ar: `${f.label.ar}: ${v as string}` }];
   });
-  useEffect(() => { const m = [p.upload !== false && 'upload', p.designer && 'designer', p.later !== false && 'later'].filter(Boolean) as CartLine['artwork']['kind'][]; setArt(wantsDesign && m.includes('designer') ? 'designer' : p.allowArtwork && m.includes('later') ? 'later' : m[0] ?? 'later'); }, [p.id, wantsDesign, p.allowArtwork, p.upload, p.designer, p.later]);   // the first way offered; sending a design is optional for allowArtwork products
+  useEffect(() => { const m = [p.upload !== false && 'upload', p.designer && 'designer', p.later !== false && 'later'].filter(Boolean) as CartLine['artwork']['kind'][]; setArt(wantsDesign && m.includes('designer') ? 'designer' : p.allowArtwork && !p.cup && m.includes('later') ? 'later' : m[0] ?? 'later'); }, [p.id, wantsDesign, p.allowArtwork, p.cup, p.upload, p.designer, p.later]);   // the first way offered; sending a design is optional for allowArtwork products
 
   const [art, setArt] = useState<CartLine['artwork']['kind']>('upload');
   const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File; resized?: { from: number; to: number; px: number }; uploadId?: string } | null>(null);
   const [cardArt, setCardArt] = useState<CardArt | null>(null);   // tags and bookmarks: the design placed on the shape and approved
+  const [cupArt, setCupArt] = useState<CupArt | null>(null);   // printed cups: the design placed on the cup and approved
   const [uvBg, setUvBg] = useState<boolean | undefined>(undefined);   // UV DTF: with the background or without; the customer has to say
   const [uvAsk, setUvAsk] = useState(false);
   const [bigFile, setBigFile] = useState<{ name: string; size: number } | null>(null);   // too large to upload: it will come by email or WhatsApp after ordering
@@ -171,14 +173,16 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const dc = st?.api?.diecut as { w?: number; h?: number; shape?: string; sides?: string; hole?: boolean } | undefined;
   // tags and bookmarks have one size; a die-cut card is previewed at the size and shape entered, from 2 cm up to what fits the sheet
   const cardSize = p.card ?? (p.calc === 'diecut_cards' && dc && st?.valid && Math.min(Number(dc.w), Number(dc.h)) * 10 >= CARD_MIN_MM && cardLayout({ w: Number(dc.w) * 10, h: Number(dc.h) * 10, bleed: bleedFor('') }, 1) ? { shape: String(dc.shape), w: Math.round(Number(dc.w) * 100) / 10, h: Math.round(Number(dc.h) * 100) / 10 } : null);
+  const onCup = !!p.cup && art === 'upload';
   const onCard = !!cardSize && art === 'upload', uvFile = p.calc === 'uv_dtf' && !noFile && art !== 'designer';
-  const canAdd = noFile || (onCard ? !!cardArt?.ready : art === 'designer' ? designOk : art !== 'upload' || (file && file.progress >= 100));
+  const canAdd = noFile || (onCup ? !!cupArt?.ready : onCard ? !!cardArt?.ready : art === 'designer' ? designOk : art !== 'upload' || (file && file.progress >= 100));
   const onAdd = () => {
     const miss = fields.find(f => f.required && !filled(f));
     if (miss) { setErr(t(`Please fill in: ${miss.label.en}`, `يرجى تعبئة: ${miss.label.ar}`)); document.getElementById(`ex-${miss.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     if (single) {
-      if (p.allowArtwork && !canAdd) { setErr(t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-      add(p, sel, p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: extraSpec, api: Object.keys(exClean).length ? { extras: exClean } : {} });
+      if (p.allowArtwork && !canAdd) { setErr(onCup ? cupArt?.error ?? '' : t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+      const cup = onCup ? cupArt?.cup : undefined;
+      add(p, sel, cup && cupArt ? { kind: 'upload', file: cupArt.file, uploadId: cupArt.uploadId, back: cupArt.back } : p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: [...extraSpec, ...(cup ? ([['outside', 'Outside', 'خارج'], ['inside', 'Inside', 'داخل']] as const).flatMap(([k, en, ar]) => { const f = cup[k]; return f ? [{ en: `${en} ${f.w} × ${f.h} cm`, ar: `${ar} ${f.w} × ${f.h} سم` }] : []; }) : [])], api: { ...(Object.keys(exClean).length ? { extras: exClean } : {}), ...(cup ? { cup } : {}) } });
       showToast(t('Added to cart', 'أُضيف إلى السلة')); return;
     }
     if (calc && st && !st.valid) { setErr(st.error); return; }
@@ -351,9 +355,10 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               </div>
 
               {uvFile && <UvBackground id="uv-bg" value={uvBg} missing={uvAsk && uvBg === undefined} onChange={setUvBg} />}
+              {p.cup && modes.includes('upload') && <div hidden={art !== 'upload'}><CupPreview key={p.id} onChange={a => { setCupArt(a); if (a.ready) setErr(''); }} /></div>}
               {cardSize && modes.includes('upload') && <div hidden={art !== 'upload'}><CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
               <AnimatePresence mode="wait" initial={false}>
-                {art === 'upload' && !cardSize && (
+                {art === 'upload' && !cardSize && !p.cup && (
                   <motion.div key="up" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     {!file ? (
                       <div className={`drop ${drag ? 'over' : ''} ${err ? 'bad' : ''}`} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
@@ -440,7 +445,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             {quoteMode
               ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary block lg">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
               : <>
-                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design and approve first', 'صمّم واعتمد أولاً') : onCard && cardArt?.uploadId ? t('Approve the shape', 'اعتمد الشكل') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
+                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design and approve first', 'صمّم واعتمد أولاً') : (onCard && cardArt?.uploadId) || (onCup && cupArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
               </>}
             {bigJob && <QuoteButton p={p} line={quoteLine} spec={specTxt}>{t('Ask for a quote first', 'اطلب عرض سعر أولاً')}</QuoteButton>}
             {!quoteMode && kind !== 'digital' && price.total < DEEMA_MIN && <p className="xsmall muted">{deemaHint}</p>}
@@ -460,7 +465,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
         <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <>{price.total < price.was && <s className="num was">{money(price.was, { bare: true })}</s>}<Price value={price.total} className="bb-price" /></>}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         {quoteMode
           ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
-          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : onCard && cardArt?.uploadId ? t('Approve the shape', 'اعتمد الشكل') : t('Upload file', 'ارفع الملف')}</button>}
+          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : (onCard && cardArt?.uploadId) || (onCup && cupArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : t('Upload file', 'ارفع الملف')}</button>}
       </div>
 
       <section className="sec">

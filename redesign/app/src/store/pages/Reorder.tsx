@@ -129,7 +129,7 @@ export default function ReorderPage({ number, token }: { number: string; token?:
       const { valid: _v, error: _e, ...custom } = r.edit ?? { ...original(r.src), valid: true, error: undefined };
       const artwork: CartLine['artwork'] = r.newFile ? (r.newFile.tooBig ? { kind: 'later', file: r.newFile.name, tooBig: r.newFile.tooBig } : { kind: 'upload', file: r.newFile.name, uploadId: r.newFile.uploadId })
         : r.src.reuse ? { kind: 'upload', file: r.src.files.join('، '), reuse: r.src.reuse } : { kind: 'later' };
-      if (r.newFile && custom.api?.design) { const { design: _d, ...rest } = custom.api; custom.api = rest; }   // another file: the earlier placement does not belong to it
+      if (r.newFile && (custom.api?.design || custom.api?.cup)) { const { design: _d, cup: _c, ...rest } = custom.api; custom.api = rest; }   // another file: the earlier placement does not belong to it
       return { productId: r.p.id, sel: { qty: String(custom.qty) } as Selection, artwork, custom };
     }));
     showToast(t('Added to your cart', 'أُضيف إلى سلتك'));

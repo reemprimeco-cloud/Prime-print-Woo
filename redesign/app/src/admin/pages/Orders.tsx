@@ -156,8 +156,8 @@ export function OrdersPage() {
 }
 
 /* ============================== ORDER DETAIL ============================== */
-type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof' | 'print_pdf' | 'cut_file' | 'proof'; source_id: number | null; bytes: number | null; uv_item: boolean; uv_background: boolean | null; pop_item: boolean; card_item: boolean;
-  meta: { side?: 'front' | 'back'; card?: { status: string; reason: string }; sheets?: number; perSheet?: number; sides?: number; approved?: boolean; laterFiles?: number; dpi?: number | null; widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; marginMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
+type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof' | 'print_pdf' | 'cut_file' | 'proof'; source_id: number | null; bytes: number | null; uv_item: boolean; uv_background: boolean | null; pop_item: boolean; card_item: boolean; cup_item: boolean;
+  meta: { side?: 'front' | 'back'; face?: 'outside' | 'inside'; copies?: number; card?: { status: string; reason: string }; sheets?: number; perSheet?: number; sides?: number; approved?: boolean; laterFiles?: number; dpi?: number | null; widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; marginMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
 /** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
 function OrderFiles({ orderId }: { orderId: number }) {
   const { t } = useLang();
@@ -201,18 +201,18 @@ function OrderFiles({ orderId }: { orderId: number }) {
         return (
           <div key={f.id} className="ofile">
             <div className="ofile-row">
-              <FileText size={17} /><span className="ofile-n" dir="ltr">{f.original_name}</span><small className="muted">{f.meta?.side ? `${f.meta.side === 'front' ? t('Front', 'الوجه') : t('Back', 'الظهر')} · ` : ''}{mb(f.bytes)}</small>
+              <FileText size={17} /><span className="ofile-n" dir="ltr">{f.original_name}</span><small className="muted">{f.meta?.side ? `${f.cup_item ? (f.meta.side === 'front' ? t('Outside', 'الخارج') : t('Inside', 'الداخل')) : f.meta.side === 'front' ? t('Front', 'الوجه') : t('Back', 'الظهر')} · ` : ''}{mb(f.bytes)}</small>
               {f.expired ? <Pill tone="muted">{t('Deleted', 'حُذف')}</Pill> : <a className="btn ghost sm" href={href(f)}><Download size={15} />{t('Download', 'تحميل')}</a>}
             </div>
             {tifs.map(x => (
               <div key={x.id} className="ofile-row sub">
                 <Printer size={17} /><span className="ofile-n" dir="ltr">{x.original_name}</span>
-                <small className="muted">{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent background', 'خلفية شفافة')} · {x.meta?.widthCm} × {x.meta?.heightCm} {t('cm', 'سم')}{x.meta?.marginMm ? t(` + ${x.meta.marginMm} mm margin`, ` + هامش ${x.meta.marginMm} ملم`) : ''} · {mb(x.bytes)}</small>
+                <small className="muted">{x.meta?.face ? `${x.meta.face === 'outside' ? t('Outside the cup', 'خارج الفنجان') : t('Inside the cup', 'داخل الفنجان')} · ${t(`print ${x.meta.copies}`, `اطبعي ${x.meta.copies} حبة`)} · ` : ''}{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent background', 'خلفية شفافة')} · {x.meta?.widthCm} × {x.meta?.heightCm} {t('cm', 'سم')}{x.meta?.marginMm ? t(` + ${x.meta.marginMm} mm margin`, ` + هامش ${x.meta.marginMm} ملم`) : ''} · {mb(x.bytes)}</small>
                 {f.uv_background != null && f.uv_background === !!x.meta?.background && <Pill tone="ok">{t('Customer’s choice', 'اختيار العميل')}</Pill>}
                 <a className={`btn sm ${f.uv_background == null || f.uv_background === !!x.meta?.background ? 'primary' : 'ghost'}`} href={href(x)}><Download size={15} />{x.meta?.background ? t('With background', 'مع الخلفية') : t('Transparent', 'شفاف')}</a>
               </div>
             ))}
-            {tif && f.uv_background == null && <p className="xs warn-t">{t('The customer did not say whether to print the background. Ask before printing.', 'العميل ما حدد إذا يبي الخلفية أو لا. اسأليه قبل الطباعة.')}</p>}
+            {tif && f.uv_item && f.uv_background == null && <p className="xs warn-t">{t('The customer did not say whether to print the background. Ask before printing.', 'العميل ما حدد إذا يبي الخلفية أو لا. اسأليه قبل الطباعة.')}</p>}
             {tif && tif.meta?.hadTransparency === false && tif.meta?.backgroundRemoved === false && <p className="xs muted">{t('No flat background to remove (it looks like a photo), so the transparent file prints the whole image.', 'لا توجد خلفية بلون واحد لإزالتها (تبدو صورة فوتوغرافية)، لذلك الملف الشفاف يطبع الصورة كاملة.')}</p>}
             {tif?.meta?.lowResolution && <p className="xs warn-t">{t(`Low resolution for this size: about ${tif.meta.sourceDpi} DPI. Ask the customer for a larger image.`, `الدقة منخفضة لهذا المقاس: نحو ${tif.meta.sourceDpi} DPI. اطلبي من العميل صورة أكبر.`)}</p>}
             {tif && (tif.meta?.croppedMm ?? 0) > 1 && <p className="xs muted">{t(`The image was cropped by ${tif.meta!.croppedMm} mm to fill the ordered size.`, `قُصّت الصورة ${tif.meta!.croppedMm} ملم لتملأ المقاس المطلوب.`)}</p>}
@@ -232,15 +232,15 @@ function OrderFiles({ orderId }: { orderId: number }) {
             )}
             {cproof && (
               <div className="ofile-proof">
-                <a href={href(cproof)} title={t('Download the proof', 'تحميل البروفة')}><img src={href(cproof)} alt={t('Proof: the design with the cut line over it', 'البروفة: التصميم وفوقه خط القص')} loading="lazy" /></a>
+                <a href={href(cproof)} title={t('Download the proof', 'تحميل البروفة')}><img src={href(cproof)} alt={f.cup_item ? t('Proof: the design on the cup', 'البروفة: التصميم على الفنجان') : t('Proof: the design with the cut line over it', 'البروفة: التصميم وفوقه خط القص')} loading="lazy" /></a>
                 {cproof.meta?.approved ? <p className="xs muted">{t('The customer approved this placement on the product page.', 'العميل اعتمد هذا الشكل من صفحة المنتج.')}</p>
                   : <p className="xs warn-t">{t('Placed automatically: the customer has not approved it. Check it, or send the proof before printing.', 'انحطّ التصميم تلقائياً والعميل ما اعتمده. راجعيه أو أرسلي البروفة قبل الطباعة.')}</p>}
                 {cproof.meta?.lowResolution && <p className="xs warn-t">{t(`Low resolution: about ${cproof.meta.dpi} DPI.`, `الدقة منخفضة: نحو ${cproof.meta.dpi} DPI.`)}</p>}
                 {(cproof.meta?.laterFiles ?? 0) > 0 && <p className="xs warn-t">{t('The customer sent another file after approving. It is not in these print files.', 'العميل أرسل ملفاً آخر بعد الاعتماد، وهو غير داخل في ملفات الطباعة هذي.')}</p>}
               </div>
             )}
-            {!sheet && f.meta?.card && <p className="xs warn-t">{t('No print files', 'لا توجد ملفات طباعة')}: {f.meta.card.reason}</p>}
-            {f.card_item && lastArt && !f.expired && <button type="button" className="linkbtn xs" disabled={busy === f.id} onClick={() => { void makeCard(f); }}>{busy === f.id ? t('Preparing…', 'جارٍ التحضير…') : files.some(x => x.kind === 'print_pdf' && x.item_id === f.item_id && !x.expired) ? t('Make the print and cut files again', 'أعيدي تحضير ملفات الطباعة والقص') : t('Make the print and cut files', 'حضّري ملفات الطباعة والقص')}</button>}
+            {!sheet && !tif && f.meta?.card && <p className="xs warn-t">{t('No print files', 'لا توجد ملفات طباعة')}: {f.meta.card.reason}</p>}
+            {(f.card_item || f.cup_item) && lastArt && !f.expired && <button type="button" className="linkbtn xs" disabled={busy === f.id} onClick={() => { void makeCard(f); }}>{busy === f.id ? t('Preparing…', 'جارٍ التحضير…') : f.cup_item ? t('Make the UV files and the proof again', 'أعيدي تحضير ملفات UV والبروفة') : files.some(x => x.kind === 'print_pdf' && x.item_id === f.item_id && !x.expired) ? t('Make the print and cut files again', 'أعيدي تحضير ملفات الطباعة والقص') : t('Make the print and cut files', 'حضّري ملفات الطباعة والقص')}</button>}
             {pdf && (
               <div className="ofile-row sub">
                 <Printer size={17} /><span className="ofile-n" dir="ltr">{pdf.original_name}</span><small className="muted">CMYK · 33 × 70 {t('cm', 'سم')} · {mb(pdf.bytes)}</small>

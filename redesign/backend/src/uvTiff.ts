@@ -197,21 +197,13 @@ export function flatBackgroundMask(px: Uint8Array, w: number, h: number, toCmyk:
   return alpha;
 }
 
-/**
- * `background: false` (default): only the artwork prints; transparent areas get no ink. An image without transparency has its flat
- *   background removed (see flatBackgroundMask); when there is none to find, the whole image prints as with `background: true`.
- * `background: true`: the whole image prints as a rectangle, background included, on a full white underbase (transparent areas become white).
- */
-export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm: number; icc: Buffer; background?: boolean }): Promise<UvTiffResult> {
-  const bg = !!o.background;
-  if (!(o.widthCm > 0) || !(o.heightCm > 0)) throw new UvTiffError('BAD_SIZE', 'The ordered size is missing');
-  const maxW = Math.round(o.widthCm / 2.54 * DPI), maxH = Math.round(o.heightCm / 2.54 * DPI);
-  if (maxW < 1 || maxH < 1 || maxW * maxH > UV_MAX_PIXELS) throw new UvTiffError('TOO_LARGE', `This size (${o.widthCm} x ${o.heightCm} cm) is too large to prepare automatically. The most is the area of 60 x 30 cm: make this one in Photoshop`);
+/** Reads the picture, takes out its flat background unless it is kept, and finds the design in it. */
+async function openArt(source: Buffer, icc: Buffer, bg: boolean) {
   const sharp = (await import('sharp')).default;               // loaded only here: a missing native library must never take the API down
   const opened = sharp(source, { limitInputPixels: 120_000_000, failOn: 'error' }).rotate();
   const meta = await opened.metadata();
   if (!meta.width || !meta.height) throw new UvTiffError('UNREADABLE', 'The image could not be read');
-  const toCmyk = cmykConverter(o.icc);
+  const toCmyk = cmykConverter(icc);
   // 1) sRGB pixels with an alpha channel (very large sources are scaled down first: the print file is never above UV_MAX_PIXELS)
   let pipe = opened.toColourspace('srgb').ensureAlpha();
   if (meta.width * meta.height > 16_000_000) pipe = pipe.resize({ width: Math.floor(meta.width * Math.sqrt(16_000_000 / (meta.width * meta.height))), kernel: 'lanczos3' });
@@ -232,6 +224,27 @@ export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm:
   for (let i = 0, j = 0; i < a0.length; i++, j += 4) a0[i] = hadTransparency || backgroundRemoved ? px[j + 3] : 255;
   const box = bounds(a0, sw, sh);
   if (!box) throw new UvTiffError('EMPTY', 'The image has no visible artwork');
+  return { sharp, px, sw, sh, box, useAlpha, hadTransparency, backgroundRemoved, toCmyk };
+}
+
+/** What will be printed, as a picture for a preview: the design cut out exactly as in the print file, at most `max` pixels on its longest side. */
+export async function uvCutout(source: Buffer, o: { icc: Buffer; max?: number }) {
+  const { sharp, px, sw, sh, box, hadTransparency, backgroundRemoved } = await openArt(source, o.icc, false), k = Math.min(1, (o.max ?? 900) / Math.max(box.width, box.height));
+  const art = sharp(await sharp(px, { raw: { width: sw, height: sh, channels: 4 } }).extract(box).resize(Math.max(1, Math.round(box.width * k)), Math.max(1, Math.round(box.height * k)), { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer());
+  return { image: art, w: box.width, h: box.height, clear: hadTransparency || backgroundRemoved };
+}
+
+/**
+ * `background: false` (default): only the artwork prints; transparent areas get no ink. An image without transparency has its flat
+ *   background removed (see flatBackgroundMask); when there is none to find, the whole image prints as with `background: true`.
+ * `background: true`: the whole image prints as a rectangle, background included, on a full white underbase (transparent areas become white).
+ */
+export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm: number; icc: Buffer; background?: boolean }): Promise<UvTiffResult> {
+  const bg = !!o.background;
+  if (!(o.widthCm > 0) || !(o.heightCm > 0)) throw new UvTiffError('BAD_SIZE', 'The ordered size is missing');
+  const maxW = Math.round(o.widthCm / 2.54 * DPI), maxH = Math.round(o.heightCm / 2.54 * DPI);
+  if (maxW < 1 || maxH < 1 || maxW * maxH > UV_MAX_PIXELS) throw new UvTiffError('TOO_LARGE', `This size (${o.widthCm} x ${o.heightCm} cm) is too large to prepare automatically. The most is the area of 60 x 30 cm: make this one in Photoshop`);
+  const { sharp, px, sw, sh, box, useAlpha, hadTransparency, backgroundRemoved, toCmyk } = await openArt(source, o.icc, bg);
   // 2) the ordered size is the most the DESIGN may measure, and the file is cut to the design: a wide one takes the ordered width and only the
   //    height it needs, a tall one the ordered height and only the width it needs. Nothing is cut off, stretched or padded with empty space.
   const scale = Math.min(maxW / box.width, maxH / box.height);

@@ -12,7 +12,7 @@ export const mediaRef = (m: { storage_key: string; source_url: string | null }) 
 /** What the public API returns. Never includes pricing_config (cost rates and markups; only its `card` and `sheets` parts, which hold selling prices) or anything staff-only. */
 type ProductRow = {
   id: number; slug_en: string; category: string | null; status: string; in_stock: boolean; name_en: string; name_ar: string | null; short_en: string | null; short_ar: string | null;
-  description_en: string | null; description_ar: string | null; badge_en: string | null; badge_ar: string | null; card: CardConfig | null; sheets: SheetList | null; kind: string; old_slugs: string[]; digital: { downloadLimit?: number; expiryDays?: number } | null; pricing_model: string; turnaround_days: number; ready_made: boolean; extras: unknown[] | null; allow_artwork: boolean; requires_proof: boolean; designer_enabled: boolean; upload_enabled: boolean; later_enabled: boolean; print_prep: string | null; sale: Sale | null;
+  description_en: string | null; description_ar: string | null; badge_en: string | null; badge_ar: string | null; card: CardConfig | null; sheets: SheetList | null; cup: boolean; kind: string; old_slugs: string[]; digital: { downloadLimit?: number; expiryDays?: number } | null; pricing_model: string; turnaround_days: number; ready_made: boolean; extras: unknown[] | null; allow_artwork: boolean; requires_proof: boolean; designer_enabled: boolean; upload_enabled: boolean; later_enabled: boolean; print_prep: string | null; sale: Sale | null;
 };
 
 /** The lowest price a customer can pay: the first quantity with the cheapest choice of each option. Null when that is 0 (no price set yet). */
@@ -37,7 +37,7 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
   if (opts.category) { params.push(opts.category); where.push(`c.slug = $${params.length}`); }
   const products = (await db.query<ProductRow>(
     `SELECT p.id, p.slug_en, c.slug AS category, p.status, p.in_stock, p.name_en, p.name_ar, p.short_en, p.short_ar, p.description_en, p.description_ar, p.badge_en, p.badge_ar,
-            p.kind, p.old_slugs, p.digital, p.pricing_model, p.turnaround_days, p.requires_proof, p.designer_enabled, p.upload_enabled, p.later_enabled, p.ready_made, p.extras, p.allow_artwork, p.print_prep, p.pricing_config->'sheets' AS sheets, p.pricing_config->'card' AS card, ${SALE_SQL}
+            p.kind, p.old_slugs, p.digital, p.pricing_model, p.turnaround_days, p.requires_proof, p.designer_enabled, p.upload_enabled, p.later_enabled, p.ready_made, p.extras, p.allow_artwork, p.print_prep, p.pricing_config->'sheets' AS sheets, (p.pricing_config ? 'cup') AS cup, p.pricing_config->'card' AS card, ${SALE_SQL}
        FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE ${where.join(' AND ')} ORDER BY p.position, p.id`, params)).rows;
   if (!products.length) return [];
   const ids = products.map(p => p.id);
@@ -54,6 +54,7 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
       description: { en: p.description_en ?? '', ar: p.description_ar ?? p.description_en ?? '' }, badge: p.badge_en ? { en: p.badge_en, ar: p.badge_ar ?? p.badge_en } : null,
       kind: p.kind, digital: p.kind === 'digital' ? { downloadLimit: p.digital?.downloadLimit ?? 5, expiryDays: p.digital?.expiryDays ?? 30 } : null, pricingModel: p.pricing_model, turnaroundDays: p.turnaround_days, readyMade: p.ready_made, allowArtwork: p.allow_artwork, printPrep: p.print_prep, extras: p.extras ?? [], requiresProof: p.requires_proof, designerEnabled: p.designer_enabled, uploadEnabled: p.upload_enabled, laterEnabled: p.later_enabled, inStock: p.in_stock,
       sheetList: p.pricing_model === 'diecut_cards' && p.sheets ? p.sheets : undefined,   // die-cut cards: selling price per sheet, any size
+      cup: p.cup || undefined,   // the design is shown on the cup before ordering
       card: p.pricing_model === 'diecut_cards' && p.card ? p.card : undefined,   // tags and bookmarks: the size and the selling price per sheet (never costs)
       fromPrice: p.pricing_model === 'diecut_cards' && p.card ? ((r => (r.ok ? r.total : null))(priceCard(p.card, { qty: p.card.minQty, sides: 'single', lamination: false }))) : p.pricing_model === 'tiered' && t.length ? fromPriceOf(t, groups.filter(g => g.product_id === p.id && g.kind === 'choice').map(g => values.filter(v => v.group_id === g.id))) : null,
       sale: saleRunning(p.sale) ? p.sale : null,   // the prices here are the normal ones; the storefront takes the sale off with the same maths as the charge

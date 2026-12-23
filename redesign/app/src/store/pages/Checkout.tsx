@@ -226,7 +226,7 @@ export function CheckoutPage() {
           const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);
           for (const { l, i, u, back } of toSend) {
             const item = view.order.items[i], name = (back ? l.artwork.back?.file : l.artwork.file) ?? u?.name ?? '';
-            const side = l.custom?.api?.design ? { side: back ? 'back' : 'front' } : {};   // tags and bookmarks: which side this file is
+            const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = l.custom?.api?.design || cup ? { side: back || (cup && !cup.outside) ? 'back' : 'front' } : {};   // tags and bookmarks: which side this file is
             if (!item) { failed.push(name); continue; }
             if (l.artwork.kind === 'designer' && l.artwork.designId) {   // Prime Designer: the approved print file goes to the order line
               setStep(t('Attaching your design to the order…', 'جارٍ إرفاق تصميمك بالطلب…'));

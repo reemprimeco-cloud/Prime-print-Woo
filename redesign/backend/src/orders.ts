@@ -164,6 +164,7 @@ export async function specOf(db: Db, l: OrderLineInput) {
   if (typeof l.sticker?.background === 'boolean') spec.push({ group: { en: 'Background', ar: 'الخلفية' }, value: l.sticker.background ? { en: 'Print with the background', ar: 'طباعة التصميم مع الخلفية' } : { en: 'Print without the background', ar: 'طباعة التصميم بدون الخلفية' } });
   if (l.sticker?.cutting) spec.push({ group: { en: 'Cutting', ar: 'القص' }, value: { en: 'Cut each piece', ar: 'قص كل قطعة' } });
   if (l.sticker?.lamination) spec.push({ group: { en: 'Lamination', ar: 'التغليف' }, value: { en: 'With lamination', ar: 'مع تغليف' } });
+  for (const [k, en, ar] of [['outside', 'Outside the cup', 'خارج الفنجان'], ['inside', 'Inside the cup', 'داخل الفنجان']] as const) { const f = l.cup?.[k]; if (f) spec.push({ group: { en, ar }, value: { en: `${f.w} × ${f.h} cm`, ar: `${f.w} × ${f.h} سم` } }); }
   if (l.diecut) {
     spec.push({ group: { en: 'Sides', ar: 'الأوجه' }, value: l.diecut.sides === 'double' ? { en: 'Both sides', ar: 'وجهان' } : { en: 'One side', ar: 'وجه واحد' } });
     if (l.diecut.shape === 'bookmark') spec.push({ group: { en: 'Hole', ar: 'الثقب' }, value: l.diecut.hole ? { en: 'With a hole', ar: 'مع ثقب' } : { en: 'No hole', ar: 'بدون ثقب' } });

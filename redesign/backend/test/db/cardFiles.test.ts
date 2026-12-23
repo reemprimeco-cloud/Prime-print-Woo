@@ -135,3 +135,28 @@ test('a die-cut card in any shape and size: the approved custom line is what get
   for (const shape of ['circle', 'star', 'heart', 'hexagon', 'triangle', 'square']) assert.equal((await run(shape, flower)).f.length, 4, shape);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9269");
 });
+
+test('a printed cup: a cut-out UV TIFF for each side at the approved size, and the cup as the proof', { skip }, async () => {
+  await pool!.query("INSERT INTO products (id, slug_en, name_en, name_ar, kind, status, allow_artwork, pricing_config) VALUES (9270, 'cup-test', 'Cup Test', 'فنجان تجربة', 'simple', 'published', true, '{\"cup\":{\"pieces\":12}}') ON CONFLICT DO NOTHING");
+  await pool!.query('INSERT INTO price_tiers VALUES (9270, 1, 9) ON CONFLICT DO NOTHING');
+  const art = (w: number, h: number, bg = '#ffffff') => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w + 100}" height="${h + 100}"><rect width="100%" height="100%" fill="${bg}"/><rect x="50" y="50" width="${w}" height="${h}" fill="#1f2d7a"/></svg>`)).jpeg({ quality: 95 }).toBuffer();
+  const buy = async (cup: object | undefined, list: { file: Buffer; side?: string }[]) => {
+    const r = await app.request('/orders', json('POST', { contact: { email: 'cup@example.com', name: 'Cup', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9270, qty: 2, artwork: 'uploaded', ...(cup ? { cup } : {}) }], delivery: { method: 'pickup' } }));
+    assert.equal(r.status, 201, await r.clone().text());
+    const o = (await r.json() as { order: { number: string; accessToken: string; orderId: number } }).order, it = (await pool!.query('SELECT id, spec, line_total FROM order_items WHERE order_id = $1', [o.orderId])).rows[0];
+    for (const f of list) assert.equal((await app.request(`/orders/${o.number}/items/${it.id}/files/attach?token=${o.accessToken}`, json('POST', { ...await send(f.file, 'c.jpg'), ...(f.side ? { side: f.side } : {}) }))).status, 200);
+    return { f: await files(it.id, ['uv_tiff', 'proof']), spec: (it.spec as { value: { en: string } }[]).map(x => x.value.en), total: Number(it.line_total), note: ((await files(it.id, ['artwork']))[0].meta as { card?: { reason: string } } | null)?.card?.reason };
+  };
+  const a = await buy({ outside: { w: 3, h: 3, x: 0, y: 0 }, inside: { w: 2.8, h: 0.56, x: 0, y: 0 }, approved: true }, [{ file: await art(600, 600), side: 'front' }, { file: await art(1000, 200), side: 'back' }]);
+  assert.deepEqual(a.f.map(x => [x.kind, x.meta!.face, x.meta!.widthCm, x.meta!.copies, x.meta!.backgroundRemoved]), [['uv_tiff', 'outside', 3, 24, true], ['uv_tiff', 'inside', 2.8, 24, true], ['proof', undefined, undefined, 24, undefined]]);
+  assert.match(a.f[0].original_name, /_cup_outside_3\.0x3\.0cm_x24_UV_Transparent\.tif$/); assert.deepEqual([a.spec, a.total], [['3 × 3 cm', '2.8 × 0.56 cm'], 18]);
+  const tif = (await store.read(a.f[0].storage_key, 1e8))!; assert.ok(tif.includes(Buffer.from('U.S. Web Coated (SWOP) v2')));
+  const p = await sharp((await store.read(a.f[2].storage_key, 1e8))!).raw().toBuffer({ resolveWithObject: true }), at = (x: number, y: number) => [...p.data.subarray((y * p.info.width + x) * p.info.channels, (y * p.info.width + x) * p.info.channels + 3)];
+  assert.ok(at(710, 650)[2] > at(710, 650)[0] + 40 && at(710, 186)[2] > at(710, 186)[0] + 40, 'both stickers are on the cup'); assert.ok(Math.abs(at(300, 700)[2] - at(300, 700)[0]) < 12, 'the cup beside them stays white');
+  const only = await buy({ inside: { w: 2, h: 0.4, x: 0.2, y: 0 }, approved: true }, [{ file: await art(1000, 200), side: 'back' }]); assert.deepEqual(only.f.map(x => x.meta!.face), ['inside', undefined]);
+  const same = await buy({ outside: { w: 2, h: 2, x: 0, y: 0 }, inside: { w: 0.7, h: 0.7, x: 0, y: 0, same: true }, approved: true }, [{ file: await art(600, 600), side: 'front' }]); assert.equal(same.f.length, 3);
+  const later = await buy(undefined, [{ file: await art(600, 600) }]); assert.deepEqual(later.f.map(x => [x.kind, x.meta!.approved]), [['uv_tiff', undefined], ['proof', false]]);
+  const busy = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="300" height="600" fill="#0a0"/><rect x="300" width="300" height="600" fill="#a00"/><rect y="400" width="600" height="200" fill="#00f"/></svg>')).png().toBuffer();
+  const no = await buy(undefined, [{ file: busy }]); assert.equal(no.f.length, 0); assert.match(no.note!, /clear background/);
+  await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9270");
+});
