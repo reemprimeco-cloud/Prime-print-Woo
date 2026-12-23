@@ -49,7 +49,8 @@ function View({ spec, side, final, label, onMove }: { spec: CardSpec; side: Side
   const d = svgPath(cardOutline(spec)), b = boxOf(spec, side, a), from = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
   const move = (e: PointerEvent<SVGSVGElement>) => {   // a mouse can drag the design; on a phone the page must keep scrolling, so the sliders do it
     const f = from.current; if (!f) return;
-    const k = (W + 2 * M) / e.currentTarget.getBoundingClientRect().width; onMove(f.dx + (e.clientX - f.x) * k, f.dy + (e.clientY - f.y) * k);
+    const q = e.currentTarget.getBoundingClientRect(), k = Math.max((W + 2 * M) / q.width, (H + 2 * M) / q.height);   // mm for one pixel: the card is fitted inside the box
+    onMove(f.dx + (e.clientX - f.x) * k, f.dy + (e.clientY - f.y) * k);
   };
   const face = <><rect x={-B} y={-B} width={W + 2 * B} height={H + 2 * B} fill={bgOf(side, a)} /><image href={recoloured(side, a) ? a.clear : a.url} x={b.x} y={b.y} width={b.w} height={b.h} preserveAspectRatio="none" /></>;
   const ring = hole && <circle cx={W / 2} cy={hole.top} r={hole.d / 2} />;
@@ -71,6 +72,12 @@ function View({ spec, side, final, label, onMove }: { spec: CardSpec; side: Side
       </>}
     </svg>
   );
+}
+
+/** The place of a side that has no design yet: the empty shape. */
+function Empty({ spec, final }: { spec: CardSpec; final: boolean }) {
+  const M = final ? 14 : 7, d = svgPath(cardOutline(spec));
+  return <svg className="cp-svg cp-none" viewBox={`${-M} ${-M} ${spec.w + 2 * M} ${spec.h + 2 * M}`} aria-hidden><path d={d} fill="#fff" stroke="#8b98ab" strokeWidth=".6" strokeDasharray="2 1.6" />{spec.hole && <circle cx={spec.w / 2} cy={spec.hole.top} r={spec.hole.d / 2} fill="none" stroke="#8b98ab" strokeWidth=".6" />}</svg>;
 }
 
 /** Tags and bookmarks: the customer's file on the real shape, with the cut line, before it goes in the cart. What is approved here is what the print and cut files are made from. */
@@ -133,7 +140,7 @@ export default function CardPreview({ card, both, onChange }: { card: CardConfig
       ...(can && ok && f?.art ? { design: { front: planOf(spec, f, f.art), ...(b?.art ? { back: { ...planOf(spec, b, b.art), ...(b.same ? { same: true } : {}) } } : {}), approved: true as const } } : {}) });
   }, [sides, both, ok, can, error, spec]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const patch = (p: Partial<Side>) => { setOk(false); setSides(s => (s[which] ? { ...s, [which]: { ...s[which]!, ...p } } : s)); };
+  const patch = (p: Partial<Side>, k: Which = which) => { setOk(false); setSides(s => (s[k] ? { ...s, [k]: { ...s[k]!, ...p } } : s)); };
   const snap = (v: number) => (Math.abs(v) < 0.8 ? 0 : v);   // within 0.8 mm of the centre a dragged design settles on it
   const clamp = (v: number, m: number) => Math.min(m, Math.max(-m, v));
   const art = side?.art, up = side && get(side.uploadId), fit = art ? fitZoom(spec, art.w, art.h) : 1, plain = !!art && Math.abs(side!.dx) + Math.abs(side!.dy) < 0.01;
@@ -181,10 +188,19 @@ export default function CardPreview({ card, both, onChange }: { card: CardConfig
       {side?.error && <p className="field-err" role="alert"><AlertCircle size={14} />{t('We could not open this file. Export it as PDF or PNG and upload it again.', 'تعذّر فتح هذا الملف. صدّره بصيغة PDF أو PNG وارفعه مرة أخرى.')}</p>}
       {side && !art && !side.error && up?.status !== 'failed' && up?.status !== 'toobig' && <p className="muted small" role="status">{t('Preparing the preview…', 'جارٍ تجهيز المعاينة…')}</p>}
 
-      {side && art && <>
+      {need.some(k => sides[k]?.art) && <>
         <Segmented label={t('Preview', 'المعاينة')} value={view} onChange={setView} options={[{ id: 'cut', label: t('Cut lines', 'خطوط القص') }, { id: 'final', label: t('Final shape', 'الشكل النهائي') }]} />
-        <div className={`cp-stage ${view}`}><View spec={spec} side={side} final={view === 'final'} label={view === 'final' ? t('The card after cutting', 'البطاقة بعد القص') : t('Your design with the cut lines', 'تصميمك مع خطوط القص')} onMove={(dx, dy) => patch({ dx: snap(clamp(dx, spec.w / 2)), dy: snap(clamp(dy, spec.h / 2)) })} /></div>
+        <div className={`cp-stage ${view} ${both ? 'pair' : ''}`}>
+          {need.map(k => { const x = sides[k], name = k === 'front' ? t('Front', 'الوجه') : t('Back', 'الظهر'); return (
+            <div key={k} className={`cp-piece ${both && k === which ? 'on' : ''}`} onPointerDown={() => { if (both) setOn(k); }}>
+              {x?.art ? <View spec={spec} side={x} final={view === 'final'} label={`${both ? `${name}: ` : ''}${view === 'final' ? t('The card after cutting', 'البطاقة بعد القص') : t('Your design with the cut lines', 'تصميمك مع خطوط القص')}`}
+                onMove={(dx, dy) => patch({ dx: snap(clamp(dx, spec.w / 2)), dy: snap(clamp(dy, spec.h / 2)) }, k)} /> : <Empty spec={spec} final={view === 'final'} />}
+              {both && <button type="button" className="cp-name" aria-pressed={k === which} onClick={() => setOn(k)}>{x?.art ? name : k === 'front' ? t('Upload the front', 'ارفع الوجه') : t('Upload the back', 'ارفع الظهر')}</button>}
+            </div>); })}
+        </div>
         {view === 'cut' && <ul className="cp-key"><li><i className="cut" />{t('Cut line', 'خط القص')}</li><li><i className="safe" />{t('Keep text inside', 'حدود الأمان للنص')}</li><li><i className="off" />{t('Pale part is cut off', 'الجزء الباهت يُقص')}</li></ul>}
+      </>}
+      {side && art && <>
 
         <div className="cp-tools">
           <div className="cp-row">

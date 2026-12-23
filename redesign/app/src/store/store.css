@@ -987,3 +987,7 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .cp-checks .ok svg { color: var(--ok); } .cp-checks .warn svg { color: var(--warn); } .cp-checks .bad { color: var(--danger); }
 .cp-ok { border: 1px solid var(--line-2); border-radius: var(--r); padding: 12px 14px; }
 .cp-range-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; } .cp-range-h .chip { min-height: 44px; display: inline-flex; align-items: center; gap: 7px; }
+.cp-stage.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 8px; align-items: stretch; }
+.cp-piece { width: 100%; min-width: 0; } .cp-stage.pair .cp-piece { display: grid; gap: 6px; padding: 6px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; } .cp-stage.pair .cp-piece.on { border-color: var(--navy); }
+.cp-stage.pair .cp-svg { height: auto; max-height: min(58vh, 480px); }
+.cp-name { min-height: 44px; border: 0; background: transparent; border-radius: 8px; font: inherit; font-size: 14px; color: var(--navy); cursor: pointer; } .cp-name[aria-pressed=true] { font-weight: 600; }
