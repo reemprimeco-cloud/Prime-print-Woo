@@ -18,11 +18,13 @@ const SECRET = 'sk-live-UPAYMENTS-SECRET-1234';
 
 type Call = { url: string; method: string; headers: Record<string, string>; body?: string };
 const calls: Call[] = [];
-const remote = { upStatus: 'CAPTURED', upAmount: null as number | null, deemaStatus: 'fully_captured', lastRef: '' };
+const remote = { upStatus: 'CAPTURED', upAmount: null as number | null, upPending: false, down: false, deemaStatus: 'fully_captured', lastRef: '' };
 const fakeFetch = async (u: string, i: { method?: string; headers?: Record<string, string>; body?: string } = {}) => {
   calls.push({ url: u, method: i.method ?? 'GET', headers: i.headers ?? {}, body: i.body });
   const reply = (j: unknown, ok = true) => ({ ok, status: ok ? 200 : 400, json: async () => j });
-  if (u.endsWith('/api/v1/charge')) { const b = JSON.parse(i.body!); remote.lastRef = b.order.id; return reply({ status: true, message: 'ok', data: { link: 'https://pay.example/up/' + b.order.id } }); }
+  if (u.endsWith('/api/v1/charge')) { const b = JSON.parse(i.body!); remote.lastRef = b.order.id; return reply({ status: true, message: 'ok', data: { link: 'https://pay.example/up/' + b.order.id + '?session_id=sess-' + b.order.id } }); }
+  if (remote.down && u.includes('/get-payment-status')) throw new TypeError('fetch failed');
+  if (u.includes('/api/v1/get-payment-status?session_id=')) return reply({ status: true, data: { transaction: { result: remote.upStatus, status: remote.upPending ? 'PENDING' : 'DONE', track_id: remote.upPending ? null : 'trk-by-session', merchant_requested_order_id: u.split('session_id=')[1].replace(/^sess-/, ''), total_price: String(pendingAmount.toFixed(3)), payment_type: 'knet' } } });
   if (u.includes('/api/v1/get-payment-status/')) return reply({ status: true, data: { transaction: { result: remote.upStatus, track_id: 'trk' + u.split('/').pop(), merchant_requested_order_id: remote.lastRef, total_price: String((remote.upAmount ?? pendingAmount).toFixed(3)), payment_type: 'knet' } } });
   if (u.endsWith('/api/merchant/v1/purchase')) { const b = JSON.parse(i.body!); remote.lastRef = b.merchant_order_id; return reply({ data: { redirect_link: 'https://pay.example/deema/' + b.merchant_order_id, order_reference: 'dm-1' } }); }
   if (u.includes('/retrieve_by_merchant_id')) return reply({ data: { status: remote.deemaStatus, merchant_order_id: remote.lastRef, amount: pendingAmount, order_reference: 'dm-1' } });
@@ -40,7 +42,7 @@ before(async () => {
   await ensureSeed(pool);
   await pool.query('UPDATE staff SET password_hash = $1 WHERE id IN (1, 2)', [await hashPassword('a-long-password')]);
   const settings = createSettings(pool, createSealer('a-server-secret-for-tests'));
-  app = buildApp({ pool, mailer: { sendLoginCode: async () => {} }, apple: { verify: async () => { throw new Error('no'); } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'p', sessionDays: 30, rateLimit: false, trustProxy: false, settings, payments: { publicUrl: 'https://shop.test', apiUrl: 'https://shop.test', fetch: fakeFetch as never } } });
+  app = buildApp({ pool, mailer: { sendLoginCode: async () => {} }, apple: { verify: async () => { throw new Error('no'); } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'p', sessionDays: 30, rateLimit: false, trustProxy: false, settings, payments: { publicUrl: 'https://shop.test', apiUrl: 'https://shop.test', fetch: fakeFetch as never }, cronSecret: 'cron-secret' } });
 });
 after(async () => { await pool?.end(); });
 
@@ -118,6 +120,81 @@ test('UPayments webhook alone can pay an order, but a forged one for an unpaid o
   remote.upStatus = 'CAPTURED';
   await app.request('/payments/upayments/webhook', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ track_id: 'real-track-0001' }) });
   assert.equal((await stageOf(o.orderId)).pay, 'paid');
+});
+
+const startPay = (o: { number: string; accessToken: string }) => app.request(`/orders/${o.number}/pay?token=${o.accessToken}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+const upForm = (body: string) => app.request('/payments/upayments/webhook', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
+const cron = (secret = 'cron-secret') => app.request('/internal/payments-check', { headers: { authorization: `Bearer ${secret}` } });
+
+test('UPayments webhook in its real shape (key=value text, not JSON) pays the order; a forged one does not', { skip }, async () => {
+  const o = await newOrder('knet'); pendingAmount = o.total;
+  await startPay(o);
+  const notice = (track: string) => `payment_id=100&result=CAPTURED&track_id=${track}&requested_order_id=${remote.lastRef}&trn_udf=a b=c&total_price=1`;
+  remote.upStatus = 'NOT CAPTURED';
+  assert.equal((await upForm(notice('forged-track-2'))).status, 200);
+  assert.equal((await stageOf(o.orderId)).pay, 'pending');
+  remote.upStatus = 'CAPTURED';
+  assert.equal((await upForm(notice('form-track-0001'))).status, 200);
+  assert.equal((await stageOf(o.orderId)).pay, 'paid');
+  for (const junk of ['', 'hello', '=&=', '[]', '__proto__=x&track_id=']) assert.equal((await upForm(junk)).status, 200);
+  assert.equal((await app.request('/orders', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'a=b' })).status, 415);   // only the webhook is let through
+});
+
+test('a customer who paid and closed the page is found by the scheduled check; one still paying is left alone', { skip }, async () => {
+  const o = await newOrder('knet'); pendingAmount = o.total;
+  await startPay(o);
+  assert.equal((await cron('wrong')).status, 401);
+  remote.upStatus = 'NOT CAPTURED'; remote.upPending = true;
+  let r = await (await cron()).json();
+  assert.ok(r.checked >= 1); assert.equal(r.paid, 0);
+  assert.equal((await stageOf(o.orderId)).pay, 'pending');
+  remote.upStatus = 'CAPTURED'; remote.upPending = false;
+  r = await (await cron()).json();
+  assert.ok(r.paid >= 1);
+  assert.equal((await stageOf(o.orderId)).pay, 'paid');
+  assert.equal((await (await cron()).json()).paid, 0);   // settled once
+  assert.equal((await pool!.query("SELECT count(*)::int AS n FROM order_events WHERE order_id = $1 AND kind = 'payment_received'", [o.orderId])).rows[0].n, 1);
+});
+
+test('a webhook that arrives while UPayments is unreachable is remembered and settled by the next check', { skip }, async () => {
+  const o = await newOrder('knet'); pendingAmount = o.total;
+  await startPay(o);
+  await pool!.query("UPDATE payments SET raw_webhook = NULL WHERE order_id = $1", [o.orderId]);   // as if no session had been given
+  remote.down = true;
+  assert.equal((await upForm(`track_id=busy-track-001&requested_order_id=${remote.lastRef}`)).status, 500);
+  remote.down = false; remote.upStatus = 'CAPTURED';
+  assert.ok((await (await cron()).json()).paid >= 1);
+  assert.equal((await stageOf(o.orderId)).pay, 'paid');
+});
+
+test('an unpaid order is checked with UPayments before it is deleted', { skip }, async () => {
+  const owner = await login('owner@example.com'); const del = (id: number) => app.request(`/staff/orders/${id}`, { method: 'DELETE', headers: { 'content-type': 'application/json', cookie: owner } });
+  const o = await newOrder('knet'); pendingAmount = o.total;
+  await startPay(o);
+  remote.down = true;
+  assert.equal((await del(o.orderId)).status, 409);
+  remote.down = false; remote.upStatus = 'CAPTURED';
+  assert.equal((await del(o.orderId)).status, 409);
+  assert.equal((await stageOf(o.orderId)).pay, 'paid');
+  const o2 = await newOrder('knet'); pendingAmount = o2.total;
+  await startPay(o2);
+  remote.upStatus = 'NOT CAPTURED';
+  assert.equal((await del(o2.orderId)).status, 200);
+  remote.upStatus = 'CAPTURED';
+});
+
+test('return page and webhook at the same moment: one payment, and each message is claimed once', { skip }, async () => {
+  const { claimNotification } = await import('../../src/notifyClaim.ts');
+  const o = await newOrder('knet'); pendingAmount = o.total;
+  await startPay(o);
+  await Promise.all([upForm(`track_id=same-track-001&requested_order_id=${remote.lastRef}`), app.request(`/payments/upayments/return?order=${o.number}&token=${o.accessToken}&track_id=same-track-001`), cron()]);
+  assert.equal((await pool!.query("SELECT count(*)::int AS n FROM order_events WHERE order_id = $1 AND kind = 'payment_received'", [o.orderId])).rows[0].n, 1);
+  const id = (await pool!.query("INSERT INTO notifications (order_id, channel, template, language) VALUES ($1, 'email', 'payment_received', 'en') RETURNING id", [o.orderId])).rows[0].id;
+  const got = await Promise.all([1, 2, 3, 4].map(() => claimNotification(pool!, id)));
+  assert.equal(got.filter(Boolean).length, 1);
+  await pool!.query("UPDATE notifications SET error = 'sending ' || (extract(epoch FROM now())::bigint - 400) WHERE id = $1", [id]);   // that sender died
+  assert.equal(await claimNotification(pool!, id), true);
+  await pool!.query('DELETE FROM notifications WHERE id = $1', [id]);
 });
 
 test('Deema: checkout is created, the webhook names our order, and Deema is asked before it is paid', { skip }, async () => {

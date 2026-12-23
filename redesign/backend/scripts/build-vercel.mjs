@@ -67,7 +67,7 @@ const SECURITY_HEADERS = {
 const DESIGNER_HEADERS = { 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': SECURITY_HEADERS['Content-Security-Policy'].replace("frame-ancestors 'none'", "frame-ancestors 'self'") };
 writeFileSync(join(out, 'config.json'), JSON.stringify({
   version: 3,
-  crons: [{ path: '/internal/purge-files', schedule: '0 3 * * *' }, { path: '/internal/send-notifications', schedule: '0 4 * * *' }, { path: '/internal/quickbooks-sync', schedule: '*/15 * * * *' }, { path: '/internal/primeflow-sync', schedule: '*/15 * * * *' }],   // 06:00 Kuwait time, once a day
+  crons: [{ path: '/internal/purge-files', schedule: '0 3 * * *' }, { path: '/internal/send-notifications', schedule: '0 4 * * *' }, { path: '/internal/quickbooks-sync', schedule: '*/15 * * * *' }, { path: '/internal/primeflow-sync', schedule: '*/15 * * * *' }, { path: '/internal/payments-check', schedule: '*/10 * * * *' }],   // 06:00 Kuwait time, once a day
   routes: [
     // security headers on every response (HTML and API); `continue` lets the routes below still match
     { src: '/(.*)', headers: SECURITY_HEADERS, continue: true },

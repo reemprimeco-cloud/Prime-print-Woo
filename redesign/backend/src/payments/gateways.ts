@@ -46,20 +46,30 @@ export async function upaymentsCreate(f: Fetcher, k: UPaymentsKeys, i: CheckoutI
   const j = await r.json().catch(() => null);
   const link = j?.data?.link ?? j?.data?.payment_url;
   if (!r.ok || !j?.status || typeof link !== 'string') throw new GatewayError(`UPayments refused the payment request${j?.message ? `: ${String(j.message).slice(0, 120)}` : ''}`, 'upayments', r.status);
-  return { url: link, remoteRef: j.data?.session_id ? String(j.data.session_id) : undefined };
+  const session = j.data?.session_id ?? (() => { try { return new URL(link).searchParams.get('session_id'); } catch { return null; } })();   // lets us ask about this attempt later, even if the customer never comes back
+  if (!session) console.error('upayments: no session id in the answer; keys:', Object.keys(j.data ?? {}).join(','));
+  return { url: link, remoteRef: session ? String(session) : undefined };
 }
 /** Always asks UPayments itself; the webhook and the return URL only say where to look. */
 export async function upaymentsVerify(f: Fetcher, k: UPaymentsKeys, trackId: string): Promise<Verdict> {
   if (!k.api_key) throw new GatewayError('UPayments is not set up yet', 'upayments');
   if (!/^[A-Za-z0-9_-]{8,80}$/.test(trackId)) throw new GatewayError('Bad payment reference', 'upayments');
-  const path = `get-payment-status/${trackId}`;
+  return upaymentsStatus(f, k, `get-payment-status/${trackId}`);
+}
+/** The same question by the session of the payment link: works without the customer or a webhook. */
+export async function upaymentsVerifySession(f: Fetcher, k: UPaymentsKeys, session: string): Promise<Verdict> {
+  if (!k.api_key) throw new GatewayError('UPayments is not set up yet', 'upayments');
+  return upaymentsStatus(f, k, `get-payment-status?session_id=${encodeURIComponent(session)}`);
+}
+async function upaymentsStatus(f: Fetcher, k: UPaymentsKeys, path: string): Promise<Verdict> {
   const r = await f(`${upBase(k)}/api/v1/${path}`, { method: 'GET', headers: upHeaders(k, 'GET', path, '') });
   const j = await r.json().catch(() => null);
   const t = j?.data?.transaction;
   if (!r.ok || !j?.status || !t) throw new GatewayError('Could not read the payment status', 'upayments', r.status);
   const result = String(t.result ?? '').toUpperCase();
+  const waiting = String(t.status ?? '').toUpperCase() === 'PENDING';   // the customer is still on the payment page: UPayments already says NOT CAPTURED
   return {
-    paid: result === 'CAPTURED', failed: ['NOT CAPTURED', 'CANCELED', 'CANCELLED', 'FAILED', 'DENIED', 'DECLINED', 'HOST TIMEOUT'].includes(result),
+    paid: result === 'CAPTURED', failed: !waiting && ['NOT CAPTURED', 'CANCELED', 'CANCELLED', 'FAILED', 'DENIED', 'DECLINED', 'HOST TIMEOUT'].includes(result),
     amount: t.total_price != null ? Number(t.total_price) : undefined, reference: t.merchant_requested_order_id ?? t.reference, raw: { result, track_id: t.track_id, payment_type: t.payment_type, tran_id: t.tran_id },
   };
 }

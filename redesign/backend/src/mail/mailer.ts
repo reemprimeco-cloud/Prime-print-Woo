@@ -1,3 +1,4 @@
+import { claimNotification } from '../notifyClaim.ts';
 import type { Pool } from 'pg';
 import type { Settings } from '../settings.ts';
 import { LOGO_CID, LOGO_PNG_BASE64 } from './logo.ts';
@@ -110,13 +111,14 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
           WHERE n.status = 'queued' AND n.channel IN ('email', 'whatsapp') ORDER BY n.id LIMIT $1`, [limit])).rows;
       let sent = 0, failed = 0;
       for (const r of rows) {
+        if (!(await claimNotification(o.pool, r.id))) continue;
         const copies = r.template === 'download_ready' ? await digitalCopies(r.order_id) : [];
         const needsFile = r.template === 'payment_received' && !!(await o.pool.query(`SELECT 1 FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND (${ARTWORK_STATE}) = 'later' LIMIT 1`, [r.order_id])).rowCount;
         const mail = r.email ? orderMail(r.template, r.language, o.siteUrl, { number: r.number, token: r.token, name: r.name, copies: copies.map(x => x.filename), needsFile }) : null;
         const inv = r.first ? await invoice(r.number) : null;   // the invoice goes to the customer and to the owners
         if (mail) mail.attachments = [...(inv ? [{ filename: `invoice-${r.number}.pdf`, content: inv.pdf.toString('base64') }] : []), ...copies];
         if (!mail || !r.email) { await o.pool.query("UPDATE notifications SET status = 'failed', error = $2 WHERE id = $1", [r.id, r.email ? 'unknown template' : 'no email address']); failed++; continue; }
-        try { const ref = await send(r.email, mail); await o.pool.query("UPDATE notifications SET status = 'sent', channel = 'email', provider_ref = $2 WHERE id = $1", [r.id, ref]); sent++; if (inv) await tellOwners(inv); }
+        try { const ref = await send(r.email, mail); await o.pool.query("UPDATE notifications SET status = 'sent', channel = 'email', provider_ref = $2, error = NULL WHERE id = $1", [r.id, ref]); sent++; if (inv) await tellOwners(inv); }
         catch (e) { await o.pool.query("UPDATE notifications SET status = 'failed', error = $2 WHERE id = $1", [r.id, (e instanceof Error ? e.message : 'failed').slice(0, 300)]); failed++; }
       }
       return { sent, failed };

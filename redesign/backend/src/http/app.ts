@@ -34,7 +34,7 @@ import { BROWSER_EVENTS, browserEvent, metaFeedXml, notifyPurchase, sendMetaEven
 import { customerOrderView, mediaRef, ORDER_COLUMNS, publicProducts, type OrderRow } from '../serialize.ts';
 import { ALL_STAGES } from '../flow.ts';
 import { providerDef, type Settings } from '../settings.ts';
-import { confirmPayment, startPayment, type PaymentsConfig } from '../payments/service.ts';
+import { checkPending, confirmPayment, rememberTrack, startPayment, type PaymentsConfig } from '../payments/service.ts';
 import { GatewayError, testDeema, testUpayments } from '../payments/gateways.ts';
 import { ARTWORK_EXT, INCOMING, MAX_FILES_PER_ITEM, purgeAbandonedUploads, purgeExpiredFiles, purgeOrphanOrderFiles, UPLOAD_STAGES } from '../orderFiles.ts';
 import { deleteOrder, deleteProducts, DeleteError, eraseCustomer } from '../deletion.ts';
@@ -146,6 +146,15 @@ async function fileThumb(st: FileStore, key: string, max = 480) {
 const STAFF_REMEMBER_DAYS = 60;
 const INVOICES_AT_ONCE = 100;   // keeps the PDF under the host's response size limit
 
+/** A gateway's notice: JSON, or UPayments' plain `key=value&key=value` text (its values are not URL-encoded). */
+function readNotice(raw: string): Record<string, unknown> | null {
+  if (!raw || raw.length > 20_000) return null;
+  try { const j = JSON.parse(raw); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { /* not JSON */ }
+  const out: Record<string, unknown> = Object.create(null);
+  for (const part of raw.split('&')) { const i = part.indexOf('='); if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim(); }
+  return Object.keys(out).length ? out : null;
+}
+
 export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const app = new Hono();
 
@@ -164,7 +173,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       const ct = c.req.header('content-type') ?? '';
       const rawUpload = c.req.method === 'PUT' && (/^\/staff\/products\/\d+\/digital-file\/content$/.test(c.req.path) || /^\/staff\/orders\/\d+\/proof\/content$/.test(c.req.path) || /^\/orders\/[\w-]+\/items\/\d+\/files\/content$/.test(c.req.path) || c.req.path === '/uploads/content') && c.req.header('x-prime-upload') === '1';   // a custom header cannot be sent cross-site without a CORS preflight, so this is as safe as JSON-only
       const unsubPost = c.req.method === 'POST' && c.req.path === '/unsubscribe';   // signed link, no cookies: mail apps post it as a form
-      if (!rawUpload && !unsubPost && !fromApple && !ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
+      const fromUpayments = c.req.method === 'POST' && c.req.path === '/payments/upayments/webhook';   // plain key=value text, no cookies; UPayments itself is asked before anything is believed
+      if (!rawUpload && !unsubPost && !fromApple && !fromUpayments && !ct.startsWith('application/json')) return c.json({ error: 'UNSUPPORTED_MEDIA_TYPE', message: 'Send JSON' }, 415);
     }
     await next();
   });
@@ -1834,6 +1844,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.delete('/staff/orders/:id', async c => {
     const actor = await needOwner(c, 'orders.override');
     const id = Number(c.req.param('id'));
+    if (config.payments && config.settings) {   // an unpaid order may have been paid without us hearing of it: ask first
+      const chk = await checkPending(pool, config.settings, config.payments, { orderId: id, hours: 24 * 7 });
+      if (chk.paid.length) { await purchased(id); throw new DeleteError('BLOCKED', 'This order was just confirmed as paid by the payment company, so it was not deleted.'); }
+      if (chk.unreachable) throw new DeleteError('BLOCKED', 'The payment company did not answer, so we could not check that this order is unpaid. Try again in a minute.');
+    }
     const r = await deleteOrder(pool, id, { testMode: !!config.testMode, orderFiles: ofStore });
     await auditDelete(actor.id, 'order', r.number, { number: r.number });
     return c.json({ ok: true });
@@ -2027,15 +2042,29 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const gateway = c.req.param('gateway');
     if (!config.payments || !config.settings || (gateway !== 'upayments' && gateway !== 'deema')) return c.text('Not found', 404);
     if (limited(c, 'webhook', 120)) return tooMany(c);
-    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!body || typeof body !== 'object') return c.json({ ok: true });
+    const body = readNotice(await c.req.text());
+    if (!body) return c.json({ ok: true });
     const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : undefined);
     try {
       const claim = gateway === 'upayments' ? { trackId: str(body.track_id) } : { reference: str(body.merchant_order_ref) ?? str(body.merchant_order_id) };
       const r = await confirmPayment(pool, config.settings, config.payments, gateway, claim);
       if (r.result === 'paid' && r.orderId) await purchased(r.orderId);
-    } catch (e) { console.error('payment webhook check failed', gateway, e instanceof Error ? e.message : e); return c.json({ ok: false }, 500); }   // the gateway retries
+    } catch (e) { 
+      console.error('payment webhook check failed', gateway, e instanceof Error ? e.message : e);
+      const ref = str(body.requested_order_id), track = str(body.track_id);
+      if (gateway === 'upayments' && ref && track) await rememberTrack(pool, ref, track).catch(() => false);   // it is not sent twice: the scheduled check asks again
+      return c.json({ ok: false }, 500);
+    }
     return c.json({ ok: true });
+  });
+
+  /** Every 10 minutes: finds customers who paid and closed the page before coming back to the store. */
+  app.get('/internal/payments-check', async c => {
+    if (!config.cronSecret || c.req.header('authorization') !== `Bearer ${config.cronSecret}`) return c.json({ error: 'UNAUTHENTICATED', message: 'Not allowed' }, 401);
+    if (!config.payments || !config.settings) return c.json({ skipped: 'no_settings' });
+    const r = await checkPending(pool, config.settings, config.payments);
+    for (const id of r.paid) await purchased(id);
+    return c.json({ checked: r.checked, paid: r.paid.length, unreachable: r.unreachable });
   });
 
   // TEST SITE ONLY. Absent unless testMode is on, so a production build has no way to "pay" without the gateway.

@@ -1,3 +1,4 @@
+import { claimNotification } from './notifyClaim.ts';
 import { connect } from 'node:http2';
 import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import type { Pool } from 'pg';
@@ -86,6 +87,7 @@ export async function flushPush(pool: Pool, settings: Settings, limit = 25) {
        FROM notifications n JOIN orders o ON o.id = n.order_id WHERE n.status = 'queued' AND n.channel = 'push' ORDER BY n.id LIMIT $1`, [limit])).rows;
   let sent = 0, failed = 0;
   for (const r of rows) {
+    if (!(await claimNotification(pool, r.id))) continue;
     const devices = (await pool.query<{ id: number; apns_token: string; language: 'ar' | 'en' }>(
       `SELECT DISTINCT d.id, d.apns_token, d.language FROM push_devices d
         WHERE d.id IN (SELECT device_id FROM order_push_devices WHERE order_id = $1) OR ($2::bigint IS NOT NULL AND d.customer_id = $2)`, [r.order_id, r.customer_id])).rows;

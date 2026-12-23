@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { Settings } from '../settings.ts';
 import { withTx } from '../db/pool.ts';
 import { settleFromGateway } from '../orderFlow.ts';
-import { deemaCreate, deemaVerify, GatewayError, upaymentsCreate, upaymentsVerify, type Fetcher, type Verdict } from './gateways.ts';
+import { deemaCreate, deemaVerify, GatewayError, upaymentsCreate, upaymentsVerify, upaymentsVerifySession, type Fetcher, type Verdict } from './gateways.ts';
 
 export type PaymentsConfig = { publicUrl: string; apiUrl: string; fetch: Fetcher };   // publicUrl: the storefront; apiUrl: where this API is reached from outside
 
@@ -18,6 +18,27 @@ const loadPending = async (pool: Pool, orderId: number) => (await pool.query<Pay
 /** The attempt reference we hand to the gateway: order number, payment id and a counter. It carries the payment id back to us. */
 const refFor = (number: string, paymentId: number) => `${number}-${paymentId}-${Date.now().toString(36)}`;
 const paymentIdOf = (ref: string) => { const m = /-(\d+)-[a-z0-9]+$/.exec(ref); return m ? Number(m[1]) : null; };
+
+/**
+ * While a payment is pending, `raw_webhook.tries` keeps what we can ask the gateway about later (link sessions, track ids).
+ * It is replaced by the gateway's answer once the order is paid.
+ */
+type Try = { at: string; ref?: string; session?: string; track?: string };
+const noteTry = (pool: Pool, paymentId: number, t: Omit<Try, 'at'>) => pool.query(
+  `UPDATE payments SET raw_webhook = jsonb_build_object('tries', (
+      SELECT jsonb_agg(x ORDER BY n) FROM (
+        SELECT x, n FROM jsonb_array_elements(coalesce(raw_webhook->'tries', '[]'::jsonb) || $2::jsonb) WITH ORDINALITY AS e(x, n) ORDER BY n DESC LIMIT 20) last))
+    WHERE id = $1 AND status = 'pending'`, [paymentId, JSON.stringify([{ at: new Date().toISOString(), ...t }])]);
+
+/** A webhook we could not check (gateway busy). UPayments does not send it again, so remember the track id for checkPending. */
+export async function rememberTrack(pool: Pool, reference: string, track: string): Promise<boolean> {
+  const id = paymentIdOf(reference);
+  if (!id || track.length > 80) return false;
+  const p = (await pool.query<{ number: string }>("SELECT o.number FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.id = $1 AND p.gateway = 'upayments' AND p.status = 'pending'", [id])).rows[0];
+  if (!p || !reference.startsWith(`${p.number}-${id}-`)) return false;
+  await noteTry(pool, id, { track });
+  return true;
+}
 
 export async function startPayment(pool: Pool, settings: Settings, cfg: PaymentsConfig, orderId: number): Promise<{ url: string }> {
   const p = await loadPending(pool, orderId);
@@ -36,7 +57,8 @@ export async function startPayment(pool: Pool, settings: Settings, cfg: Payments
   if (p.gateway === 'deema' && Number(p.amount) < DEEMA_MIN_KWD) throw new GatewayError(`Deema is available for orders of ${DEEMA_MIN_KWD} KWD or more`, 'deema');
   const keys = await settings.values(p.gateway);
   const out = p.gateway === 'deema' ? await deemaCreate(cfg.fetch, keys, input) : await upaymentsCreate(cfg.fetch, keys, input);
-  await pool.query('UPDATE payments SET gateway_ref = $2 WHERE id = $1 AND status = $3', [p.id, reference, 'pending']);
+  await pool.query("UPDATE payments SET gateway_ref = $2 WHERE id = $1 AND status = 'pending'", [p.id, reference]);
+  await noteTry(pool, p.id, { ref: reference, session: out.remoteRef });
   return { url: out.url };
 }
 
@@ -44,14 +66,14 @@ export async function startPayment(pool: Pool, settings: Settings, cfg: Payments
  * Called from the return page and from the webhook. The caller's claims are not trusted: we ask the gateway ourselves
  * and check that the reference and the amount are ours.
  */
-export async function confirmPayment(pool: Pool, settings: Settings, cfg: PaymentsConfig, gateway: 'upayments' | 'deema', claim: { reference?: string; trackId?: string; orderNumber?: string }): Promise<{ result: 'paid' | 'failed' | 'pending'; orderId?: number }> {
+export async function confirmPayment(pool: Pool, settings: Settings, cfg: PaymentsConfig, gateway: 'upayments' | 'deema', claim: { reference?: string; trackId?: string; session?: string; orderNumber?: string }): Promise<{ result: 'paid' | 'failed' | 'pending'; orderId?: number }> {
   const keys = await settings.values(gateway);
   let payId = claim.reference ? paymentIdOf(claim.reference) : null;
   // UPayments' return URL carries a track id and our reference; Deema's webhook carries our merchant order id.
   let verdict: Verdict;
   if (gateway === 'upayments') {
-    if (!claim.trackId) return { result: 'pending' };
-    verdict = await upaymentsVerify(cfg.fetch, keys, claim.trackId);
+    if (!claim.trackId && !claim.session) return { result: 'pending' };
+    verdict = claim.trackId ? await upaymentsVerify(cfg.fetch, keys, claim.trackId) : await upaymentsVerifySession(cfg.fetch, keys, claim.session!);
     payId = verdict.reference ? paymentIdOf(verdict.reference) : payId;
   } else {
     if (!claim.reference) return { result: 'pending' };
@@ -68,4 +90,31 @@ export async function confirmPayment(pool: Pool, settings: Settings, cfg: Paymen
     return { result: 'paid', orderId: pay.order_id };
   }
   return { result: verdict.failed ? 'failed' : 'pending', orderId: pay.order_id };
+}
+
+/**
+ * Asks the gateways again about orders still waiting for payment, for customers who paid and closed the page.
+ * `orderId` limits it to one order (before deleting it). `unreachable` counts questions that got no answer at all.
+ */
+export async function checkPending(pool: Pool, settings: Settings, cfg: PaymentsConfig, o: { orderId?: number; hours?: number; limit?: number } = {}) {
+  const rows = (await pool.query<{ order_id: number; gateway: 'upayments' | 'deema'; number: string; tries: Try[] }>(
+    `SELECT p.order_id, p.gateway, o.number, p.raw_webhook->'tries' AS tries FROM payments p JOIN orders o ON o.id = p.order_id
+      WHERE p.status = 'pending' AND p.gateway IN ('upayments', 'deema') AND jsonb_typeof(p.raw_webhook->'tries') = 'array'
+        AND (p.raw_webhook->'tries'->-1->>'at')::timestamptz > now() - make_interval(hours => $1) AND ($2::bigint IS NULL OR p.order_id = $2)
+      ORDER BY p.id DESC LIMIT $3`, [o.hours ?? 24, o.orderId ?? null, o.limit ?? 30])).rows;
+  const paid: number[] = []; let unreachable = 0;
+  const one = async (r: (typeof rows)[number]) => {
+    for (const t of [...r.tries].reverse()) {
+      const claim = r.gateway === 'deema' ? { reference: t.ref } : { trackId: t.track, session: t.session };
+      if (!Object.values(claim).some(Boolean)) continue;
+      try {
+        if ((await confirmPayment(pool, settings, cfg, r.gateway, { ...claim, orderNumber: r.number })).result === 'paid') { paid.push(r.order_id); return; }
+      } catch (e) {
+        if (!(e instanceof GatewayError && e.status && e.status < 500 && e.status !== 429)) unreachable++;
+        console.error('payment check failed', r.number, r.gateway, e instanceof Error ? e.message : e);
+      }
+    }
+  };
+  for (let i = 0; i < rows.length; i += 5) await Promise.all(rows.slice(i, i + 5).map(one));
+  return { checked: rows.length, paid, unreachable };
 }
