@@ -10,8 +10,8 @@ type V = [number, number, number];
 const add = (a: V, b: V, k = 1): V => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a: V): V => { const l = Math.hypot(...a); return [a[0] / l, a[1] / l, a[2] / l]; };
 type Paint = 'print' | 'tray' | 'paper' | 'seam' | 'ribbon';
-/** A flat piece of paper: a corner, two directions, its outline in mm along them, and which way its printed side looks. `sheet`: where it is on the sheet. */
-type Face = { o: V; u: V; v: V; n: V; poly: [number, number][]; w: number; h: number; out: Paint; in: Paint; sheet?: [number, number, number]; thin?: boolean; /** a bent piece: how it looks at its two ends, so the bend reads as one curve */ bend?: [V, V]; light?: { nu: number; nv: number; out: Float32Array; in: Float32Array } };
+/** A flat piece of paper: a corner, two directions, its outline in mm along them, and which way its printed side looks. `sheet`: where it is on the sheet: x, y, which way x runs, and -1 when y runs up. */
+type Face = { o: V; u: V; v: V; n: V; poly: [number, number][]; w: number; h: number; out: Paint; in: Paint; sheet?: [number, number, number, number?]; thin?: boolean; /** a bent piece: how it looks at its two ends, so the bend reads as one curve */ bend?: [V, V]; light?: { nu: number; nv: number; out: Float32Array; in: Float32Array } };
 export type BoxPose = 'open' | 'closed' | 'back';
 export type BoxView = { pose: BoxPose; turn: BoxTurn; /** degrees round the box from its front, and above the table */ az: number; el: number };
 /** The ready views: open, both narrow sides, and the back. Where the sides are depends on how the design reads. */
@@ -33,7 +33,9 @@ function build(M: BoxModel, pose: BoxPose, turn: BoxTurn): Face[] {
   put([0, 0, H], D, S, XX, H, B, 'print', 'paper', { sheet: [FRONT.x, FRONT.y, -1] });
   put([A, 0, H], D, S, X, H, B, 'print', 'paper', { sheet: [FRONT.x + FRONT.w, FRONT.y, 1] });
   put([0, 0, 0], X, S, D, A, B, 'print', 'paper', { sheet: [BACK.x + BACK.w, FRONT.y, -1] });
-  for (const [y, n] of [[0.02, N], [-B - 0.02, S]] as const) {   // the cut edge of the card
+  if (M.closed) put([0, 0, H], X, D, N, A, H, 'print', 'paper', { sheet: [FRONT.x, FRONT.y, 1, -1] });   // the flap of the front closes the far end
+  for (const [y, n] of [[0.02, N], [-B - 0.02, S]] as const) {
+    if (M.closed && y > 0) continue;   // the cut edge of the card
     put([0, y, H], X, D, n, A, 0.55, 'paper', 'paper', { thin: true }); put([0, y, 0.55], X, D, n, A, 0.55, 'paper', 'paper', { thin: true });
     put([0, y, H], X, D, n, 0.55, H, 'paper', 'paper', { thin: true }); put([A - 0.55, y, H], X, D, n, 0.55, H, 'paper', 'paper', { thin: true });
   }
@@ -52,8 +54,8 @@ function build(M: BoxModel, pose: BoxPose, turn: BoxTurn): Face[] {
   put([x + rim, y - rim, t], S, D, X, i2, iz, 'tray', 'paper'); put([x + rim + i, y - rim, t], S, D, XX, i2, iz, 'tray', 'paper');
   put([x + rim, y - rim, z + 0.7], X, S, U, i, i2, 'paper', 'paper');
   if (M.ribbon) {   // a loop of satin ribbon out of the middle of the tray's front wall
-    const d = turn === 0 && M.up === -1 ? 1 : -1, y0 = d === 1 ? y : y - K, w = 18, zc = z + wall / 2, line: [number, number][] = [];
-    for (let i = 0; i <= 12; i++) { const s = i / 12, u = 1 - s, c = (a: number, b: number, e: number, g: number) => u * u * u * a + 3 * u * u * s * b + 3 * u * s * s * e + s * s * s * g; line.push([c(0, 15, 25, 0), c(10, 13, -27, -5)]); }   // out from the wall, over, and back in lower down
+    const d = turn === 0 && M.up === -1 ? 1 : -1, y0 = d === 1 ? y : y - K, low = !!M.pages, w = low ? 13 : 18, zc = low ? z : z + wall / 2, line: [number, number][] = [];
+    for (let i = 0; i <= 12; i++) { const s = i / 12, u = 1 - s, c = (a: number, b: number, e: number, g: number) => u * u * u * a + 3 * u * u * s * b + 3 * u * s * s * e + s * s * s * g; line.push(low ? [c(0, 20, 26, 0), c(1.6, 17, 1, .6)] : [c(0, 15, 25, 0), c(10, 13, -27, -5)]); }   // out from the wall, over, and back in lower down
     for (let i = 0; i < 12; i++) {
       const [a0, b0] = line[i], [a1, b1] = line[i + 1], l = Math.hypot(a1 - a0, b1 - b0), v: V = [0, d * (a1 - a0) / l, (b1 - b0) / l], n: V = [0, -v[2], v[1]];
       put([A / 2 - w / 2, y0 + d * a0, zc + b0], X, v, n, w, l + 0.05, 'ribbon', 'ribbon');
@@ -131,7 +133,7 @@ export function boxHit(M: BoxModel, view: BoxView, x: number, y: number): { x: n
   for (const f of scene(M, view.pose, view.turn).faces) {
     const q = dot(f.n, d); if (Math.abs(q) < 1e-9) continue; const o = add(f.o, eye, -1), t = dot(f.n, o) / q; if (t <= 0 || t >= best) continue;
     const p = add(add([0, 0, 0], d, t), o, -1), a = dot(p, f.u), b = dot(p, f.v); if (a < 0 || b < 0 || a > f.w || b > f.h || !inside(f.poly, a, b)) continue;
-    best = t; at = f.sheet && q < 0 ? { x: f.sheet[0] + f.sheet[2] * a, y: f.sheet[1] + b } : null;
+    best = t; at = f.sheet && q < 0 ? { x: f.sheet[0] + f.sheet[2] * a, y: f.sheet[1] + (f.sheet[3] ?? 1) * b } : null;
   }
   return at;
 }
@@ -160,7 +162,7 @@ export function renderBox(M: BoxModel, o: { view: BoxView; sleeve: Pixels | null
       const a = eu + t * (d[0] * f.u[0] + d[1] * f.u[1] + d[2] * f.u[2]), b = ev + t * (d[0] * f.v[0] + d[1] * f.v[1] + d[2] * f.v[2]); if (a < 0 || b < 0 || a > f.w || b > f.h || (!whole && !inside(f.poly, a, b))) continue;
       deep[i] = t + bias; const e = Math.pow(Math.min(1, lerp2(grid, L.nu, L.nv, a / f.w, b / f.h)), .4545), gloss = f.bend ? 42 * Math.pow(Math.abs(dot(half, f.bend[0]) * (1 - b / f.h) + dot(half, f.bend[1]) * b / f.h), 9) : shine, p = i * 3; let r = flat[0], g = flat[1], bl = flat[2];
       if (paint === 'print' && sleeve && f.sheet) {
-        const X = Math.min(sleeve.w - 1.001, Math.max(0, (f.sheet[0] + f.sheet[2] * a - SLEEVE.x) * BOX_FLAT - .5)), Y = Math.min(sleeve.h - 1.001, Math.max(0, (f.sheet[1] + b - SLEEVE.y) * BOX_FLAT - .5)), ix = X | 0, iy = Y | 0, fx = X - ix, fy = Y - iy, j = (iy * sleeve.w + ix) * 4, l = j + sleeve.w * 4, T = sleeve.data;
+        const X = Math.min(sleeve.w - 1.001, Math.max(0, (f.sheet[0] + f.sheet[2] * a - SLEEVE.x) * BOX_FLAT - .5)), Y = Math.min(sleeve.h - 1.001, Math.max(0, (f.sheet[1] + (f.sheet[3] ?? 1) * b - SLEEVE.y) * BOX_FLAT - .5)), ix = X | 0, iy = Y | 0, fx = X - ix, fy = Y - iy, j = (iy * sleeve.w + ix) * 4, l = j + sleeve.w * 4, T = sleeve.data;
         const m = (n: number) => (T[j + n] * (1 - fx) + T[j + 4 + n] * fx) * (1 - fy) + (T[l + n] * (1 - fx) + T[l + 4 + n] * fx) * fy; r = m(0); g = m(1); bl = m(2);
       }
       rgb[p] = r * e + gloss; rgb[p + 1] = g * e + gloss; rgb[p + 2] = bl * e + gloss;

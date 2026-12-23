@@ -201,6 +201,6 @@ test('the square box: one sheet a box, the print PDF, the cut EPS and the shop�
   await pool!.query("UPDATE products SET pricing_config = '{\"box\":\"bukhour-rect\"}' WHERE id = 9272");   // the long box: its own sheet, and the EPS only
   const long = await buy({ front: plan, approved: true, tray: '#c1b7ab', turn: 1 }, ['front']); assert.deepEqual([long.f.map(x => x.original_name.split('.').pop()), long.f[0].meta!.sheet], [['pdf', 'eps', 'png'], '33 × 70']);
   await pool!.query("UPDATE products SET pricing_config = '{\"box\":\"slide-10x14\"}' WHERE id = 9272");
-  const gift = await buy(undefined, ['']); assert.deepEqual([gift.f.map(x => x.original_name.split('.').pop()), gift.f[0].meta!.approved, gift.f[0].meta!.sheet], [['pdf', 'eps', 'png'], false, '33 × 70']);
+  const gift = await buy(undefined, ['']); assert.deepEqual([gift.f.map(x => x.original_name.split('.').pop()), gift.f[0].meta!.approved, gift.f[0].meta!.sheet], [['pdf', 'eps', 'dxf', 'eps', 'dxf', 'png'], false, '33 × 48']);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9272");
 });

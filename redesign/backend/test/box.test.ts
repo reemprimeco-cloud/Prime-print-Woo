@@ -5,7 +5,8 @@ import sharp from 'sharp';
 import { BOXES, boxFill, boxPlace, boxSpots, boxStart, clipOf, holds, onSheet, shareOut, type BoxSide, type BoxTurn, boxFrame } from '../src/print/box.ts';
 import { coversArea } from '../src/print/cardDesign.ts';
 import { BOX_LOOKS, boxLook, renderBox, sleeveSize, BOX_FLAT, boxHit } from '../src/print/box3d.ts';
-import { boxDxf, boxEps, makeBoxSheet } from '../src/print/boxSheet.ts';
+import { boxDxf, boxEps, makeBoxSheet, boxCuts } from '../src/print/boxSheet.ts';
+import { GIVEAWAY_SLEEVES, GIVEAWAY_STEP, GIVEAWAY_TRAY } from '../src/data/giveawayDie.ts';
 import { COATED_ICC_B64 } from '../src/data/coatedIcc.ts';
 
 const KINDS = [BOXES['bukhour'], BOXES['bukhour-rect'], BOXES['slide-10x14']], ALL = { x: 0, y: 0, w: 1, h: 1 }, TURNS: BoxTurn[] = [0, 1], icc = Buffer.from(COATED_ICC_B64, 'base64');
@@ -22,7 +23,7 @@ test('each design lands on its own face of the sleeve, whichever way the tray op
     for (const [side, face, r] of [['front', 'front', M.front], ['back', 'back', M.back]] as const) assert.deepEqual(mid(onSheet(M, face, turn, boxPlace(M, side, turn, 900, 500, ALL, 1))), mid(r));
     const s = boxSpots(M, 'sides', turn, boxPlace(M, 'sides', turn, 900, 300, ALL, 1)); assert.deepEqual(s.map(x => mid(onSheet(M, x.face, turn, x.at))), [mid(M.left), mid(M.right)]);
     for (const side of ['front', 'back', 'sides'] as BoxSide[]) for (const [w, h] of [[800, 800], [2400, 500], [400, 1200]]) {
-      const f = boxFill(M, side, turn, 'face', w, h, ALL), p = boxPlace(M, side, turn, w, h, ALL, f.zoom, f.dx, f.dy); for (const x of boxSpots(M, side, turn, p)) assert.ok(holds(onSheet(M, x.face, turn, x.at), side === 'front' ? { ...M.front, y: M.sleeve.y, h: M.sleeve.h } : clipOf(M, x.face)), `${side} ${turn} ${w}`);
+      const f = boxFill(M, side, turn, 'face', w, h, ALL), p = boxPlace(M, side, turn, w, h, ALL, f.zoom, f.dx, f.dy); for (const x of boxSpots(M, side, turn, p)) assert.ok(holds(onSheet(M, x.face, turn, x.at), side === 'front' ? (M.ends ? { ...M.front, y: M.front.y - M.ends[0], h: M.front.h + M.ends[0] + M.ends[1] } : { ...M.front, y: M.sleeve.y, h: M.sleeve.h }) : clipOf(M, x.face)), `${side} ${turn} ${w}`);
     }
     const f = boxFill(M, 'front', turn, 'sleeve', 3000, 1200, ALL); assert.ok(holds(onSheet(M, 'front', turn, boxPlace(M, 'front', turn, 3000, 1200, ALL, f.zoom, f.dx, f.dy)), M.sleeve));
   }
@@ -42,7 +43,7 @@ test('the print sheet: logo on the front, pattern on both sides, contacts on the
 test('the long box prints on 33 x 70 with the tray in its own shape, at the places of the print example', async () => {
   const M = KINDS[1], at = (s: BoxSide) => boxPlace(M, s, 0, 600, 400, ALL, 1);
   const r = await makeBoxSheet({ model: M, arts: [{ side: 'front', image: await plain('#c00000'), at: at('front') }, { side: 'sides', image: await plain('#008000'), at: at('sides') }, { side: 'back', image: await plain('#0000c0'), at: at('back') }], bg: '#ebe0d4', tray: '#303030', turn: 0, icc, name: 'x', qty: 100 });
-  assert.equal(r.cutDxf, null); const { pdfPagePng } = await import('../src/pdfRaster.ts'), p = await pdfPagePng(r.printPdf, 990, {}); assert.deepEqual([Math.round(p.pageW), Math.round(p.pageH)], [935, 1984]);
+  assert.deepEqual(r.cuts.map(c => c.part + c.ext), ['eps']); const { pdfPagePng } = await import('../src/pdfRaster.ts'), p = await pdfPagePng(r.printPdf, 990, {}); assert.deepEqual([Math.round(p.pageW), Math.round(p.pageH)], [935, 1984]);
   const im = await sharp(p.png).removeAlpha().raw().toBuffer({ resolveWithObject: true }), px = (x: number, y: number) => [...im.data.subarray((Math.round(y * 3) * im.info.width + Math.round(x * 3)) * 3).subarray(0, 3)], big = (c: number[], i: number) => c.every((v, j) => j === i || c[i] > v + 25);
   assert.ok(big(px(103, 149.5), 0) && big(px(27, 149.5), 1) && big(px(179, 149.5), 1) && big(px(255, 149.5), 2)); assert.ok(px(165, 465).every(v => v < 90) && px(27, 300).every(v => v > 250), 'the tray keeps its shape'); assert.ok(px(15, 25)[0] < 120 && px(315, 675)[0] < 120, 'L marks');
 });
@@ -67,12 +68,21 @@ test('one file is shared out: the shop’s sheet, a sleeve strip, a logo with it
   assert.equal(shareOut(KINDS[0], await px(400, 400, rect(100, 100, 200, 120) + rect(120, 232, 160, 24)), flat).kind, 'logo');   // a tagline stays with its logo
   assert.equal(shareOut(KINDS[0], await px(400, 300, ''), busy).kind, 'photo');
 });
-test('the giveaway box is the long box’s construction at 10 x 14 x 4.6 cm: the tray fits the sleeve, and its front wall has the ribbon slot', () => {
-  const M = KINDS[2]; assert.deepEqual([M.a, M.b, M.h, M.front.w, M.front.h, M.left.w], [100, 140, 46, 100, 140, 46]); assert.ok(M.ta < M.a && M.tb < M.b && M.wall < M.h); assert.deepEqual([M.rim, M.ta - 2 * M.rim, M.tb - 2 * M.rim], [15, 69, 109]);   // the wall of the drawer is 1.5 cm
-  const pts = (d: string) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])]), cut = pts(M.cut); assert.ok(cut.every(([x, y]) => x > 5 && x < 325 && y > 36 && y < 664), 'inside the sheet and clear of the marks');
-  for (const d of [M.cut, M.crease]) assert.equal((d.match(/[MLC]/g) ?? []).length, ((d === M.cut ? BOXES['bukhour-rect'].cut + 'MLLLL' : BOXES['bukhour-rect'].crease).match(/[MLC]/g) ?? []).length);   // every line of the approved die is there
-  const [p, q] = M.cut.slice(M.cut.lastIndexOf('M') + 1).split('L').map(v => v.split(' ').map(Number)); assert.ok(Math.abs(q[0] - p[0] - 18) < 1e-6 && Math.abs((p[0] + q[0]) / 2 - 165) < 1e-6);
-  const e = boxEps(M, 'x').toString('latin1'); assert.ok(e.includes('%%HiResBoundingBox: 0 0 935.433 1984.252') && !/NaN|undefined/.test(e));
+test('the giveaway box is the shop’s own template: two sleeves on a sheet, the drawer on another, every line where it was drawn', async () => {
+  const M = KINDS[2]; assert.deepEqual([M.a, M.b, M.h, M.front.w, M.front.h, M.left.w, M.rim, M.wall], [103, 143, 46, 103, 143, 46, 10, 43]); assert.ok(M.ta < M.a && M.tb < M.b && M.wall < M.h);
+  const cuts = boxCuts(M, 'x'); assert.deepEqual(cuts.map(c => c.part + '.' + c.ext), ['_SLEEVE.eps', '_SLEEVE.dxf', '_DRAWER.eps', '_DRAWER.dxf']);
+  const src = [GIVEAWAY_SLEEVES.map(s => s.crease).join('') + GIVEAWAY_SLEEVES.map(s => s.cut).join(''), GIVEAWAY_TRAY.crease + GIVEAWAY_TRAY.cut], segs = (d: string) => d.split('M').slice(1).flatMap(l => { const p = l.split('L').map(q => q.split(' ').map(Number)); return p.slice(1).map((b, i) => [...p[i], ...b]); });
+  src.forEach((d, i) => {
+    const want = segs(d), e = cuts[i * 2].data.toString('latin1'), got: number[][] = []; let at: number[] = []; assert.ok(e.includes('%%HiResBoundingBox: 0 0 935.433 1360.63') && !/NaN|undefined|\bimage\b| [mlch] | [mlch]$/m.test(e));
+    for (const m of e.slice(e.indexOf('/Crease /DeviceCMYK')).matchAll(/([\d.]+) ([\d.]+) (moveto|lineto|curveto)|setcmykcolor/g)) { if (!m[3]) break; const p = [Number(m[1]) * 25.4 / 72, 480 - Number(m[2]) * 25.4 / 72]; if (m[3] === 'lineto') got.push([...at, ...p]); at = p; }
+    assert.equal(got.length, want.length); want.forEach((w, k) => w.forEach((v, q) => assert.ok(Math.abs(v - got[k][q]) < 0.002)));
+    const x = cuts[i * 2 + 1].data.toString('latin1').split('\r\n'), lines: number[][] = []; x.forEach((v, k) => { if (v === 'LINE') lines.push([x[k + 6], x[k + 8], x[k + 10], x[k + 12]].map((n, q) => (q % 2 ? 480 - Number(n) : Number(n)))); }); assert.equal(lines.length, want.length); want.forEach((w, k) => w.forEach((v, q) => assert.ok(Math.abs(v - lines[k][q]) < 0.002)));
+    assert.equal(x.filter(v => v === 'CIRCLE').length, i ? 0 : 4);
+  });
+  const image = await plain('#c00000'), r = await makeBoxSheet({ model: M, arts: [{ side: 'front', image, at: boxPlace(M, 'front', 1, 600, 400, ALL, 1) }], bg: '#d9ebf7', tray: '#303030', turn: 1, icc, name: 'x', qty: 51 }), { pdfPagePng } = await import('../src/pdfRaster.ts');
+  const at = async (page: number) => { const p = await pdfPagePng(r.printPdf, 990, { page }), im = await sharp(p.png).removeAlpha().raw().toBuffer({ resolveWithObject: true }); assert.deepEqual([p.pages, Math.round(p.pageW), Math.round(p.pageH)], [2, 935, 1361]); return (x: number, y: number) => [...im.data.subarray((Math.round(y * 3) * im.info.width + Math.round(x * 3)) * 3).subarray(0, 3)]; };
+  const a = await at(1), b = await at(2); for (const dy of [0, GIVEAWAY_STEP]) { assert.ok(a(209, 155.6 + dy)[0] > a(209, 155.6 + dy)[2] + 60); assert.ok(a(60, 155.6 + dy)[2] > 200 && a(60, 155.6 + dy)[0] < 235); } assert.ok(a(165, 245).every(v => v > 250) && a(12, 12)[0] < 90 && a(318, 468)[0] < 90);
+  assert.ok(b(165, 240).every(v => v < 90) && b(12, 12).every(v => v > 250) && b(20, 450).every(v => v > 250));
 });
 test('a turned design keeps its middle, and prints turned the same way on every box and side', async () => {
   const ink = { x: .1, y: .2, w: .5, h: .3 }, bar = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect x="0" y="0" width="600" height="120" fill="#c00000"/><rect x="0" y="480" width="600" height="120" fill="#0000c0"/></svg>')).png().toBuffer();
@@ -85,7 +95,7 @@ test('a turned design keeps its middle, and prints turned the same way on every 
 });
 test('a box filled with a turned design is covered to its bleed', () => {
   for (const M of KINDS) for (const turn of TURNS) for (const side of ['front', 'back', 'sides'] as const) for (const rot of [0, 60, 90, 180]) {
-    const f = boxFill(M, side, turn, 'face', 800, 500, ALL, rot), p = boxPlace(M, side, turn, 800, 500, ALL, f.zoom, f.dx, f.dy, rot), r = boxFrame(M, side === 'sides' ? 'left' : side, turn); assert.ok(coversArea(p, rot, 0, -4, r.w, r.h + 4) || coversArea(p, rot, -4, 0, r.w + 4, r.h), `${M.kind} ${side} ${turn} ${rot}`);
+    const f = boxFill(M, side, turn, 'face', 800, 500, ALL, rot), p = boxPlace(M, side, turn, 800, 500, ALL, f.zoom, f.dx, f.dy, rot), r = boxFrame(M, side === 'sides' ? 'left' : side, turn); assert.ok((M.ends ? coversArea(p, rot, 0, 0, r.w, r.h) : coversArea(p, rot, 0, -4, r.w, r.h + 4) || coversArea(p, rot, -4, 0, r.w + 4, r.h)), `${M.kind} ${side} ${turn} ${rot}`);
   }
 });
 test('a finger on the picture of the box finds the place on the sheet under it', () => {

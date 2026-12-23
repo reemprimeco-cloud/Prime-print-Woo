@@ -50,10 +50,11 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
     }
     icc ??= Buffer.from(COATED_ICC_B64, 'base64');
     const base = safeName(`${it.number}_${it.id}_${it.box}-box_${it.qty}`), dpi = dpis.length ? Math.min(...dpis) : null, r = await makeBoxSheet({ model, arts: out, bg, tray: (approved && d!.tray) || bg, turn, icc, name: base, qty: it.qty });
-    const meta = { sheet: `${model.sheet.w / 10} × ${model.sheet.h / 10}`, sheets: it.qty, perSheet: 1, sides: 1, approved, laterFiles: approved ? arts.filter(a => !a.meta?.side).length : 0, dpi, lowResolution: dpi != null && dpi < CARD_MIN_DPI, sha256: [...cache.values()].map(b => createHash('sha256').update(b).digest('hex')) };
+    const page = model.pages?.sheet ?? model.sheet, perSheet = model.pages?.sleeves ?? 1, sheets = Math.ceil(it.qty / perSheet);
+    const meta = { sheet: `${page.w / 10} × ${page.h / 10}`, sheets, perSheet, ...(model.pages ? { drawers: it.qty } : {}), sides: 1, approved, laterFiles: approved ? arts.filter(a => !a.meta?.side).length : 0, dpi, lowResolution: dpi != null && dpi < CARD_MIN_DPI, sha256: [...cache.values()].map(b => createHash('sha256').update(b).digest('hex')) };
     const files = [
-      { kind: 'print_pdf', name: `${base}.pdf`, mime: 'application/pdf', data: r.printPdf }, { kind: 'cut_file', name: `${base}_CUT.eps`, mime: 'application/postscript', data: r.cutEps },
-      ...(r.cutDxf ? [{ kind: 'cut_file', name: `${base}_CUT.dxf`, mime: 'application/dxf', data: r.cutDxf }] : []), { kind: 'proof', name: `${base}_PROOF.png`, mime: 'image/png', data: r.proof },
+      { kind: 'print_pdf', name: `${base}.pdf`, mime: 'application/pdf', data: r.printPdf }, 
+      ...r.cuts.map(c => ({ kind: 'cut_file', name: `${base}${c.part}_CUT.${c.ext}`, mime: c.ext === 'eps' ? 'application/postscript' : 'application/dxf', data: c.data })), { kind: 'proof', name: `${base}_PROOF.png`, mime: 'image/png', data: r.proof },
     ].map(x => ({ ...x, key: `orders/${it.order_id}/${it.id}/box/${x.name}` }));
     await Promise.all(files.map(x => store.write(x.key, x.data, x.mime)));
     const old = (await pool.query<{ storage_key: string }>('DELETE FROM order_files WHERE order_item_id = $1 AND kind = ANY($2) AND NOT (storage_key = ANY($3::text[])) RETURNING storage_key', [it.id, CARD_FILE_KINDS, files.map(x => x.key)])).rows;
@@ -63,7 +64,7 @@ export async function prepareBoxFiles(pool: Pool, store: FileStore, itemId: numb
        ON CONFLICT (storage_key) DO UPDATE SET bytes = EXCLUDED.bytes, meta = EXCLUDED.meta, source_id = EXCLUDED.source_id, expires_at = EXCLUDED.expires_at, uploaded_at = now(), purged_at = NULL`,
       [it.id, x.key, x.name, x.mime, x.data.length, first.expires_at, x.kind, first.id, JSON.stringify(meta)]);
     await pool.query("UPDATE order_files SET meta = nullif(meta - 'card', '{}'::jsonb) WHERE order_item_id = $1 AND kind = 'artwork' AND meta ? 'card'", [it.id]);
-    return { status: 'made', files: files.map(x => x.name), sheets: it.qty, perSheet: 1, approved };
+    return { status: 'made', files: files.map(x => x.name), sheets, perSheet, approved };
   } catch (e) {
     const known = e instanceof CardError || e instanceof PdfError;
     if (!known) console.error('box files failed', itemId, e instanceof Error ? e.message : e);
