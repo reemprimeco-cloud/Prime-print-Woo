@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Layers, Ruler } from 'lucide-react';
+import { AlertCircle, Info, Layers, Ruler } from 'lucide-react';
 import { useLang, useMoney } from '../shared/i18n';
 import { cardsPerSheet, maxCards, priceCard, type CardConfig } from '../../../backend/src/pricing/cardPrice.ts';
 import type { StickerResult } from './StickerCalculator';
@@ -38,6 +38,7 @@ export default function CardCalculator({ card, onChange, initial }: { card: Card
     <div className="stickercalc">
       <div className="opt">
         <div className="opt-h"><span><Ruler size={16} /> {t('Size', 'المقاس')}</span><b className="num" dir="ltr">{card.w / 10} × {card.h / 10} cm</b></div>
+        <p className="cp-note"><Info size={15} aria-hidden />{t('The string is not included with the card.', 'الكرت لا يشمل الحبل.')}</p>
       </div>
       <div className="opt">
         <div className="opt-h"><span>{t('Printing', 'الطباعة')}</span></div>

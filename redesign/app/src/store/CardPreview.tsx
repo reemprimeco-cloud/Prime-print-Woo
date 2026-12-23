@@ -198,6 +198,7 @@ export default function CardPreview({ card, both, onChange }: { card: CardConfig
               {both && <button type="button" className="cp-name" aria-pressed={k === which} onClick={() => setOn(k)}>{x?.art ? name : k === 'front' ? t('Upload the front', 'ارفع الوجه') : t('Upload the back', 'ارفع الظهر')}</button>}
             </div>); })}
         </div>
+        {view === 'final' && <p className="cp-note"><Info size={15} aria-hidden />{t('The string is not included with the card.', 'الكرت لا يشمل الحبل.')}</p>}
         {view === 'cut' && <ul className="cp-key"><li><i className="cut" />{t('Cut line', 'خط القص')}</li><li><i className="safe" />{t('Keep text inside', 'حدود الأمان للنص')}</li><li><i className="off" />{t('Pale part is cut off', 'الجزء الباهت يُقص')}</li></ul>}
       </>}
       {side && art && <>

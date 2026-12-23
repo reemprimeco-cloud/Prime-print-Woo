@@ -991,3 +991,4 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .cp-piece { width: 100%; min-width: 0; } .cp-stage.pair .cp-piece { display: grid; gap: 6px; padding: 6px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; } .cp-stage.pair .cp-piece.on { border-color: var(--navy); }
 .cp-stage.pair .cp-svg { height: auto; max-height: min(58vh, 480px); }
 .cp-name { min-height: 44px; border: 0; background: transparent; border-radius: 8px; font: inherit; font-size: 14px; color: var(--navy); cursor: pointer; } .cp-name[aria-pressed=true] { font-weight: 600; }
+.cp-note { display: flex; align-items: center; gap: 7px; margin: 6px 0 0; font-size: 14px; color: var(--ink-2); } .cp-note svg { flex: none; color: var(--info); } .cp > .cp-note { margin: 0; }
