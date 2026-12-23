@@ -34,6 +34,9 @@ function extrasSpec(p: Product, given: unknown): L10n[] {
   return (p.extras ?? []).filter(f => f.type !== 'note').flatMap(f => ([] as string[]).concat(g[f.key] ?? []).filter(Boolean).map(k => { const o = f.options?.find(x => x.key === k)?.label; return { en: `${f.label.en}: ${o?.en ?? k}`, ar: `${f.label.ar}: ${o?.ar ?? k}` }; }));
 }
 
+/** The approved design still fits: same size and shape. */
+const samePiece = (a: unknown, b: unknown) => { const k = (x: unknown) => { const d = (x ?? {}) as { w?: number; h?: number; shape?: string }; return `${d.w}|${d.h}|${d.shape}`; }; return k(a) === k(b); };
+
 /** Size, choices and quantity of one line, starting from what was ordered before. */
 function Editor({ row, onChange }: { row: Row; onChange: (e: Row['edit']) => void }) {
   const { t, tx } = useLang();
@@ -47,7 +50,7 @@ function Editor({ row, onChange }: { row: Row; onChange: (e: Row['edit']) => voi
 
   if (p.card) return <CardCalculator card={p.card} initial={cardInitial(api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: r.spec, api: { ...r.api, ...(api0.design ? { design: api0.design } : {}) } /* the approved design stays */, valid: r.valid, error: r.error })} />;
   const bg = (api0.sticker as { background?: boolean } | undefined)?.background;   // UV DTF: what was confirmed for the earlier order stays
-  if (p.calc) return <StickerCalculator model={p.calc} initial={stickerInitial(p.calc, api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: typeof bg === 'boolean' ? [...r.spec, backgroundSpec(bg)] : r.spec, api: typeof bg === 'boolean' ? { ...r.api, sticker: { ...(r.api.sticker as object), background: bg } } : r.api, valid: r.valid, error: r.error })} />;
+  if (p.calc) return <StickerCalculator model={p.calc} initial={stickerInitial(p.calc, api0, from.qty)} onChange={(r: StickerResult) => onChange({ total: onSale(p, r.total), qty: r.qty, spec: typeof bg === 'boolean' ? [...r.spec, backgroundSpec(bg)] : r.spec, api: typeof bg === 'boolean' ? { ...r.api, sticker: { ...(r.api.sticker as object), background: bg } } : { ...r.api, ...(api0.design && samePiece(api0.diecut, r.api.diecut) ? { design: api0.design } : {}) }, valid: r.valid, error: r.error })} />;
   if (p.bag || p.slug === 'paper-bags') return <BagCalculator initial={{ ...(api0.bag as object | undefined), qty: from.qty }} onChange={(b: BagResult) => onChange({
     total: onSale(p, b.total), qty: b.qty, spec: [`${b.input.w} × ${b.input.h} × ${b.input.d} cm`, b.paper.label, b.handle.label], valid: b.valid && !b.quote, error: b.valid && !b.quote ? undefined : t('Check the bag size and quantity.', 'راجع مقاس الكيس والكمية.'),
     api: { bag: { w: b.input.w, h: b.input.h, d: b.input.d, paper: b.input.paper, handle: b.input.handle } } })} />;

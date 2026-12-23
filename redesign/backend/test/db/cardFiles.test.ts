@@ -114,3 +114,24 @@ test('a bookmark with the optional hole: accepted at the same price, written on 
   assert.deepEqual([a.slice(1), b.slice(1), a[0] === b[0]], [['بدون ثقب', 16], ['مع ثقب', 32], true]);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9268");
 });
+
+test('a die-cut card in any shape and size: the approved custom line is what gets cut; without approval it follows the drawing, or says it needs a hand', { skip }, async () => {
+  await pool!.query("INSERT INTO products (id, slug_en, name_en, name_ar, kind, status, pricing_model, pricing_config) VALUES (9269, 'shape-test', 'Shape Test', 'شكل تجربة', 'variable', 'published', 'diecut_cards', '{}') ON CONFLICT DO NOTHING");
+  const run = async (shape: string, file: Buffer, design?: object) => {
+    const r = await app.request('/orders', json('POST', { contact: { email: 'shape@example.com', name: 'Shape', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9269, qty: 50, diecut: { w: 6, h: 6, shape, sides: 'single', lamination: '' }, artwork: 'uploaded', ...(design ? { design } : {}) }], delivery: { method: 'pickup' } }));
+    const o = (await r.json() as { order: { number: string; accessToken: string; orderId: number } }).order, item = Number((await pool!.query('SELECT id FROM order_items WHERE order_id = $1', [o.orderId])).rows[0].id);
+    assert.equal((await app.request(`/orders/${o.number}/items/${item}/files/attach?token=${o.accessToken}`, json('POST', { ...await send(file, 'a.png'), ...(design ? { side: 'front' } : {}) }))).status, 200);
+    const f = await files(item), eps = f.find(x => x.original_name.endsWith('.eps'));
+    return { f, eps: eps ? (await store.read(eps.storage_key, 1e8))!.toString('latin1') : '', note: ((await files(item, ['artwork']))[0].meta as { card?: { reason: string } } | null)?.card?.reason };
+  };
+  const flower = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><circle cx="300" cy="300" r="200" fill="red"/></svg>')).png().toBuffer();
+  const cut = [[30, 1], [50, 10], [59, 30], [50, 50], [30, 59], [10, 50], [1, 30], [10, 10]];
+  const a = await run('custom', flower, { front: { x: 0, y: 0, w: 60, h: 60, bg: '#ffffff' }, cut, approved: true });
+  assert.deepEqual([a.f.length, a.f[0].meta!.approved, (a.eps.match(/lineto/g) ?? []).length], [4, true, 28 * 7 + 4 * 5]);      // 28 on the sheet, eight points each, and the L marks
+  assert.match(a.f[0].original_name, /_custom_50\.pdf$/);
+  const b = await run('custom', flower); assert.deepEqual([b.f.length, b.f[0].meta!.approved], [4, false]); assert.ok((b.eps.match(/lineto/g) ?? []).length > 28 * 20);
+  const busy = await sharp({ create: { width: 200, height: 200, channels: 3, background: '#000' } }).composite([{ input: Buffer.from('<svg width="200" height="200"><rect width="100" height="200" fill="#fff"/><rect x="100" width="100" height="100" fill="#0a0"/></svg>') }]).png().toBuffer();
+  const c = await run('custom', busy); assert.equal(c.f.length, 0); assert.match(c.note!, /by hand/);
+  for (const shape of ['circle', 'star', 'heart', 'hexagon', 'triangle', 'square']) assert.equal((await run(shape, flower)).f.length, 4, shape);
+  await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9269");
+});

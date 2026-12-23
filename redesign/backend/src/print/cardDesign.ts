@@ -7,12 +7,15 @@ import { bleedFor } from './cardLayout.ts';
 const K = 0.5522847498;
 export const CARD_SAFE = 4;            // mm inside the cut line where text should stay
 export const CARD_MIN_DPI = 150, CARD_GOOD_DPI = 250;
-export type CardShape = 'rect' | 'rounded' | 'tag' | 'arch' | 'oval';
+export type CardShape = 'rect' | 'rounded' | 'tag' | 'arch' | 'oval' | 'star' | 'heart' | 'hexagon' | 'triangle' | 'custom';
 /** Millimetres. `hole`: diameter and the distance of its centre from the top edge. */
-export type CardSpec = { w: number; h: number; shape: CardShape; bleed: number; hole?: { d: number; top: number } | null };
+export type CardSpec = { w: number; h: number; shape: CardShape; bleed: number; hole?: { d: number; top: number } | null; /** 'custom': the cut line itself, mm */ points?: P[] };
 
+/** The shapes offered on the die-cut card. */
+const SHAPES: Record<string, CardShape> = { tag: 'tag', bookmark: 'rounded', circle: 'oval', square: 'rect', rectangle: 'rect', star: 'star', heart: 'heart', hexagon: 'hexagon', triangle: 'triangle', custom: 'custom' };
+export const CARD_MIN_MM = 20;
 /** The shape of each product: a tag has its corners cut and a hole for the string, a bookmark has round corners, and the same hole only when the customer asks for it. */
-export const specFor = (shape: 'tag' | 'bookmark', w: number, h: number, hole = false): CardSpec => ({ w, h, bleed: bleedFor(shape), shape: shape === 'tag' ? 'tag' : 'rounded', hole: shape === 'tag' || hole ? { d: 5, top: 8 } : null });
+export const specFor = (shape: string, w: number, h: number, hole = false): CardSpec => ({ w, h, bleed: bleedFor(shape), shape: SHAPES[shape] ?? 'rect', hole: shape === 'tag' || hole ? { d: 5, top: 8 } : null });
 
 export type P = [number, number];
 export type Seg = { t: 'M' | 'L'; p: P } | { t: 'C'; a: P; b: P; p: P } | { t: 'Z' };
@@ -24,6 +27,15 @@ export const ellipse = (cx: number, cy: number, rx: number, ry: number): Seg[] =
 /** The outline of the finished card, y downwards, in mm. */
 export function cardOutline(s: CardSpec): Seg[] {
   const { w, h } = s, L = (x: number, y: number): Seg => ({ t: 'L', p: [x, y] });
+  const poly = (pts: [number, number][]): Seg[] => [...pts.map((p, i): Seg => ({ t: i ? 'L' : 'M', p })), { t: 'Z' }], part = (pts: [number, number][]) => poly(pts.map(([x, y]) => [x * w, y * h]));
+  if (s.shape === 'custom') return poly(s.points?.length ? s.points : [[0, 0], [w, 0], [w, h], [0, h]]);
+  if (s.shape === 'star') return part([[.5, 0], [.62, .36], [1, .38], [.7, .6], [.81, 1], [.5, .76], [.19, 1], [.3, .6], [0, .38], [.38, .36]]);
+  if (s.shape === 'hexagon') return part([[.25, 0], [.75, 0], [1, .5], [.75, 1], [.25, 1], [0, .5]]);
+  if (s.shape === 'triangle') return part([[.5, 0], [1, 1], [0, 1]]);
+  if (s.shape === 'heart') {
+    const c = (a: P, b: P, p: P): Seg => { const m = ([x, y]: P): P => [x * w, y * h]; return { t: 'C', a: m(a), b: m(b), p: m(p) }; };
+    return [{ t: 'M', p: [w / 2, h] }, c([.1, .68], [0, .42], [0, .27]), c([0, .1], [.12, 0], [.27, 0]), c([.4, 0], [.47, .08], [.5, .2]), c([.53, .08], [.6, 0], [.73, 0]), c([.88, 0], [1, .1], [1, .27]), c([1, .42], [.9, .68], [.5, 1]), { t: 'Z' }];
+  }
   if (s.shape === 'oval') return ellipse(w / 2, h / 2, w / 2, h / 2);
   const r = s.shape === 'rect' ? 0 : Math.min(s.shape === 'rounded' ? 5 : 3, w / 4, h / 4), q = r * (1 - K);
   const bottom: Seg[] = r ? [L(w, h - r), { t: 'C', a: [w, h - q], b: [w - q, h], p: [w - r, h] }, L(r, h), { t: 'C', a: [q, h], b: [0, h - q], p: [0, h - r] }] : [L(w, h), L(0, h)];
@@ -35,6 +47,8 @@ export function cardOutline(s: CardSpec): Seg[] {
   if (!r) return [{ t: 'M', p: [0, 0] }, L(w, 0), ...bottom, { t: 'Z' }];
   return [{ t: 'M', p: [r, 0] }, L(w - r, 0), { t: 'C', a: [w - q, 0], b: [w, q], p: [w, r] }, ...bottom, L(0, r), { t: 'C', a: [0, q], b: [q, 0], p: [r, 0] }, { t: 'Z' }];
 }
+/** The same card seen from its back. Only a custom outline looks different. */
+export const fromBack = (s: CardSpec): CardSpec => (s.points ? { ...s, points: s.points.map(([x, y]): P => [s.w - x, y]) } : s);
 export const cutLines = (s: CardSpec): Seg[] => [...cardOutline(s), ...(s.hole ? ellipse(s.w / 2, s.hole.top, s.hole.d / 2, s.hole.d / 2) : [])];
 
 export const svgPath = (g: Seg[]) => { const n = (p: P) => `${+p[0].toFixed(3)} ${+p[1].toFixed(3)}`; return g.map(s => (s.t === 'Z' ? 'Z' : s.t === 'C' ? `C${n(s.a)} ${n(s.b)} ${n(s.p)}` : `${s.t}${n(s.p)}`)).join(''); };
@@ -47,7 +61,7 @@ export const safeTransform = (s: CardSpec) => `translate(${CARD_SAFE} ${CARD_SAF
  */
 export type FacePlan = { x: number; y: number; w: number; h: number; bg: string; strip?: string; page?: number };
 /** `same`: the back is printed from the front's file. */
-export type CardDesign = { front: FacePlan; back?: FacePlan & { same?: boolean }; approved: true };
+export type CardDesign = { front: FacePlan; back?: FacePlan & { same?: boolean }; approved: true; /** a custom shape: the cut line that was approved, mm */ cut?: P[] };
 
 export type Pixels = { data: Uint8ClampedArray | Uint8Array; w: number; h: number };   // RGBA
 /** The design's colour along its edges, how even it is (1 = one flat colour), and its main other colours. `clear`: a transparent background. */
@@ -93,7 +107,13 @@ export function stripFlat(d: Uint8ClampedArray | Uint8Array, colour: string) {
 /** Zoom 1 = the design just covers the card and its bleed. */
 const cover = (s: CardSpec, iw: number, ih: number) => Math.max((s.w + 2 * s.bleed) / iw, (s.h + 2 * s.bleed) / ih);
 /** The zoom at which the whole design sits inside the safe area. */
-export const fitZoom = (s: CardSpec, iw: number, ih: number) => Math.min((s.w - 2 * CARD_SAFE) / iw, (s.h - 2 * CARD_SAFE) / ih) / cover(s, iw, ih);
+export const fitZoom = (s: CardSpec, iw: number, ih: number) => { const r = room(s); return Math.min(r.w / iw, r.h / ih) / cover(s, iw, ih); };
+/** The rectangle a whole design fits in, and how far its centre is from the card's centre: a star or a heart holds much less than its size. */
+function room(s: CardSpec) {
+  const part: Partial<Record<CardShape, [number, number, number]>> = { oval: [.68, .68, 0], hexagon: [.68, .58, 0], heart: [.66, .5, -.07], star: [.42, .36, .06], triangle: [.46, .46, .22], custom: [.6, .6, 0] }, p = part[s.shape];
+  return p ? { w: s.w * p[0], h: s.h * p[1], dy: s.h * p[2] } : { w: Math.max(s.w / 2, s.w - 2 * CARD_SAFE), h: Math.max(s.h / 2, s.h - 2 * CARD_SAFE), dy: 0 };
+}
+export const fitDy = (s: CardSpec) => Math.round(room(s).dy * 4) / 4;
 /** Place of a design of iw x ih (any unit) on the card. `dx`, `dy`: its centre from the card's centre, mm. */
 export function place(s: CardSpec, iw: number, ih: number, zoom: number, dx = 0, dy = 0) {
   const k = cover(s, iw, ih) * zoom, w = iw * k, h = ih * k;

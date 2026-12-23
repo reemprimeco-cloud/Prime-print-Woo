@@ -3,7 +3,8 @@ import type { Pool } from 'pg';
 import { safeName, type FileStore } from './storage.ts';
 import { pdfPagePng, PdfError } from './pdfRaster.ts';
 import { CARD_DPI, CardError, makeCardSheet, type CardFace } from './print/cardSheet.ts';
-import { CARD_MIN_DPI, place, readEdge, specFor, startZoom, stripFlat, type CardDesign, type CardSpec, type Edge, type FacePlan } from './print/cardDesign.ts';
+import { CARD_MIN_DPI, fitDy, isFlat, place, readEdge, specFor, startZoom, stripFlat, type CardDesign, type CardSpec, type Edge, type FacePlan } from './print/cardDesign.ts';
+import { TRACE_PX, traceDesign } from './print/cardTrace.ts';
 import { COATED_ICC_B64 } from './data/coatedIcc.ts';
 
 const MAX_SOURCE_BYTES = 60 * 1024 * 1024, MAX_PIXELS = 200_000_000;
@@ -46,7 +47,7 @@ type Made = { face: CardFace; dpi: number | null };
 async function makeFace(s: CardSpec, raw: Buffer, name: string, plan: FacePlan | null, page: number): Promise<Made> {
   const o = await open(raw, name, plan?.page ?? page);
   let p = plan;
-  if (!p) { const e = await edgeOf(o); p = { ...place(s, o.w, o.h, startZoom(s, e, o.w, o.h)), bg: e.c }; }
+  if (!p) { const e = await edgeOf(o); p = { ...place(s, o.w, o.h, startZoom(s, e, o.w, o.h), 0, e.even >= 0.7 ? fitDy(s) : 0), bg: e.c }; }
   const width = Math.max(1, Math.round(p.w / 25.4 * CARD_DPI));
   if (width > 12_000 || width * (p.h / 25.4 * CARD_DPI) > 60_000_000) throw new CardError('The design is enlarged too much');
   let image = await o.png(width);
@@ -58,7 +59,7 @@ async function makeFace(s: CardSpec, raw: Buffer, name: string, plan: FacePlan |
 }
 
 export type CardPrepResult = { status: 'made'; files: string[]; sheets: number; perSheet: number; approved: boolean } | { status: 'skipped' | 'failed'; reason: string };
-type Item = { id: number; order_id: number; number: string; qty: number; model: string | null; card: { shape?: 'tag' | 'bookmark'; w: number; h: number } | null; config: { diecut?: { sides?: string; hole?: boolean }; design?: CardDesign } | null };
+type Item = { id: number; order_id: number; number: string; qty: number; model: string | null; card: { shape?: string; w: number; h: number } | null; config: { diecut?: { w?: number; h?: number; shape?: string; sides?: string; hole?: boolean }; design?: CardDesign } | null };
 type Art = { id: number; storage_key: string; original_name: string; expires_at: Date; purged: boolean; meta: { side?: 'front' | 'back' } | null };
 
 /**
@@ -76,7 +77,9 @@ export async function prepareCardFiles(pool: Pool, store: FileStore, itemId: num
     const it = (await pool.query<Item>(
       `SELECT i.id, i.order_id, o.number, i.qty, i.config, p.pricing_model::text AS model, p.pricing_config->'card' AS card
          FROM order_items i JOIN orders o ON o.id = i.order_id LEFT JOIN products p ON p.id = i.product_id WHERE i.id = $1`, [itemId])).rows[0];
-    if (!it || it.model !== 'diecut_cards' || !it.card?.shape) return { status: 'skipped', reason: 'Not a tag or bookmark' };
+    const d = it?.config?.diecut;
+    const card = it?.card?.shape ? { shape: it.card.shape, w: it.card.w, h: it.card.h } : { shape: d?.shape ?? 'rectangle', w: Number(d?.w) * 10, h: Number(d?.h) * 10 };   // tags and bookmarks have one size; a die-cut card has the size and shape that were ordered
+    if (!it || it.model !== 'diecut_cards' || !(card.w > 0) || !(card.h > 0)) return { status: 'skipped', reason: 'Not a die-cut card' };
     const all = (await pool.query<Art>("SELECT id, storage_key, original_name, expires_at, (purged_at IS NOT NULL) AS purged, meta FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' ORDER BY id", [itemId])).rows;
     const arts = all.filter(f => !f.purged), both = it.config?.diecut?.sides === 'double', design = it.config?.design ?? null;
     first = arts[0];
@@ -97,11 +100,20 @@ export async function prepareCardFiles(pool: Pool, store: FileStore, itemId: num
       }
     }
     first = front!;
-    const spec = specFor(it.card.shape, it.card.w, it.card.h, !!it.config?.diecut?.hole);
-    const f = await makeFace(spec, await read(front!), front!.original_name, approved ? design!.front : null, 1);
+    const spec = specFor(card.shape, card.w, card.h, !!d?.hole);
+    let plan = approved ? design!.front : null;
+    if (spec.shape === 'custom') {   // the line that was approved, or one that follows the drawing
+      if (approved) spec.points = design!.cut;
+      else {
+        const o = await open(await read(front!), front!.original_name), e = await edgeOf(o), px = await pixels(await o.png(Math.max(4, Math.round(o.w * TRACE_PX / Math.max(o.w, o.h))))); if (isFlat(e)) stripFlat(px.data, e.c);
+        const cut = e.clear || isFlat(e) ? traceDesign(px, card.w, card.h) : null; if (!cut) throw new CardError('The cut line has to be made by hand: the background is not clear or one colour');
+        spec.points = cut.points; plan = { ...cut.box, bg: e.c };
+      }
+    }
+    const f = await makeFace(spec, await read(front!), front!.original_name, plan, 1);
     const b = back ? await makeFace(spec, await read(back), back.original_name, approved ? design!.back! : null, backPage) : null;
     icc ??= Buffer.from(COATED_ICC_B64, 'base64');
-    const base = safeName(`${it.number}_${it.id}_${it.card.shape}_${it.qty}`);
+    const base = safeName(`${it.number}_${it.id}_${card.shape}_${it.qty}`);
     const r = await makeCardSheet({ spec, front: f.face, back: b?.face ?? null, qty: it.qty, icc, name: base });
     const dpis = [f.dpi, b?.dpi].filter((d): d is number => d != null), dpi = dpis.length ? Math.min(...dpis) : null;
     const meta = { sheets: r.layout.sheets, perSheet: r.layout.perSheet, sides: b ? 2 : 1, approved, laterFiles: approved ? arts.filter(a => !a.meta?.side).length : 0, dpi, lowResolution: dpi != null && dpi < CARD_MIN_DPI, sha256: [front!, ...(back && back !== front ? [back] : [])].map(a => createHash('sha256').update(cache.get(a.id)!).digest('hex')) };

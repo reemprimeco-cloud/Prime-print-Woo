@@ -11,7 +11,7 @@ import { deflate } from 'node:zlib';
 import { promisify } from 'node:util';
 import { rgbToCmyk } from '../iccCmyk.ts';
 import { MARK_ROOM, SHEET, cardLayout, type SheetLayout } from './cardLayout.ts';
-import { cardOutline, cutLines, ellipse, safeTransform, svgPath, type CardShape, type CardSpec, type P, type Seg } from './cardDesign.ts';
+import { cardOutline, cutLines, fromBack, ellipse, safeTransform, svgPath, type CardShape, type CardSpec, type P, type Seg } from './cardDesign.ts';
 export { SHEET, cardLayout, cardOutline, type SheetLayout, type CardShape, type CardSpec, type Seg };
 
 const zip = promisify(deflate) as (b: Buffer, o?: object) => Promise<Buffer>;
@@ -83,15 +83,16 @@ export type CardSheetFiles = { layout: SheetLayout; printPdf: Buffer; cutEps: Bu
 /** What was approved, as one picture: each side with its bleed, the cut line and the hole (pink) and the safe area (dashed). Front on the left. */
 async function proofPng(s: CardSpec, faces: { W: number; H: number; rgb: Buffer }[]): Promise<Buffer> {
   const sharp = (await import('sharp')).default, gap = 60, { W, H } = faces[0], k = CARD_DPI / 25.4, b = s.bleed;
-  const line = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><g transform="scale(${k}) translate(${b} ${b})" fill="none"><path d="${svgPath(cutLines(s))}" stroke="#e0245e" stroke-width=".5"/>
-    <path d="${svgPath(cardOutline(s))}" transform="${safeTransform(s)}" stroke="#10254a" stroke-width=".35" stroke-dasharray="2 1.4"/></g></svg>`;
-  const over = faces.flatMap((f, i) => { const left = gap + i * (W + gap); return [{ input: f.rgb, raw: { width: W, height: H, channels: 3 as const }, left, top: gap }, { input: Buffer.from(line), left, top: gap }]; });
+  const line = (s: CardSpec) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><g transform="scale(${k}) translate(${b} ${b})" fill="none"><path d="${svgPath(cutLines(s))}" stroke="#e0245e" stroke-width=".5"/>
+    ${s.shape === 'custom' ? '' : `<path d="${svgPath(cardOutline(s))}" transform="${safeTransform(s)}" stroke="#10254a" stroke-width=".35" stroke-dasharray="2 1.4"/>`}</g></svg>`;
+  const over = faces.flatMap((f, i) => { const left = gap + i * (W + gap); return [{ input: f.rgb, raw: { width: W, height: H, channels: 3 as const }, left, top: gap }, { input: Buffer.from(line(i ? fromBack(s) : s)), left, top: gap }]; });
   return sharp({ create: { width: gap + faces.length * (W + gap), height: H + 2 * gap, channels: 3, background: '#e9edf2' } }).composite(over).removeAlpha().png().toBuffer();
 }
 
 export async function makeCardSheet(o: { spec: CardSpec; front: CardFace; back?: CardFace | null; qty: number; icc: Buffer; name: string }): Promise<CardSheetFiles> {
   const s = o.spec, l = cardLayout(s, o.qty);
   if (!(s.w >= 20 && s.h >= 20 && s.bleed >= 0 && s.bleed <= 5)) throw new CardError('This card size is not supported');
+  if (s.shape === 'custom' && !(s.points && s.points.length >= 8 && s.points.every(p => p.every(Number.isFinite) && p[0] >= -0.5 && p[1] >= -0.5 && p[0] <= s.w + 0.5 && p[1] <= s.h + 0.5))) throw new CardError('The cut line has to be made by hand for this design');
   if (!l) throw new CardError('This size does not fit the 33 x 48 cm sheet');
   const box = `[0 0 ${n(SHEET.w * PT)} ${n(SHEET.h * PT)}]`, bw = (s.w + 2 * s.bleed) * PT, bh = (s.h + 2 * s.bleed) * PT, side = l.x >= MARK_ROOM - 1e-6;
   const page = (back: boolean) => {

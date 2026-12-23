@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import { cardLayout, cardOutline, makeCardSheet, SHEET, type CardSpec } from '../src/print/cardSheet.ts';
-import { specFor } from '../src/print/cardDesign.ts';
+import { fromBack, specFor } from '../src/print/cardDesign.ts';
+import { traceDesign } from '../src/print/cardTrace.ts';
 import { COATED_ICC_B64 } from '../src/data/coatedIcc.ts';
 
 const icc = Buffer.from(COATED_ICC_B64, 'base64');
@@ -22,7 +23,7 @@ test('cards stay inside the printable area with full bleed and always leave room
 });
 
 test('every shape is a closed outline inside its own size', () => {
-  for (const shape of ['rect', 'rounded', 'tag', 'arch', 'oval'] as const) for (const [w, h] of [[50, 150], [74, 105], [80, 40]]) {
+  for (const shape of ['rect', 'rounded', 'tag', 'arch', 'oval', 'star', 'heart', 'hexagon', 'triangle'] as const) for (const [w, h] of [[50, 150], [74, 105], [80, 40]]) {
     const o = cardOutline({ w, h, shape, bleed: 2 }); assert.equal(o[0].t, 'M'); assert.equal(o.at(-1)!.t, 'Z');
     for (const s of o) if (s.t !== 'Z') for (const p of s.t === 'C' ? [s.a, s.b, s.p] : [s.p]) assert.ok(p[0] >= -1e-6 && p[0] <= w + 1e-6 && p[1] >= -1e-6 && p[1] <= h + 1e-6, `${shape} ${w}x${h}`);
   }
@@ -59,4 +60,21 @@ test('one side gives one page; bad input is refused', async () => {
   assert.match((await makeCardSheet({ spec: mark, front, qty: 50, icc, name: 'x' })).printPdf.toString('latin1'), /\/Count 1/);
   await assert.rejects(makeCardSheet({ spec: mark, front: { ...front, background: 'red' }, qty: 50, icc, name: 'x' }), /background/);
   await assert.rejects(makeCardSheet({ spec: { ...mark, w: 5 }, front, qty: 50, icc, name: 'x' }), /not supported/);
+});
+
+test('a custom shape follows the drawing with an even border, joins near parts, and gives up when there is nothing to follow', async () => {
+  const draw = (svg: string, bg = '') => sharpOf(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">${bg}${svg}</svg>`);
+  const sharpOf = async (svg: string) => { const r = await (await import('sharp')).default(Buffer.from(svg)).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { data: r.data, w: r.info.width, h: r.info.height }; };
+  const disc = traceDesign(await draw('<circle cx="200" cy="200" r="150" fill="red"/>'), 60, 60)!;
+  for (const [x, y] of disc.points) assert.ok(Math.abs(Math.hypot(x - 30, y - 30) - 30) < 0.2, `${x} ${y}`);        // a disc of 56 mm with 2 mm around it
+  assert.ok(disc.points.length < 200 && Math.abs(disc.box.w - 400 / (300 / 56)) < 0.5);
+  const two = traceDesign(await draw('<circle cx="120" cy="200" r="60" fill="red"/><circle cx="270" cy="200" r="60" fill="red"/>'), 80, 80)!;   // two discs close together: one card
+  const xs = two.points.map(p => p[0]); assert.ok(Math.abs(Math.min(...xs)) < 0.2 && Math.abs(Math.max(...xs) - 80) < 0.2);
+  assert.equal(traceDesign(await draw('', '<rect width="400" height="400" fill="blue"/>'), 60, 60), null);          // a full picture
+  assert.equal(traceDesign(await draw(''), 60, 60), null);
+  const left = specFor('custom', 60, 60); left.points = [[0, 0], [30, 0], [60, 30], [60, 60], [40, 60], [20, 60], [0, 60], [0, 30]];
+  assert.deepEqual(cardOutline(fromBack(left))[0], { t: 'M', p: [60, 0] });                                        // seen from the back it is mirrored
+  const f = await face(left, '#ffffff');
+  assert.equal(((await makeCardSheet({ spec: left, front: f, back: f, qty: 50, icc, name: 'x' })).cutEps.toString('latin1').match(/^closepath$/gm) ?? []).length - 4, cardLayout(left, 50)!.perSheet);
+  await assert.rejects(makeCardSheet({ spec: { ...left, points: [[0, 0], [500, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6]] }, front: f, qty: 50, icc, name: 'x' }), /by hand/);
 });

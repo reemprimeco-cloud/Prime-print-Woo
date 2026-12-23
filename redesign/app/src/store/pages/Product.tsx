@@ -15,6 +15,8 @@ import { DEEMA_MIN } from '../../shared/config';
 import { A, Carousel, Deema, Price, ProductCard, Segmented, SaleBubble } from '../ui';
 import BagCalculator, { type BagResult } from '../BagCalculator';
 import CardCalculator from '../CardCalculator';
+import { bleedFor, cardLayout } from '../../../../backend/src/print/cardLayout.ts';
+import { CARD_MIN_MM } from '../../../../backend/src/print/cardDesign.ts';
 import CardPreview, { type CardArt } from '../CardPreview';
 import UvBackground, { backgroundSpec } from '../UvBackground';
 import StickerCalculator, { type StickerResult } from '../StickerCalculator';
@@ -166,7 +168,10 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const dz = (st?.api?.sticker ?? st?.api?.diecut) as { w?: number; h?: number; shape?: string } | undefined;
   const designSize: DesignSize | null = dz && Number(dz.w) > 0 && Number(dz.h) > 0 ? { template: 'sticker', wMm: Math.round(Number(dz.w) * 100) / 10, hMm: Math.round(Number(dz.h) * 100) / 10, shape: String(dz.shape ?? 'rectangle') } : null;
   const designOk = !!design && !!designSize && design.size === sizeKey(designSize);   // a new size needs a new design
-  const onCard = !!p.card && art === 'upload', uvFile = p.calc === 'uv_dtf' && !noFile && art !== 'designer';
+  const dc = st?.api?.diecut as { w?: number; h?: number; shape?: string; sides?: string; hole?: boolean } | undefined;
+  // tags and bookmarks have one size; a die-cut card is previewed at the size and shape entered, from 2 cm up to what fits the sheet
+  const cardSize = p.card ?? (p.calc === 'diecut_cards' && dc && st?.valid && Math.min(Number(dc.w), Number(dc.h)) * 10 >= CARD_MIN_MM && cardLayout({ w: Number(dc.w) * 10, h: Number(dc.h) * 10, bleed: bleedFor('') }, 1) ? { shape: String(dc.shape), w: Math.round(Number(dc.w) * 100) / 10, h: Math.round(Number(dc.h) * 100) / 10 } : null);
+  const onCard = !!cardSize && art === 'upload', uvFile = p.calc === 'uv_dtf' && !noFile && art !== 'designer';
   const canAdd = noFile || (onCard ? !!cardArt?.ready : art === 'designer' ? designOk : art !== 'upload' || (file && file.progress >= 100));
   const onAdd = () => {
     const miss = fields.find(f => f.required && !filled(f));
@@ -346,9 +351,9 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               </div>
 
               {uvFile && <UvBackground id="uv-bg" value={uvBg} missing={uvAsk && uvBg === undefined} onChange={setUvBg} />}
-              {p.card && modes.includes('upload') && <div hidden={art !== 'upload'}><CardPreview key={p.id} card={p.card} both={(st?.api?.diecut as { sides?: string } | undefined)?.sides === 'double'} hole={!!(st?.api?.diecut as { hole?: boolean } | undefined)?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
+              {cardSize && modes.includes('upload') && <div hidden={art !== 'upload'}><CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
               <AnimatePresence mode="wait" initial={false}>
-                {art === 'upload' && !p.card && (
+                {art === 'upload' && !cardSize && (
                   <motion.div key="up" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     {!file ? (
                       <div className={`drop ${drag ? 'over' : ''} ${err ? 'bad' : ''}`} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
