@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
-import { cardLayout, cardOutline, makeCardSheet, SHEET, type CardSpec } from '../src/print/cardSheet.ts';
-import { fromBack, specFor } from '../src/print/cardDesign.ts';
+import { cardLayout, cardOutline, facePixels, makeCardSheet, SHEET, type CardSpec } from '../src/print/cardSheet.ts';
+import { covers, fillZoom, fitZoom, fromBack, place, specFor } from '../src/print/cardDesign.ts';
 import { traceDesign } from '../src/print/cardTrace.ts';
 import { COATED_ICC_B64 } from '../src/data/coatedIcc.ts';
 
@@ -77,4 +77,15 @@ test('a custom shape follows the drawing with an even border, joins near parts, 
   const f = await face(left, '#ffffff');
   assert.equal(((await makeCardSheet({ spec: left, front: f, back: f, qty: 50, icc, name: 'x' })).cutEps.toString('latin1').match(/^closepath$/gm) ?? []).length - 4, cardLayout(left, 50)!.perSheet);
   await assert.rejects(makeCardSheet({ spec: { ...left, points: [[0, 0], [500, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6]] }, front: f, qty: 50, icc, name: 'x' }), /by hand/);
+});
+test('a turned design: fill still covers the card, whole still fits, and the sheet prints it at that angle', async () => {
+  for (const s of [tag, mark]) for (const rot of [0, 30, 90, -135, 180]) {
+    const p = place(s, 600, 400, fillZoom(s, 600, 400, rot)); assert.ok(covers(s, p, rot), `fill ${rot}`); assert.ok(!covers(s, { ...p, x: p.x + 1, w: p.w - 2 }, rot) || !covers(s, { ...p, y: p.y + 1, h: p.h - 2 }, rot), `no larger than needed ${rot}`);
+    const q = place(s, 600, 400, fitZoom(s, 600, 400, rot)), a = rot * Math.PI / 180, c = Math.abs(Math.cos(a)), n = Math.abs(Math.sin(a)); assert.ok(q.w * c + q.h * n <= s.w - 8 + 1e-6 && q.w * n + q.h * c <= s.h - 8 + 1e-6, `whole ${rot}`);
+  }
+  const sharp = (await import('sharp')).default, image = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#ffffff"/><rect width="600" height="80" fill="#c00000"/><rect y="320" width="600" height="80" fill="#0000c0"/></svg>')).png().toBuffer(), s = tag, p = place(s, 600, 400, fitZoom(s, 600, 400)), d = p.h * .4;
+  for (const [rot, red] of [[0, [0, -d]], [90, [d, 0]], [180, [0, d]], [-45, [-d * .707, -d * .707]]] as const) {
+    const f = await facePixels(s, { image, ...p, background: '#ffffff', rot }, icc), at = (x: number, y: number) => { const o = (Math.round((s.h / 2 + y + s.bleed) / 25.4 * 300) * f.W + Math.round((s.w / 2 + x + s.bleed) / 25.4 * 300)) * 3; return [...f.rgb.subarray(o, o + 3)]; };
+    assert.ok(at(red[0], red[1])[0] > 150 && at(red[0], red[1])[2] < 60 && at(-red[0], -red[1])[2] > 150 && at(-red[0], -red[1])[0] < 60, `${rot} ${at(red[0], red[1])}`);
+  }
 });

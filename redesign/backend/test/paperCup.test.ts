@@ -63,3 +63,10 @@ test('the logo faces us on the cup, and the print has it at the example’s plac
     assert.ok(at(42.5, 60)[0] < 160 && at(892.8, 1925)[0] < 160, 'L marks'); assert.ok(at(5, 990).every(v => v > 250), 'white paper');
   }
 });
+test('a turned design stays round its own middle on the cup, and covers the whole cup at any angle', () => {
+  const ink = { x: .1, y: .2, w: .5, h: .3 };
+  for (const s of SIZES) for (const rot of [0, 45, 90, -100, 180]) {
+    const c = PAPER_CUPS[s], f = cupFill(c, 800, 500, ink, rot), b = cupPlace(c, 800, 500, ink, f.zoom, f.dx, f.dy, rot); assert.ok(cupCovers(c, b, rot) && Math.abs(b.x + b.w / 2 - c.w / 2) < 1e-6 && Math.abs(b.y + b.h / 2 - c.h / 2) < 1e-6, `${s} ${rot}`);
+    const p = cupPlace(c, 800, 500, ink, 1, 2, 3, rot), a = rot * Math.PI / 180, x = (ink.x + ink.w / 2 - .5) * p.w, y = (ink.y + ink.h / 2 - .5) * p.h; assert.ok(Math.hypot(p.x + p.w / 2 + x * Math.cos(a) - y * Math.sin(a) - c.logo.x - 2, p.y + p.h / 2 + x * Math.sin(a) + y * Math.cos(a) - c.logo.y - 3) < 1e-6);
+  }
+});

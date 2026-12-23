@@ -55,7 +55,7 @@ async function makeFace(s: CardSpec, raw: Buffer, name: string, plan: FacePlan |
     const px = await pixels(image); stripFlat(px.data, p.strip);
     image = await (await import('sharp')).default(px.data, { raw: { width: px.w, height: px.h, channels: 4 } }).png({ compressionLevel: 3 }).toBuffer();
   }
-  return { face: { image, x: p.x, y: p.y, w: p.w, h: p.h, background: p.bg }, dpi: o.vector ? null : Math.round(o.w / (p.w / 25.4)) };
+  return { face: { image, x: p.x, y: p.y, w: p.w, h: p.h, background: p.bg, rot: p.rot }, dpi: o.vector ? null : Math.round(o.w / (p.w / 25.4)) };
 }
 
 export type CardPrepResult = { status: 'made'; files: string[]; sheets: number; perSheet: number; approved: boolean } | { status: 'skipped' | 'failed'; reason: string };

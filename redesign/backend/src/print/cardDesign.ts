@@ -59,7 +59,7 @@ export const safeTransform = (s: CardSpec) => `translate(${CARD_SAFE} ${CARD_SAF
  * One side as the customer approved it, stored with the order line: the picture's place in mm from the top left corner of the finished card, the
  * colour around it, and (when the design's own flat background was recoloured) the old background colour to take out. `page`: which page of a PDF.
  */
-export type FacePlan = { x: number; y: number; w: number; h: number; bg: string; strip?: string; page?: number; /** the square box: a small motif repeated along the narrow sides */ tile?: boolean; /** only this part of the file, as shares of its width and height: x, y, w, h */ crop?: [number, number, number, number]; /** the square box: the file is the whole strip of the sleeve */ flat?: boolean; /** boxes: turned clockwise round the middle of its rectangle, degrees */ rot?: number };
+export type FacePlan = { x: number; y: number; w: number; h: number; bg: string; strip?: string; page?: number; /** the square box: a small motif repeated along the narrow sides */ tile?: boolean; /** only this part of the file, as shares of its width and height: x, y, w, h */ crop?: [number, number, number, number]; /** the square box: the file is the whole strip of the sleeve */ flat?: boolean; /** turned clockwise round the middle of its rectangle, degrees */ rot?: number };
 /** `same`: the back is printed from the front's file. */
 export type CardDesign = { front: FacePlan; back?: FacePlan & { same?: boolean }; approved: true; /** a custom shape: the cut line that was approved, mm */ cut?: P[]; /** the square box: the design of its two narrow sides, */ sides?: FacePlan & { same?: boolean }; /** a background under everything on the sleeve, */ base?: FacePlan & { same?: boolean }; /** the colour of the inner tray, and how the design reads on it */ tray?: string; turn?: 0 | 1 };
 
@@ -104,10 +104,20 @@ export function stripFlat(d: Uint8ClampedArray | Uint8Array, colour: string) {
   }
 }
 
+/** A design turned clockwise by `rot` degrees round its own middle: a point of it, how large it must be to cover W x H, how large it may be to fit in W x H, and whether it covers a rectangle. */
+export const spin = (x: number, y: number, rot = 0): P => { const a = rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; };
+const lean = (rot: number) => [Math.abs(Math.cos(rot * Math.PI / 180)), Math.abs(Math.sin(rot * Math.PI / 180))];
+export const coverScale = (W: number, H: number, iw: number, ih: number, rot = 0) => { const [c, s] = lean(rot); return Math.max((W * c + H * s) / iw, (W * s + H * c) / ih); };
+export const fitScale = (W: number, H: number, iw: number, ih: number, rot = 0) => { const [c, s] = lean(rot); return Math.min(W / (iw * c + ih * s), H / (iw * s + ih * c)); };
+export const coversArea = (b: { x: number; y: number; w: number; h: number }, rot: number, x0: number, y0: number, x1: number, y1: number, e = 0.05) =>
+  [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].every(([x, y]) => { const [u, v] = spin(x - b.x - b.w / 2, y - b.y - b.h / 2, -rot); return Math.abs(u) <= b.w / 2 + e && Math.abs(v) <= b.h / 2 + e; });
+
 /** Zoom 1 = the design just covers the card and its bleed. */
 const cover = (s: CardSpec, iw: number, ih: number) => Math.max((s.w + 2 * s.bleed) / iw, (s.h + 2 * s.bleed) / ih);
 /** The zoom at which the whole design sits inside the safe area. */
-export const fitZoom = (s: CardSpec, iw: number, ih: number) => { const r = room(s); return Math.min(r.w / iw, r.h / ih) / cover(s, iw, ih); };
+export const fitZoom = (s: CardSpec, iw: number, ih: number, rot = 0) => { const r = room(s); return fitScale(r.w, r.h, iw, ih, rot) / cover(s, iw, ih); };
+/** The zoom at which the turned design still covers the card: 1 when it is straight. */
+export const fillZoom = (s: CardSpec, iw: number, ih: number, rot = 0) => coverScale(s.w + 2 * s.bleed, s.h + 2 * s.bleed, iw, ih, rot) / cover(s, iw, ih);
 /** The rectangle a whole design fits in, and how far its centre is from the card's centre: a star or a heart holds much less than its size. */
 function room(s: CardSpec) {
   const part: Partial<Record<CardShape, [number, number, number]>> = { oval: [.68, .68, 0], hexagon: [.68, .58, 0], heart: [.66, .5, -.07], star: [.42, .36, .06], triangle: [.46, .46, .22], custom: [.6, .6, 0] }, p = part[s.shape];
@@ -119,6 +129,6 @@ export function place(s: CardSpec, iw: number, ih: number, zoom: number, dx = 0,
   const k = cover(s, iw, ih) * zoom, w = iw * k, h = ih * k;
   return { x: s.w / 2 + dx - w / 2, y: s.h / 2 + dy - h / 2, w, h };
 }
-export const covers = (s: CardSpec, b: { x: number; y: number; w: number; h: number }) => b.x <= -s.bleed + 0.05 && b.y <= -s.bleed + 0.05 && b.x + b.w >= s.w + s.bleed - 0.05 && b.y + b.h >= s.h + s.bleed - 0.05;
+export const covers = (s: CardSpec, b: { x: number; y: number; w: number; h: number }, rot = 0) => coversArea(b, rot, -s.bleed, -s.bleed, s.w + s.bleed, s.h + s.bleed);
 /** Where a design goes when nobody placed it: whole and inside the safe area over its own background colour, or covering the card when its edges are a picture. */
 export const startZoom = (s: CardSpec, e: Edge, iw: number, ih: number) => (e.even >= 0.7 ? fitZoom(s, iw, ih) : 1);

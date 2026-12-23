@@ -95,7 +95,7 @@ const email = z.string().max(400).transform(visible).pipe(z.string().trim().toLo
 const latinDigits = (v: string) => v.replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/[\u06f0-\u06f9]/g, c => String(c.charCodeAt(0) - 0x6f0));
 const phone = z.string().trim().max(30).transform(latinDigits);
 const mm = z.number().finite().min(-2000).max(4000), hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
-const cupFace = z.object({ w: z.number().min(0.2).max(5), h: z.number().min(0.1).max(5), x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), same: z.boolean().optional() }).strict();
+const cupFace = z.object({ w: z.number().min(0.2).max(5), h: z.number().min(0.1).max(5), x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), rot: z.number().finite().min(-360).max(360).optional(), same: z.boolean().optional() }).strict();
 const facePlan = z.object({ x: mm, y: mm, w: z.number().positive().max(4000), h: z.number().positive().max(4000), bg: hex, strip: hex.optional(), page: z.number().int().min(1).max(50).optional(), tile: z.boolean().optional(), rot: z.number().finite().min(-360).max(360).optional(), flat: z.boolean().optional(),
   crop: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0.01).max(1), z.number().min(0.01).max(1)]).refine(c => c[0] + c[2] <= 1.001 && c[1] + c[3] <= 1.001, 'Outside the file').optional() }).strict();
 const line = z.object({

@@ -3,7 +3,7 @@
  * Pure functions with no Node modules, so the product page, the proof and the print file all show the same thing.
  * Millimetres, y downwards, from the top left corner of the upright cut line. Outlines come from the shop's own cut files.
  */
-import type { Edge, FacePlan, P, Pixels } from './cardDesign.ts';
+import { coverScale, coversArea, spin, type Edge, type FacePlan, type P, type Pixels } from './cardDesign.ts';
 
 export type CupSize = '8oz' | '4oz';
 type Arc = [number, number, number];   // centre x, centre y, radius
@@ -47,19 +47,20 @@ export function inkBox({ data: d, w, h }: Pixels, edge: Edge): Ink {
   return r < 0 ? { x: 0, y: 0, w: 1, h: 1 } : { x: l / w, y: t / h, w: (r + 1 - l) / w, h: (b + 1 - t) / h };
 }
 
-/** Where a design of iw x ih goes. `zoom` 1 = the size of the example; `dx`, `dy`: how far its middle is from the example's place, mm. */
-export function cupPlace(c: PaperCup, iw: number, ih: number, ink: Ink, zoom: number, dx = 0, dy = 0) {
+/** Where a design of iw x ih goes. `zoom` 1 = the size of the example; `dx`, `dy`: how far its middle is from the example's place, mm; `rot`: turned clockwise round that middle. The rectangle is the design before it is turned, and turns round its own middle. */
+export function cupPlace(c: PaperCup, iw: number, ih: number, ink: Ink, zoom: number, dx = 0, dy = 0, rot = 0) {
   const k = Math.min(c.logo.w / (iw * ink.w), c.logo.h / (ih * ink.h)) * zoom, w = iw * k, h = ih * k;
-  return { x: c.logo.x + dx - (ink.x + ink.w / 2) * w, y: c.logo.y + dy - (ink.y + ink.h / 2) * h, w, h };
+  const [ox, oy] = spin((0.5 - ink.x - ink.w / 2) * w, (0.5 - ink.y - ink.h / 2) * h, rot);   // from the middle of what is drawn to the middle of the file
+  return { x: c.logo.x + dx + ox - w / 2, y: c.logo.y + dy + oy - h / 2, w, h };
 }
 /** The zoom and place at which the whole file covers the paper, for a design drawn for the full cup. */
-export function cupFill(c: PaperCup, iw: number, ih: number, ink: Ink) {
-  const k = Math.max((c.w + 2 * c.bleed) / iw, (c.h + 2 * c.bleed) / ih), zoom = k / Math.min(c.logo.w / (iw * ink.w), c.logo.h / (ih * ink.h));
-  return { zoom, dx: c.w / 2 + (ink.x + ink.w / 2 - 0.5) * iw * k - c.logo.x, dy: c.h / 2 + (ink.y + ink.h / 2 - 0.5) * ih * k - c.logo.y };
+export function cupFill(c: PaperCup, iw: number, ih: number, ink: Ink, rot = 0) {
+  const k = coverScale(c.w + 2 * c.bleed, c.h + 2 * c.bleed, iw, ih, rot), [ox, oy] = spin((ink.x + ink.w / 2 - 0.5) * iw * k, (ink.y + ink.h / 2 - 0.5) * ih * k, rot), zoom = k / Math.min(c.logo.w / (iw * ink.w), c.logo.h / (ih * ink.h));
+  return { zoom, dx: c.w / 2 + ox - c.logo.x, dy: c.h / 2 + oy - c.logo.y };
 }
 /** A logo starts at the example's size in the middle; a picture that runs to its own edges starts over the whole cup. */
 export const cupStart = (c: PaperCup, e: Edge, iw: number, ih: number, ink: Ink) => (e.clear || e.even >= 0.7 ? { zoom: 1, dx: 0, dy: 0 } : cupFill(c, iw, ih, ink));
-export const cupCovers = (c: PaperCup, b: { x: number; y: number; w: number; h: number }) => b.x <= -c.bleed + 0.1 && b.y <= -c.bleed + 0.1 && b.x + b.w >= c.w + c.bleed - 0.1 && b.y + b.h >= c.h + c.bleed - 0.1;
+export const cupCovers = (c: PaperCup, b: { x: number; y: number; w: number; h: number }, rot = 0) => coversArea(b, rot, -c.bleed, -c.bleed, c.w + c.bleed, c.h + c.bleed, 0.1);
 export type CupPlan = FacePlan;
 
 /** Pixels per mm of the flat paper used for the picture of the cup. */

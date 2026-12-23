@@ -19,7 +19,7 @@ export const CARD_DPI = 300;
 const BLACK_L = 11.9, PT = 72 / 25.4;
 
 /** One side as approved: the picture's place in mm from the top left corner of the finished card, over a flat colour that runs to the bleed. */
-export type CardFace = { image: Buffer; x: number; y: number; w: number; h: number; background: string };
+export type CardFace = { image: Buffer; x: number; y: number; w: number; h: number; background: string; /** turned clockwise round the middle of its rectangle, degrees */ rot?: number };
 export class CardError extends Error {}
 
 export const n = (v: number) => (Math.round(v * 1000) / 1000).toString();
@@ -51,12 +51,19 @@ export async function facePixels(s: CardSpec, f: CardFace, icc: Buffer) {
   if (!(f.w > 0) || !(f.h > 0) || ![f.x, f.y].every(Number.isFinite)) throw new CardError('The design has no valid place on the card');
   const sharp = (await import('sharp')).default, px = (mm: number) => Math.round(mm / 25.4 * CARD_DPI);
   const W = px(s.w + 2 * s.bleed), H = px(s.h + 2 * s.bleed), full = { left: px(f.x + s.bleed), top: px(f.y + s.bleed), w: Math.max(1, px(f.w)), h: Math.max(1, px(f.h)) };
+  let image = f.image;
+  if (f.rot) {   // turned by the customer: drawn upright, turned, and set down by its middle
+    if (full.w * full.h > 60_000_000) throw new CardError('The design is enlarged too much');
+    const up = await sharp(image, { limitInputPixels: 400_000_000 }).rotate().toColourspace('srgb').ensureAlpha().resize(full.w, full.h, { fit: 'fill', kernel: 'lanczos3' }).png({ compressionLevel: 1 }).toBuffer();
+    const r = await sharp(up).rotate(f.rot, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png({ compressionLevel: 1 }).toBuffer({ resolveWithObject: true });
+    const mid = (mm: number) => mm / 25.4 * CARD_DPI; image = r.data; full.w = r.info.width; full.h = r.info.height; full.left = Math.round(mid(f.x + f.w / 2 + s.bleed) - full.w / 2); full.top = Math.round(mid(f.y + f.h / 2 + s.bleed) - full.h / 2);
+  }
   // only the part of the design that lands on the card is kept
   const L = Math.max(0, full.left), T = Math.max(0, full.top), R = Math.min(W, full.left + full.w), B = Math.min(H, full.top + full.h);
   const canvas = sharp({ create: { width: W, height: H, channels: 3, background: f.background } });
   if (R > L && B > T) {
     if (full.w * full.h > 200_000_000) throw new CardError('The design is enlarged too much');
-    const art = await sharp(f.image, { limitInputPixels: 400_000_000 }).rotate().toColourspace('srgb').resize(full.w, full.h, { fit: 'fill', kernel: 'lanczos3' }).extract({ left: L - full.left, top: T - full.top, width: R - L, height: B - T }).png({ compressionLevel: 1 }).toBuffer();
+    const art = await sharp(image, { limitInputPixels: 400_000_000 }).rotate().toColourspace('srgb').resize(full.w, full.h, { fit: 'fill', kernel: 'lanczos3' }).extract({ left: L - full.left, top: T - full.top, width: R - L, height: B - T }).png({ compressionLevel: 1 }).toBuffer();
     canvas.composite([{ input: art, left: L, top: T }]);
   }
   const rgb = await canvas.removeAlpha().raw().toBuffer(), conv = rgbToCmyk(icc, { blackL: BLACK_L }), out = Buffer.alloc(W * H * 4);

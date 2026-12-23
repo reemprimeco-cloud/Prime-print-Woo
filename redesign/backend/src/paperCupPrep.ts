@@ -42,7 +42,7 @@ export async function preparePaperCupFiles(pool: Pool, store: FileStore, itemId:
     }
     const pieces = it.qty * (it.wrap?.pieces ?? 50), base = safeName(`${it.number}_${it.id}_paper-cup-${size}_${pieces}`), dpi = o.vector ? null : Math.round(o.w / (p.w / 25.4));
     icc ??= Buffer.from(COATED_ICC_B64, 'base64');
-    const r = await makeCupSheet({ size, face: { image, x: p.x, y: p.y, w: p.w, h: p.h, background: p.bg }, pieces, icc, name: base });
+    const r = await makeCupSheet({ size, face: { image, x: p.x, y: p.y, w: p.w, h: p.h, background: p.bg, rot: p.rot }, pieces, icc, name: base });
     const meta = { sheet: '33 × 70', sheets: r.sheets, perSheet: r.perSheet, copies: pieces, sides: 1, approved, laterFiles: approved ? arts.filter(a => a.id > art!.id && !a.meta?.side).length : 0, dpi, lowResolution: dpi != null && dpi < CARD_MIN_DPI, sha256: [createHash('sha256').update(raw).digest('hex')] };
     const files = [
       { kind: 'print_pdf', name: `${base}.pdf`, mime: 'application/pdf', data: r.printPdf },

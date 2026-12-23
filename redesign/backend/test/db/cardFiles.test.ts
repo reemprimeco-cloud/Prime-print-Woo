@@ -155,6 +155,8 @@ test('a printed cup: a cut-out UV TIFF for each side at the approved size, and t
   assert.ok(at(710, 650)[2] > at(710, 650)[0] + 40 && at(710, 186)[2] > at(710, 186)[0] + 40, 'both stickers are on the cup'); assert.ok(Math.abs(at(300, 700)[2] - at(300, 700)[0]) < 12, 'the cup beside them stays white');
   const only = await buy({ inside: { w: 2, h: 0.4, x: 0.2, y: 0 }, approved: true }, [{ file: await art(1000, 200), side: 'back' }]); assert.deepEqual(only.f.map(x => x.meta!.face), ['inside', undefined]);
   const same = await buy({ outside: { w: 2, h: 2, x: 0, y: 0 }, inside: { w: 0.7, h: 0.7, x: 0, y: 0, same: true }, approved: true }, [{ file: await art(600, 600), side: 'front' }]); assert.equal(same.f.length, 3);
+  const spun = await buy({ outside: { w: 0.6, h: 3, x: 0, y: 0, rot: 90 }, approved: true }, [{ file: await art(1000, 200), side: 'front' }]);   // turned: the wide bar is printed standing up, still without its background
+  assert.deepEqual([spun.f[0].meta!.widthCm, Math.round(Number(spun.f[0].meta!.heightCm) * 10) / 10, spun.f.length], [0.6, 3, 2]);
   const later = await buy(undefined, [{ file: await art(600, 600) }]); assert.deepEqual(later.f.map(x => [x.kind, x.meta!.approved]), [['uv_tiff', undefined], ['proof', false]]);
   const busy = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="300" height="600" fill="#0a0"/><rect x="300" width="300" height="600" fill="#a00"/><rect y="400" width="600" height="200" fill="#00f"/></svg>')).png().toBuffer();
   const no = await buy(undefined, [{ file: busy }]); assert.equal(no.f.length, 0); assert.match(no.note!, /clear background/);

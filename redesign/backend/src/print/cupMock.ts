@@ -2,13 +2,16 @@
  * The customer's sticker on the shop's coffee cup photo: bent around the cup, outside on the front and inside on the far wall, with the cup's own
  * shading over it. Pure, so the product page and the proof the staff see are the same picture. Lengths are real centimetres on the cup (6.2 cm wide).
  */
-export type CupFace = { w: number; h: number; x: number; y: number; same?: boolean };
+/** `rot`: the sticker was turned clockwise by this many degrees; w and h are its size after that. */
+export type CupFace = { w: number; h: number; x: number; y: number; rot?: number; same?: boolean };
 export type CupDesign = { outside?: CupFace; inside?: CupFace; approved: true };
 export type CupSide = 'outside' | 'inside';
 type Pix = { data: Uint8ClampedArray | Uint8Array; w: number; h: number };
 
 export const CUP_PHOTO = { w: 720, h: 580 };         // the photo's own units; the file is twice as large
-const CM = 555 / 6.2, X0 = 355, OY = 250;  // photo units in 1 cm, the cup's axis, and how far down the original photo this crop starts
+/** Photo units in 1 cm. */
+export const CUP_CM = 555 / 6.2;
+const CM = CUP_CM, X0 = 355, OY = 250;  // photo units in 1 cm, the cup's axis, and how far down the original photo this crop starts
 /** Half the cup's width at each height, read from the photo. */
 const EDGE: [number, number][] = [[392, 262], [400, 257], [440, 246], [480, 238], [520, 230], [560, 220], [600, 206], [640, 190], [660, 179], [680, 166], [700, 151], [720, 130], [765, 112]];
 const RADIUS = Float32Array.from({ length: CUP_PHOTO.h + 1 }, (_, y) => {
@@ -21,6 +24,12 @@ const tilt = (y: number) => 0.19 + 0.16 * Math.min(1, Math.max(0, (y + OY - 395)
 const MID: Record<CupSide, number> = { outside: 575 - OY, inside: 343 - OY };
 export const CUP_ROOM: Record<CupSide, { h: number; x: number }> = { outside: { h: 3.2, x: 1.5 }, inside: { h: 0.9, x: 1.2 } };
 
+/** The part of a picture that has something on it. The page and the print file cut a turned sticker with it. */
+export function inkEdges(d: Uint8ClampedArray | Uint8Array, w: number, h: number) {
+  let l = w, t = h, r = -1, b = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 8) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y; }
+  return r < 0 ? null : { x: l, y: t, w: r - l + 1, h: b - t + 1 };
+}
 const r1 = (n: number) => Math.round(n * 10) / 10;
 /** Widths offered for a design of this proportion (width / height), cm. About 3 cm to start with. */
 export function cupWidths(side: CupSide, ratio: number) {

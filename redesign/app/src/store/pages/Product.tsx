@@ -191,7 +191,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
     if (isBag && bag && !bag.valid) { setErr(t('Check the bag size: it is outside the limits.', 'راجع مقاس الكيس، فهو خارج الحدود المسموحة.')); return; }
     if (!canAdd) {
       setErr(onCard || onBox ? cardArt?.error ?? '' : art === 'designer' ? t('Design it and approve it first, then add it to the cart.', 'صمّمه واعتمده أولاً، ثم أضفه إلى السلة.') : t('Upload your file first, or choose “Design it online” or “Send it later”.', 'ارفع ملفك أولاً، أو اختر «صمّمه أونلاين» أو «أرسله لاحقاً».'));
-      document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      window.setTimeout(() => document.getElementById(studio && art === 'upload' ? 'studio-err' : 'artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 60);
       return;
     }
     if (uvFile && uvBg === undefined) { setErr(''); setUvAsk(true); document.getElementById('uv-bg')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
@@ -220,10 +220,17 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const deemaHint = price.total >= DEEMA_MIN ? t(`Or 4 payments of ${money(price.total / 4)} with Deema, without interest.`, `أو 4 دفعات بقيمة ${money(price.total / 4)} مع ديما بدون فوائد.`) : t(`Orders of ${money(DEEMA_MIN)} or more can be split into 4 payments with Deema, without interest.`, `الطلبات من ${money(DEEMA_MIN)} فأكثر يمكن تقسيمها على 4 دفعات مع ديما بدون فوائد.`);
   const saleNote = price.total < price.was && <p className="sale-end"><Tag size={14} />{p.sale?.endsOn ? t(`Sale ends ${date(`${p.sale.endsOn}T12:00:00Z`)}`, `ينتهي العرض ${date(`${p.sale.endsOn}T12:00:00Z`)}`) : t('On sale now', 'عرض خاص الآن')}</p>;
 
+  const studio = !noFile && modes.includes('upload') && !!(p.cup || p.wrap || p.box || cardSize);   // the design is shown on the product, in a wide part of its own under the options
+  const help = kind !== 'digital' && <div className="pdp-help">
+            {!quoteMode && <p className="small muted only-m">{deemaHint}</p>}
+            {!quoteMode && <div className="quote-row"><span><b>{bigJob ? t('Want to talk numbers first?', 'تريد التأكد من السعر أولاً؟') : t('Another size or a large quantity?', 'مقاس آخر أو كمية كبيرة؟')}</b><small className="muted">{t('We email you a price with a link to pay here.', 'نرسل لك السعر على الإيميل مع رابط للدفع هنا.')}</small></span><QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn ghost sm">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton></div>}
+            <Faq show={['ready', 'file', 'proof', 'pay']} />
+          </div>;
+
   return (
     <div className="wrap page">
       <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to="shop">{t('Shop', 'المتجر')}</A>{trail.map(c => <span key={c.id} className="crumb"><span>/</span> <A to={`shop/${c.id}`}>{tx(c.name)}</A></span>)}<span>/</span><span>{tx(p.name)}</span></nav>
-      <div className="pdp">
+      <div className={`pdp ${studio ? 'studio' : ''}`}>
         <div className="pdp-media"><Gallery images={[...new Set([...designImages, ...p.images, ...valueImages])]} name={tx(p.name)} focus={chosenImage} /><SaleBubble p={p} /></div>
 
         <div className="pdp-main">
@@ -357,10 +364,6 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               </div>
 
               {uvFile && <UvBackground id="uv-bg" value={uvBg} missing={uvAsk && uvBg === undefined} onChange={setUvBg} />}
-              {p.cup && modes.includes('upload') && <div hidden={art !== 'upload'}><CupPreview key={p.id} onChange={a => { setCupArt(a); if (a.ready) setErr(''); }} /></div>}
-              {p.wrap && modes.includes('upload') && <div hidden={art !== 'upload'}><PaperCupPreview key={p.id} size={p.wrap.size} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
-              {p.box && modes.includes('upload') && <div hidden={art !== 'upload'}><BoxPreview key={p.id} kind={p.box} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
-              {cardSize && modes.includes('upload') && <div hidden={art !== 'upload'}><CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} /></div>}
               <AnimatePresence mode="wait" initial={false}>
                 {art === 'upload' && !cardSize && !p.cup && !p.wrap && !p.box && (
                   <motion.div key="up" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
@@ -419,16 +422,22 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
                   </motion.div>
                 )}
               </AnimatePresence>
-              {err && <p className="field-err" role="alert"><AlertCircle size={15} />{err}</p>}
+              {err && !(studio && art === 'upload') && <p className="field-err" role="alert"><AlertCircle size={15} />{err}</p>}
             </div>}
           </div>
 
-          {kind !== 'digital' && <div className="pdp-help">
-            {!quoteMode && <p className="small muted only-m">{deemaHint}</p>}
-            {!quoteMode && <div className="quote-row"><span><b>{bigJob ? t('Want to talk numbers first?', 'تريد التأكد من السعر أولاً؟') : t('Another size or a large quantity?', 'مقاس آخر أو كمية كبيرة؟')}</b><small className="muted">{t('We email you a price with a link to pay here.', 'نرسل لك السعر على الإيميل مع رابط للدفع هنا.')}</small></span><QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn ghost sm">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton></div>}
-            <Faq show={['ready', 'file', 'proof', 'pay']} />
-          </div>}
+          {!studio && help}
         </div>
+
+        {studio && <section className="pdp-studio" id="studio" hidden={art !== 'upload'} aria-label={t('Your design on the product', 'تصميمك على المنتج')}>
+          <h2>{t('See your design on the product', 'شاهد تصميمك على المنتج')}</h2>
+          {p.cup && <CupPreview key={p.id} onChange={a => { setCupArt(a); if (a.ready) setErr(''); }} />}
+          {p.wrap && <PaperCupPreview key={p.id} size={p.wrap.size} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
+          {p.box && <BoxPreview key={p.id} kind={p.box} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
+          {cardSize && <CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
+          {err && art === 'upload' && <p className="field-err" id="studio-err" role="alert"><AlertCircle size={15} />{err}</p>}
+        </section>}
+        {studio && help}
 
         <aside className="pdp-buy">
           <div className="buy-card">
@@ -449,7 +458,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             {quoteMode
               ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary block lg">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
               : <>
-                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design and approve first', 'صمّم واعتمد أولاً') : (onCard && cardArt?.uploadId) || (onCup && cupArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
+                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design and approve first', 'صمّم واعتمد أولاً') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
               </>}
             {bigJob && <QuoteButton p={p} line={quoteLine} spec={specTxt}>{t('Ask for a quote first', 'اطلب عرض سعر أولاً')}</QuoteButton>}
             {!quoteMode && kind !== 'digital' && price.total < DEEMA_MIN && <p className="xsmall muted">{deemaHint}</p>}
@@ -469,7 +478,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
         <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <>{price.total < price.was && <s className="num was">{money(price.was, { bare: true })}</s>}<Price value={price.total} className="bb-price" /></>}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         {quoteMode
           ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
-          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : (onCard && cardArt?.uploadId) || (onCup && cupArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : t('Upload file', 'ارفع الملف')}</button>}
+          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : t('Upload file', 'ارفع الملف')}</button>}
       </div>
 
       <section className="sec">

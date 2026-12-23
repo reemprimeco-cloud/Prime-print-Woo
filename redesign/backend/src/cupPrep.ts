@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { safeName, type FileStore } from './storage.ts';
 import { pdfPagePng, PdfError } from './pdfRaster.ts';
 import { makeUvTiff, UV_MARGIN_MM, UV_SOURCE_EXT, uvCutout, UvTiffError } from './uvTiff.ts';
-import { cupWidths, renderCup, type CupDesign, type CupFace, type CupSide } from './print/cupMock.ts';
+import { cupWidths, inkEdges, renderCup, type CupDesign, type CupFace, type CupSide } from './print/cupMock.ts';
 import { PRESS_ICC_B64 } from './data/pressIcc.ts';
 import { CUP_PHOTO_B64 } from './data/cupPhoto.ts';
 
@@ -24,6 +24,13 @@ async function picture(raw: Buffer, name: string): Promise<{ png: Buffer; vector
 export async function cupPreview(raw: Buffer, name: string) {
   const p = await picture(raw, name), c = await uvCutout(p.png, { icc: icc() }).catch(e => { throw e instanceof UvTiffError ? e : new UvTiffError('UNREADABLE', 'The picture could not be opened'); });
   return { vector: p.vector, w: c.w, h: c.h, clear: c.clear, image: `data:image/webp;base64,${(await c.image.webp({ quality: 92, alphaQuality: 100 }).toBuffer()).toString('base64')}` };
+}
+
+/** The sticker turned by the customer, without its background, and cut to its new edges. */
+async function turned(image: import('sharp').Sharp, rot: number) {
+  const sharp = (await import('sharp')).default, up = await image.ensureAlpha().png({ compressionLevel: 1 }).toBuffer(), r = await sharp(up).rotate(rot, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).raw().toBuffer({ resolveWithObject: true });
+  const b = inkEdges(r.data, r.info.width, r.info.height); if (!b) throw new UvTiffError('EMPTY', 'The picture is empty');
+  return { w: b.w, h: b.h, png: await sharp(r.data, { raw: { width: r.info.width, height: r.info.height, channels: 4 } }).extract({ left: b.x, top: b.y, width: b.w, height: b.h }).png({ compressionLevel: 1 }).toBuffer() };
 }
 
 export type CupPrepResult = { status: 'made'; files: string[]; approved: boolean } | { status: 'skipped' | 'failed'; reason: string };
@@ -58,10 +65,10 @@ export async function prepareCupFiles(pool: Pool, store: FileStore, itemId: numb
     const files: { kind: string; name: string; mime: string; data: Buffer; source: number; meta: Record<string, unknown> }[] = [], shown: Parameters<typeof renderCup>[1] = [];
     for (const f of faces) {
       const raw = await store.read(f.art.storage_key, MAX_SOURCE_BYTES); if (!raw) throw new UvTiffError('MISSING', 'The artwork is missing or larger than 60 MB');
-      const p = await picture(raw, f.art.original_name), c = await uvCutout(p.png, { icc: icc() }), ratio = c.w / c.h, w = f.face?.w ?? cupWidths(f.side, ratio).start, face = f.face ?? { w, h: w / ratio, x: 0, y: 0 };
-      const t = await makeUvTiff(p.png, { widthCm: face.w, heightCm: face.w / ratio * 1.02, icc: icc() });   // the width decides; the height follows the design
+      const p = await picture(raw, f.art.original_name), c = await uvCutout(p.png, { icc: icc(), max: f.face?.rot ? 2400 : undefined }), spun = f.face?.rot && c.clear ? await turned(c.image.clone(), f.face.rot) : null, ratio = spun ? spun.w / spun.h : c.w / c.h, w = f.face?.w ?? cupWidths(f.side, ratio).start, face = f.face ?? { w, h: w / ratio, x: 0, y: 0 };
+      const t = await makeUvTiff(spun?.png ?? p.png, { widthCm: face.w, heightCm: face.w / ratio * 1.02, icc: icc() });   // the width decides; the height follows the design
       if (!c.clear) throw new UvTiffError('BACKGROUND', 'The background could not be taken out: ask for a PNG with a clear background');
-      const px = await c.image.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      const px = await (spun ? sharp(spun.png) : c.image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       shown.push({ side: f.side, face: { ...face, h: face.w / ratio }, art: { data: px.data, w: px.info.width, h: px.info.height } });
       files.push({ kind: 'uv_tiff', name: `${base}_${f.side}_${t.widthCm.toFixed(1)}x${t.heightCm.toFixed(1)}cm_x${copies}_UV_Transparent.tif`, mime: 'image/tiff', data: t.tiff, source: f.art.id,
         meta: { face: f.side, copies, widthCm: Number(t.widthCm.toFixed(2)), heightCm: Number(t.heightCm.toFixed(2)), marginMm: UV_MARGIN_MM, sourceDpi: p.vector ? undefined : t.sourceDpi, lowResolution: !p.vector && t.sourceDpi < 150, hadTransparency: t.hadTransparency, backgroundRemoved: t.backgroundRemoved, background: false } });

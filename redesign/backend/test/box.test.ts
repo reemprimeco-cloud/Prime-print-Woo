@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { BOXES, boxFill, boxPlace, boxSpots, boxStart, clipOf, holds, onSheet, shareOut, type BoxSide, type BoxTurn } from '../src/print/box.ts';
-import { BOX_LOOKS, boxLook, renderBox, sleeveSize, BOX_FLAT } from '../src/print/box3d.ts';
+import { BOXES, boxFill, boxPlace, boxSpots, boxStart, clipOf, holds, onSheet, shareOut, type BoxSide, type BoxTurn, boxFrame } from '../src/print/box.ts';
+import { coversArea } from '../src/print/cardDesign.ts';
+import { BOX_LOOKS, boxLook, renderBox, sleeveSize, BOX_FLAT, boxHit } from '../src/print/box3d.ts';
 import { boxDxf, boxEps, makeBoxSheet } from '../src/print/boxSheet.ts';
 import { COATED_ICC_B64 } from '../src/data/coatedIcc.ts';
 
@@ -67,7 +68,7 @@ test('one file is shared out: the shop’s sheet, a sleeve strip, a logo with it
   assert.equal(shareOut(KINDS[0], await px(400, 300, ''), busy).kind, 'photo');
 });
 test('the giveaway box is the long box’s construction at 10 x 14 x 4.6 cm: the tray fits the sleeve, and its front wall has the ribbon slot', () => {
-  const M = KINDS[2]; assert.deepEqual([M.a, M.b, M.h, M.front.w, M.front.h, M.left.w], [100, 140, 46, 100, 140, 46]); assert.ok(M.ta < M.a && M.tb < M.b && M.wall < M.h);
+  const M = KINDS[2]; assert.deepEqual([M.a, M.b, M.h, M.front.w, M.front.h, M.left.w], [100, 140, 46, 100, 140, 46]); assert.ok(M.ta < M.a && M.tb < M.b && M.wall < M.h); assert.deepEqual([M.rim, M.ta - 2 * M.rim, M.tb - 2 * M.rim], [15, 69, 109]);   // the wall of the drawer is 1.5 cm
   const pts = (d: string) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])]), cut = pts(M.cut); assert.ok(cut.every(([x, y]) => x > 5 && x < 325 && y > 36 && y < 664), 'inside the sheet and clear of the marks');
   for (const d of [M.cut, M.crease]) assert.equal((d.match(/[MLC]/g) ?? []).length, ((d === M.cut ? BOXES['bukhour-rect'].cut + 'MLLLL' : BOXES['bukhour-rect'].crease).match(/[MLC]/g) ?? []).length);   // every line of the approved die is there
   const [p, q] = M.cut.slice(M.cut.lastIndexOf('M') + 1).split('L').map(v => v.split(' ').map(Number)); assert.ok(Math.abs(q[0] - p[0] - 18) < 1e-6 && Math.abs((p[0] + q[0]) / 2 - 165) < 1e-6);
@@ -80,5 +81,17 @@ test('a turned design keeps its middle, and prints turned the same way on every 
   for (const [rot, red, blue] of [[0, [0, -d], [0, d]], [90, [d, 0], [-d, 0]], [180, [0, d], [0, -d]], [45, [d * .707, -d * .707], [-d * .707, d * .707]]] as const) {
     const r = await makeBoxSheet({ model: M, arts: [{ side: 'front', image: bar, at: { ...at, rot } }], bg: '#ffffff', tray: '#ffffff', turn: 1, icc, name: 'x', qty: 50 }), p = await pdfPagePng(r.printPdf, 990, {}), im = await sharp(p.png).removeAlpha().raw().toBuffer({ resolveWithObject: true }), px = ([x, y]: readonly [number, number]) => { const o = (Math.round((cy + y) * 3) * im.info.width + Math.round((cx + x) * 3)) * 3; return [...im.data.subarray(o, o + 3)]; };
     assert.ok(px(red)[0] > px(red)[2] + 60 && px(blue)[2] > px(blue)[0] + 40, `${rot} ${px(red)} ${px(blue)}`);
+  }
+});
+test('a box filled with a turned design is covered to its bleed', () => {
+  for (const M of KINDS) for (const turn of TURNS) for (const side of ['front', 'back', 'sides'] as const) for (const rot of [0, 60, 90, 180]) {
+    const f = boxFill(M, side, turn, 'face', 800, 500, ALL, rot), p = boxPlace(M, side, turn, 800, 500, ALL, f.zoom, f.dx, f.dy, rot), r = boxFrame(M, side === 'sides' ? 'left' : side, turn); assert.ok(coversArea(p, rot, 0, -4, r.w, r.h + 4) || coversArea(p, rot, -4, 0, r.w + 4, r.h), `${M.kind} ${side} ${turn} ${rot}`);
+  }
+});
+test('a finger on the picture of the box finds the place on the sheet under it', () => {
+  for (const M of KINDS) for (const turn of TURNS) for (const [look, face] of [['open', M.front], ['front', M.front], ['back', M.back]] as const) {
+    const v = boxLook(look, turn); let n = 0; const near = { d: 1e9, x: 0, y: 0 };
+    for (let i = 1; i < 40; i++) for (let j = 1; j < 40; j++) { const p = boxHit(M, v, i / 40, j / 40); if (!p) continue; const c = M.sleeve; assert.ok(p.x >= c.x - .1 && p.x <= c.x + c.w + .1 && p.y >= c.y - .1 && p.y <= c.y + c.h + .1); if (p.x < face.x || p.x > face.x + face.w) continue; n++; const d = Math.hypot(p.x - face.x - face.w / 2, p.y - face.y - face.h / 2); if (d < near.d) Object.assign(near, { d, x: i / 40, y: j / 40 }); }
+    assert.ok(n > 100 && near.d < 8, `${M.kind} ${turn} ${look} ${n} ${near.d}`); assert.equal(boxHit(M, v, 0.01, 0.01), null);
   }
 });

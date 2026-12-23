@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { AlertCircle, AlignCenterHorizontal, AlignCenterVertical, Check, Info, Palette, Repeat, RotateCw, Upload } from 'lucide-react';
+import { AlertCircle, AlignCenterHorizontal, AlignCenterVertical, Check, Info, Palette, Repeat, RotateCw, Upload, FileUp, Maximize2, Move } from 'lucide-react';
 import { api } from '../shared/api';
 import { useLang } from '../shared/i18n';
-import { CARD_GOOD_DPI, CARD_MIN_DPI, toRgb, type FacePlan } from '../../../backend/src/print/cardDesign.ts';
-import { BOXES, boxFill, boxFrame, boxPlace, boxSpots, boxStart, clipOf, inkBox, shareOut, type BoxKind, type BoxModel, type BoxSide, type BoxTurn, type Ink } from '../../../backend/src/print/box.ts';
-import { BOX_FLAT, BOX_LOOKS, boxLook, renderBox, sleeveSize, type BoxLook, type BoxView } from '../../../backend/src/print/box3d.ts';
+import { CARD_GOOD_DPI, CARD_MIN_DPI, spin, toRgb, type FacePlan } from '../../../backend/src/print/cardDesign.ts';
+import { BOXES, boxFill, boxFrame, boxPlace, boxSpots, boxStart, clipOf, facesOf, inkBox, shareOut, type BoxFace, type BoxKind, type BoxModel, type BoxSide, type BoxTurn, type Ink } from '../../../backend/src/print/box.ts';
+import { boxHit, BOX_FLAT, BOX_LOOKS, boxLook, renderBox, sleeveSize, type BoxLook, type BoxView } from '../../../backend/src/print/box3d.ts';
 import { TYPES, drop, extOf, read, type Art, type CardArt } from './CardPreview';
 import { picture, pixels } from './PaperCupPreview';
 import { limitLabel, UPLOAD_MAX_MB } from './uploadArtwork';
 import { beginUpload, UploadBar, useUploads } from './uploads';
+import { HandHint, Stage, Tools } from './Studio';
+import { Turn } from './Turn';
 import { Segmented } from './ui';
 
 type Design = { file: File; uploadId: string; art?: Art; ink: Ink; full?: HTMLImageElement; clear?: HTMLImageElement; asked?: boolean; error?: boolean; zoom: number; dx: number; dy: number; /** turned clockwise, degrees */ rot: number; tile: boolean; /** one file shared out: the page and the part of it that this face takes */ page?: number; crop?: Ink; shared?: boolean };
 type Opened = Partial<Design>;
-const LOCAL = ['png', 'jpg', 'jpeg'], SIDES: BoxSide[] = ['base', 'front', 'sides', 'back'], W = 800, H = 640;
+const LOCAL = ['png', 'jpg', 'jpeg'], SIDES: BoxSide[] = ['base', 'front', 'sides', 'back'], [W, H] = matchMedia('(min-width: 901px)').matches ? [1100, 880] : [800, 640];
 const LOOK_OF: Record<BoxSide, BoxLook> = { base: 'open', front: 'open', sides: 'side1', back: 'back' };
 
 async function open(M: BoxModel, side: BoxSide, turn: BoxTurn, src: string, real?: { w: number; h: number; vector: boolean; pages: number }): Promise<Opened> {
@@ -46,7 +48,7 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
   const [ok, setOk] = useState(false);
   const [err, setErr] = useState('');
   const input = useRef<HTMLInputElement>(null), box = useRef<HTMLCanvasElement>(null), flat = useRef<HTMLCanvasElement>(null), strip = useRef<HTMLCanvasElement | null>(null), small = useRef<HTMLCanvasElement | null>(null);
-  const drag = useRef<{ x: number; y: number; az: number; el: number } | null>(null), slow = useRef(false), latest = useRef(all); latest.current = all;
+  const drag = useRef<{ x: number; y: number; az: number; el: number; grab?: { face: BoxFace; u: number; v: number; dx: number; dy: number } } | null>(null), slow = useRef(false), latest = useRef(all); latest.current = all;
   const get = useUploads(), d = all[on], art = d?.art, up = d && get(d.uploadId), front = all.front?.art, main = front ?? all.base?.art;
   const paper = bg !== 'auto' ? bg : main ? main.edge.c : '#ffffff', inner = tray !== 'auto' ? tray : all.base?.art ? all.base.art.edge.c : paper, over = !!all.base?.art;
   useEffect(() => () => { for (const k of SIDES) drop(latest.current[k]?.art); }, []);
@@ -141,9 +143,21 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
     for (const [p, l] of [[M.back, t('Back', 'الظهر')], [M.left, t('Side', 'الجانب')], [M.front, t('Front', 'الوجه')], [M.right, t('Side', 'الجانب')]] as const) name(p.x + p.w / 2, S.y - 4, l); name(M.trayAt[0], M.trayAt[1], t('Inner tray', 'الدرج الداخلي'));
   }, [drawn, inner, show, t, M]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Where the finger or the mouse is, in the frame of the part being edited: mm from its corner. */
+  const under = (e: PointerEvent<HTMLCanvasElement>, only?: BoxFace) => {
+    const r = e.currentTarget.getBoundingClientRect(), p = boxHit(M, view, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); if (!p) return null;
+    const face = only ?? facesOf(on).find(f => { const c = clipOf(M, f); return p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h; }); if (!face) return null;
+    const { m } = boxFrame(M, face, turn); return { face, u: m[0] * (p.x - m[4]) + m[1] * (p.y - m[5]), v: m[2] * (p.x - m[4]) + m[3] * (p.y - m[5]) };
+  };
+  const press = (e: PointerEvent<HTMLCanvasElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId); const h = d?.art ? under(e) : null, pad = e.pointerType === 'mouse' ? 1 : 5;
+    const grab = h && on !== 'base' && boxSpots(M, on, turn, planOf(on, d!)).some(({ face, at: s }) => { if (face !== h.face) return false; const k = d!.tile ? WHOLE : d!.ink, [a, b] = spin(h.u - s.x - s.w / 2, h.v - s.y - s.h / 2, -d!.rot), x = a / s.w + .5, y = b / s.h + .5; return x >= k.x - pad / s.w && x <= k.x + k.w + pad / s.w && y >= k.y - pad / s.h && y <= k.y + k.h + pad / s.h; });
+    drag.current = { x: e.clientX, y: e.clientY, az: view.az, el: view.el, ...(grab ? { grab: { ...h, dx: d!.dx, dy: d!.dy } } : {}) };
+  };
   const turnBox = (e: PointerEvent<HTMLCanvasElement>) => {
-    const f = drag.current; if (!f) return; const k = 260 / e.currentTarget.getBoundingClientRect().width;
-    setLook(''); setView(v => ({ ...v, az: f.az - (e.clientX - f.x) * k, el: e.pointerType === 'mouse' ? Math.min(80, Math.max(10, f.el + (e.clientY - f.y) * k * .7)) : v.el }));
+    const f = drag.current; if (!f) return;
+    if (f.grab) { const h = under(e, f.grab.face); if (h) { const fr0 = boxFrame(M, f.grab.face, turn), c = (n: number, m: number) => { const k = Math.min(m, Math.max(-m, n)); return Math.abs(k) < 0.8 ? 0 : Math.round(k * 4) / 4; }; patch({ dx: c(f.grab.dx + h.u - f.grab.u, fr0.w / 2), dy: c(f.grab.dy + h.v - f.grab.v, fr0.h / 2) }); } return; }
+    const k = 260 / e.currentTarget.getBoundingClientRect().width; setLook(''); setView(v => ({ ...v, az: f.az - (e.clientX - f.x) * k, el: Math.min(80, Math.max(10, f.el + (e.clientY - f.y) * k * .7)) }));
   };
   const box1 = d && art ? boxPlace(M, on, turn, art.w, art.h, d.ink, d.zoom, d.dx, d.dy, d.rot) : null;
   const dpiOf = (k: BoxSide, x: Design) => (x.art!.vector ? null : Math.round(x.art!.w / (boxPlace(M, k, turn, x.art!.w, x.art!.h, x.ink, x.zoom).w / 25.4)));
@@ -158,10 +172,10 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
   }, [all, ok, can, error, inner, turn, planOf]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const patch = (p: Partial<Design>) => { setOk(false); setAll(s => (s[on] ? { ...s, [on]: { ...s[on]!, ...p } } : s)); };
-  const fills = useMemo(() => (art && d ? { face: boxFill(M, on, turn, 'face', art.w, art.h, d.ink), sleeve: boxFill(M, on, turn, 'sleeve', art.w, art.h, d.ink) } : null), [art, d?.ink, on, turn]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const near = (a: number, b: number) => Math.abs(a - b) < 0.02, at = (p: { zoom: number; dx: number; dy: number }, tile = false) => !!d && d.tile === tile && !d.rot && near(d.zoom, p.zoom) && near(d.dx, p.dx) && near(d.dy, p.dy), middle = { zoom: 1, dx: 0, dy: 0 };
+  const fills = useMemo(() => (art && d ? { face: boxFill(M, on, turn, 'face', art.w, art.h, d.ink, d.rot), sleeve: boxFill(M, on, turn, 'sleeve', art.w, art.h, d.ink, d.rot) } : null), [art, d?.ink, d?.rot, on, turn]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.02, at = (p: { zoom: number; dx: number; dy: number }, tile = false) => !!d && d.tile === tile && near(d.zoom, p.zoom) && near(d.dx, p.dx) && near(d.dy, p.dy), middle = { zoom: 1, dx: 0, dy: 0 };
   const flip = () => { const n: BoxTurn = turn ? 0 : 1; setOk(false); setTurn(n); see(look || 'open', n);   // a design that covers a face covers it again the other way round
-    setAll(s => Object.fromEntries(SIDES.flatMap(k => { const x = s[k]; if (!x) return []; if (!x.art || k === 'sides' || k === 'base') return [[k, x]]; const is = (['face', 'sleeve'] as const).find(w => { const f = boxFill(M, k, turn, w, x.art!.w, x.art!.h, x.ink); return near(f.zoom, x.zoom) && near(f.dx, x.dx) && near(f.dy, x.dy); }); return [[k, is ? { ...x, ...boxFill(M, k, n, is, x.art.w, x.art.h, x.ink) } : { ...x, dx: 0, dy: 0 }]]; }))); };
+    setAll(s => Object.fromEntries(SIDES.flatMap(k => { const x = s[k]; if (!x) return []; if (!x.art || k === 'sides' || k === 'base') return [[k, x]]; const is = (['face', 'sleeve'] as const).find(w => { const f = boxFill(M, k, turn, w, x.art!.w, x.art!.h, x.ink, x.rot); return near(f.zoom, x.zoom) && near(f.dx, x.dx) && near(f.dy, x.dy); }); return [[k, is ? { ...x, ...boxFill(M, k, n, is, x.art.w, x.art.h, x.ink, x.rot) } : { ...x, dx: 0, dy: 0 }]]; }))); };
   const fr = boxFrame(M, on === 'sides' ? 'left' : on === 'base' ? 'whole' : on, turn), q = d && art ? dpiOf(on, d) : null;
   const slider = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, end: JSX.Element) => (
     <div className="cp-range"><div className="cp-range-h"><span>{label}</span>{end}</div><input type="range" dir="ltr" aria-label={label} min={min} max={max} step={step} value={value} onChange={e => set(Number(e.target.value))} /></div>);
@@ -176,22 +190,35 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
   const faint = d && art && cleared(d) && art.edge.colours.some(x => { const p = toRgb(paper); return Math.hypot(...toRgb(x).map((v, i) => v - p[i])) < 60; });
   const looks: Record<BoxLook, string> = { open: t('Open', 'مفتوحة'), front: t('Closed', 'مغلقة'), side1: t('Side 1', 'الجانب ١'), side2: t('Side 2', 'الجانب ٢'), back: t('Back', 'الظهر') };
 
-  return (
-    <div className="cp">
-      <Segmented label={t('Preview', 'المعاينة')} value={show} onChange={setShow} options={[{ id: 'box', label: t('Finished box', 'العلبة 3D') }, { id: 'flat', label: t('Open template', 'القالب المفتوح') }]} />
-      <div className="cp-stage box3" hidden={show !== 'box'}>
-        <canvas ref={box} width={W} height={H} role="img" aria-label={t('The finished box with your design. Drag to turn it.', 'العلبة الجاهزة بتصميمك. اسحب لتدويرها.')}
-          onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, az: view.az, el: view.el }; }} onPointerMove={turnBox} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} />
-      </div>
-      {show === 'box' && <div className="box3-looks" role="group" aria-label={t('View', 'زاوية العرض')}>{BOX_LOOKS.map(l => <button key={l} type="button" className={`chip ${look === l ? 'on' : ''}`} aria-pressed={look === l} onClick={() => see(l)}>{looks[l]}</button>)}<small className="muted"><RotateCw size={14} aria-hidden />{t('Drag the box to turn it', 'اسحب العلبة لتدويرها')}</small></div>}
-      <div hidden={show !== 'flat'}><div className="cp-stage"><canvas ref={flat} className="box-flat" width={Math.round(flatAt.w * flatAt.k)} height={Math.round(flatAt.h * flatAt.k)} role="img" aria-label={t('The template laid open with your design, the cut lines and the folds', 'القالب مفتوحاً مع تصميمك وخطوط القص والطي')} /></div>
-        <ul className="cp-key"><li><i className="cut" />{t('Cut line', 'خط القص')}</li><li><i className="fold" />{t('Fold', 'خط الطي')}</li><li><i className="off" />{t('Pale part is cut off', 'الجزء الباهت يُقص')}</li></ul></div>
-
+  const most = fills ? Math.max(2.5, (on === 'front' ? fills.sleeve : fills.face).zoom * 1.3) : 2.5;
+  const how = used.length === 0 && (
       <div className="cp-row box-how" role="radiogroup" aria-label={t('How will you send the design?', 'كيف سترسل التصميم؟')}>
         {([false, true] as const).map(v => <button key={String(v)} type="button" role="radio" aria-checked={one === v} className={one === v ? 'on' : ''} onClick={() => { setOne(v); setErr(''); }}><b>{v ? t('One file', 'ملف واحد') : t('A file for each part', 'ملف لكل جزء')}</b><small>{v ? t('We share it out over the box', 'ونحن نوزّعه على العلبة') : t('Logo, pattern, details, background', 'شعار، نقشة، بيانات تواصل، خلفية')}</small></button>)}
       </div>
-      {said && <p className="cp-note" role="status"><Check size={16} aria-hidden />{said}</p>}
+      );
+  const file = d && (
+        <div className="cp-file"><div><b className="clamp1"><bdi>{d.file.name}</bdi></b><UploadBar id={d.uploadId} compact /></div>
+          <button type="button" className="linkbtn" onClick={() => input.current?.click()}>{t('Replace', 'استبدال')}</button>
+          <button type="button" className="linkbtn danger" onClick={() => put(on, undefined)}>{t('Remove', 'إزالة')}</button></div>
+  );
+
+  return (
+    <div className="cp">
+      {how}
+      <div className="cp-top">
+      <Segmented label={t('Preview', 'المعاينة')} value={show} onChange={setShow} options={[{ id: 'box', label: t('Finished box', 'العلبة 3D') }, { id: 'flat', label: t('Open template', 'القالب المفتوح') }]} />
+      {show === 'box' && <div className="box3-looks" role="group" aria-label={t('View', 'زاوية العرض')}>{BOX_LOOKS.map(l => <button key={l} type="button" className={`chip ${look === l ? 'on' : ''}`} aria-pressed={look === l} onClick={() => see(l)}>{looks[l]}</button>)}</div>}
+      </div>
+      <Stage design={d && art ? d : null} min={0.25} max={most} onEdit={p => patch(p)}>
+        <div className="cp-stage box3" hidden={show !== 'box'}>
+          <canvas ref={box} width={W} height={H} role="img" aria-label={t('The finished box with your design. Drag to turn it.', 'العلبة الجاهزة بتصميمك. اسحب لتدويرها.')}
+            onPointerDown={press} onPointerMove={turnBox} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} />
+        </div>
+        <div className="cp-stage" hidden={show !== 'flat'}><canvas ref={flat} className="box-flat" width={Math.round(flatAt.w * flatAt.k)} height={Math.round(flatAt.h * flatAt.k)} role="img" aria-label={t('The template laid open with your design, the cut lines and the folds', 'القالب مفتوحاً مع تصميمك وخطوط القص والطي')} /></div>
+      </Stage>
+      {show === 'flat' ? <ul className="cp-key"><li><i className="cut" />{t('Cut line', 'خط القص')}</li><li><i className="fold" />{t('Fold', 'خط الطي')}</li><li><i className="off" />{t('Pale part is cut off', 'الجزء الباهت يُقص')}</li></ul> : d && art && <HandHint box />}
       {(!one || used.length > 0) && <Segmented label={t('Part of the sleeve', 'جزء الغلاف')} value={on} onChange={k => { setErr(''); setOn(k); see(LOOK_OF[k]); }} options={SIDES.map(k => ({ id: k, label: nameOf(k), hint: all[k]?.art ? '✓' : undefined }))} />}
+      {said && <p className="cp-note" role="status"><Check size={16} aria-hidden />{said}</p>}
       <input ref={input} type="file" hidden accept={TYPES.map(x => '.' + x).join(',')} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) choose(f); }} />
       {!d ? (
         <div className={`drop ${err ? 'bad' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) choose(f); }}>
@@ -200,36 +227,36 @@ export default function BoxPreview({ kind, onChange }: { kind: BoxKind; onChange
           <button type="button" className="btn ghost sm" onClick={() => input.current?.click()}>{t('Choose file', 'اختر الملف')}</button>
           <small className="muted">{t('PDF, PNG or JPG. Best: PDF, or PNG with a clear background.', 'PDF أو PNG أو JPG. الأفضل: PDF، أو PNG بخلفية شفافة.')}</small>
         </div>
-      ) : (
-        <div className="cp-file"><div><b className="clamp1"><bdi>{d.file.name}</bdi></b><UploadBar id={d.uploadId} compact /></div>
-          <button type="button" className="linkbtn" onClick={() => input.current?.click()}>{t('Replace', 'استبدال')}</button>
-          <button type="button" className="linkbtn danger" onClick={() => put(on, undefined)}>{t('Remove', 'إزالة')}</button></div>
-      )}
+      ) : !art && file}
       {err && <p className="field-err" role="alert"><AlertCircle size={14} />{err}</p>}
       {d?.error && <p className="field-err" role="alert"><AlertCircle size={14} />{t('We could not open this file. Export it as PDF or PNG and upload it again.', 'تعذّر فتح هذا الملف. صدّره بصيغة PDF أو PNG وارفعه مرة أخرى.')}</p>}
       {d && !art && !d.error && up?.status !== 'failed' && up?.status !== 'toobig' && <p className="muted small" role="status">{t('Placing your design on the box…', 'جارٍ وضع تصميمك على العلبة…')}</p>}
 
-      {d && art && box1 && fills && <div className="cp-tools">
+
+      {d && art && box1 && fills && <Tools tools={[
+        { id: 'size', label: t('Size', 'الحجم'), icon: <Maximize2 size={18} aria-hidden />, body: <>
         <div className="cp-row">
-          <button type="button" hidden={on === 'base'} className={`chip ${at(middle) ? 'on' : ''}`} aria-pressed={at(middle)} onClick={() => patch({ ...middle, rot: 0, tile: false })}>{t('In the middle', 'بالمنتصف')}</button>
+          <button type="button" hidden={on === 'base'} className={`chip ${at(middle) ? 'on' : ''}`} aria-pressed={at(middle)} onClick={() => patch({ ...middle, tile: false })}>{t('In the middle', 'بالمنتصف')}</button>
           {on === 'sides' && <button type="button" className={`chip ${d.tile ? 'on' : ''}`} aria-pressed={d.tile} onClick={() => patch({ tile: !d.tile })}><Repeat size={16} aria-hidden />{t('Repeat the pattern', 'تكرار النقشة')}</button>}
-          <button type="button" className={`chip ${at(fills.face) ? 'on' : ''}`} aria-pressed={at(fills.face)} onClick={() => patch({ ...fills.face, rot: 0, tile: false })}>{on === 'sides' ? t('Fill the side', 'املأ الجانب') : on === 'back' ? t('Fill the back', 'املأ الظهر') : on === 'base' ? t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل') : t('Fill the front', 'املأ الوجه')}</button>
-          {on === 'front' && <button type="button" className={`chip ${at(fills.sleeve) ? 'on' : ''}`} aria-pressed={at(fills.sleeve)} onClick={() => patch({ ...fills.sleeve, rot: 0, tile: false })}>{t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل')}</button>}
+          <button type="button" className={`chip ${at(fills.face) ? 'on' : ''}`} aria-pressed={at(fills.face)} onClick={() => patch({ ...fills.face, tile: false })}>{on === 'sides' ? t('Fill the side', 'املأ الجانب') : on === 'back' ? t('Fill the back', 'املأ الظهر') : on === 'base' ? t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل') : t('Fill the front', 'املأ الوجه')}</button>
+          {on === 'front' && <button type="button" className={`chip ${at(fills.sleeve) ? 'on' : ''}`} aria-pressed={at(fills.sleeve)} onClick={() => patch({ ...fills.sleeve, tile: false })}>{t('Cover the whole sleeve', 'غطِّ الغلاف بالكامل')}</button>}
         </div>
-        {slider(t('Design size', 'حجم التصميم'), d.zoom, 0.25, Math.max(2.5, (on === 'front' ? fills.sleeve : fills.face).zoom * 1.3), 0.01, zoom => patch({ zoom }), <b className="num" dir="ltr">{cm(box1.w * d.ink.w)} × {cm(box1.h * d.ink.h)} cm</b>)}
-        {slider(t('Rotate the design', 'تدوير التصميم'), d.rot, -180, 180, 1, rot => patch({ rot: Math.abs(rot) < 3 ? 0 : rot }), <span className="cp-turn"><b className="num" dir="ltr">{d.rot}°</b>
-          <button type="button" className="chip" onClick={() => patch({ rot: (d.rot + 90 + 180) % 360 - 180 || 0 })}><RotateCw size={16} aria-hidden />{t('Turn 90°', 'لفّ \u200e90°\u200e')}</button>
-          <button type="button" className={`chip ${d.rot ? '' : 'on'}`} aria-pressed={!d.rot} onClick={() => patch({ rot: 0 })}>{t('Straight', 'مستقيم')}</button></span>)}
+        {slider(t('Design size', 'حجم التصميم'), d.zoom, 0.25, most, 0.01, zoom => patch({ zoom }), <b className="num" dir="ltr">{cm(box1.w * d.ink.w)} × {cm(box1.h * d.ink.h)} cm</b>)}
+</> },
+        { id: 'turn', label: t('Rotate', 'التدوير'), icon: <RotateCw size={18} aria-hidden />, body: <><Turn rot={d.rot} onTurn={rot => { const is = d.tile ? undefined : (['face', 'sleeve'] as const).find(w => at(fills[w])); patch({ rot, ...(is ? boxFill(M, on, turn, is, art.w, art.h, d.ink, rot) : {}) }); }} /></> },
+        { id: 'place', label: t('Position', 'المكان'), icon: <Move size={18} aria-hidden />, body: <>
         {slider(t('Left and right', 'يمين ويسار'), d.dx, -fr.w / 2, fr.w / 2, 0.25, dx => patch({ dx }), mid(d.dx, () => patch({ dx: 0 }), t('Center', 'توسيط أفقي'), <AlignCenterVertical size={16} aria-hidden />))}
         {slider(t('Up and down', 'فوق وتحت'), d.dy, -fr.h / 2, fr.h / 2, 0.25, dy => patch({ dy }), mid(d.dy, () => patch({ dy: 0 }), t('Middle', 'توسيط عمودي'), <AlignCenterHorizontal size={16} aria-hidden />))}
-      </div>}
-      {main && <div className="cp-tools">
+</> },
+        { id: 'colour', label: t('Colours', 'الألوان'), icon: <Palette size={18} aria-hidden />, body: <>
         {colours(t('Colour of the sleeve', 'لون الغلاف'), bg, paper, t('From the design', 'من التصميم'), setBg)}
         {colours(t('Colour of the inner tray (plain)', 'لون الدرج الداخلي (سادة)'), tray, inner, t('Same as the sleeve', 'نفس لون الغلاف'), setTray)}
         <div className="cp-bg" role="group" aria-label={t('How the tray opens', 'اتجاه فتح الدرج')}><span>{t('How the tray opens', 'اتجاه فتح الدرج')}</span><div className="cp-row">
           {([0, 1] as const).map(n => <button key={n} type="button" className={`chip ${turn === n ? 'on' : ''}`} aria-pressed={turn === n} onClick={() => { if (turn !== n) flip(); }}>{n ? t('Below the design', 'من أسفل التصميم') : t('Beside the design', 'من جانب التصميم')}</button>)}
         </div></div>
-      </div>}
+</> },
+        { id: 'file', label: t('File', 'الملف'), icon: <FileUp size={18} aria-hidden />, body: <>{file}</> },
+      ]} />}
       {d && art && <ul className="cp-checks">
         <li className={q == null ? 'ok' : q < CARD_MIN_DPI ? 'bad' : q < CARD_GOOD_DPI ? 'warn' : 'ok'}>{q != null && q < CARD_MIN_DPI ? <AlertCircle size={16} aria-hidden /> : q != null && q < CARD_GOOD_DPI ? <Info size={16} aria-hidden /> : <Check size={16} aria-hidden />}<span>{q == null ? t('PDF file: text and shapes print sharp. Pictures inside it print at their own quality.', 'ملف PDF: النصوص والأشكال تُطبع بوضوح، والصور داخله تُطبع بدقتها الأصلية.') : q < CARD_MIN_DPI ? t(`${q} DPI: it would print blurry. Make the design smaller or upload a larger file.`, `الدقة ${q} DPI وستُطبع الصورة مشوشة. صغّر التصميم أو ارفع ملفاً أكبر.`) : q < CARD_GOOD_DPI ? t(`${q} DPI: acceptable. 300 is best.`, `الدقة ${q} DPI، مقبولة. الأفضل 300.`) : t(`${q} DPI: sharp.`, `الدقة ${q} DPI، ممتازة.`)}</span></li>
         {faint && <li className="warn"><Info size={16} aria-hidden /><span>{t('The colour of the sleeve is close to a colour in the design, so part of it may disappear. Pick another colour.', 'لون الغلاف قريب من لون في التصميم، فقد يختفي جزء منه. اختر لوناً أبعد.')}</span></li>}

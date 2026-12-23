@@ -120,14 +120,28 @@ export const TABLE = [233, 237, 241];
 /** Pixels per mm of the sleeve's picture given to renderBox. */
 export const BOX_FLAT = 7;
 export const sleeveSize = (M: BoxModel) => ({ w: Math.round(M.sleeve.w * BOX_FLAT), h: Math.round(M.sleeve.h * BOX_FLAT) });
+const cameraOf = (M: BoxModel, view: BoxView, w: number, h: number) => {
+  const grow = scaleOf(M), th = facing(M, view.turn) + view.az * Math.PI / 180, el = Math.max(8, Math.min(86, view.el)) * Math.PI / 180, aim = add(centre(M, view.pose, view.turn), [0, 0, M.h * .38]), dist = (view.pose === 'open' ? 560 : 500) * grow;
+  const away: V = [Math.cos(th) * Math.cos(el), Math.sin(th) * Math.cos(el), Math.sin(el)], eye = add(aim, away, dist), fw: V = [-away[0], -away[1], -away[2]], rt = unit(cross(fw, [0, 0, 1])), up = cross(rt, fw), foc = Math.min(w / 215, h / 172) / grow * dist * (view.pose === 'open' ? .92 : 1 + .28 * Math.max(0, Math.min(1, (34 - view.el) / 18)));
+  return { eye, fw, rt, up, foc, away };
+};
+/** The place on the printed sheet, mm, that shows at a point of the picture (x and y as shares of its width and height), or null when that is not the sleeve. */
+export function boxHit(M: BoxModel, view: BoxView, x: number, y: number): { x: number; y: number } | null {
+  const w = 800, h = 640, { eye, fw, rt, up, foc } = cameraOf(M, view, w, h), d = add(add([fw[0] * foc, fw[1] * foc, fw[2] * foc], rt, x * w - w / 2), up, h / 2 - y * h); let best = Infinity, at: { x: number; y: number } | null = null;
+  for (const f of scene(M, view.pose, view.turn).faces) {
+    const q = dot(f.n, d); if (Math.abs(q) < 1e-9) continue; const o = add(f.o, eye, -1), t = dot(f.n, o) / q; if (t <= 0 || t >= best) continue;
+    const p = add(add([0, 0, 0], d, t), o, -1), a = dot(p, f.u), b = dot(p, f.v); if (a < 0 || b < 0 || a > f.w || b > f.h || !inside(f.poly, a, b)) continue;
+    best = t; at = f.sheet && q < 0 ? { x: f.sheet[0] + f.sheet[2] * a, y: f.sheet[1] + b } : null;
+  }
+  return at;
+}
 /**
  * Draws the box into `out` (W x H, RGBA). `sleeve`: the printed strip of the sleeve as it is on the sheet, sleeveSize(), or null for white card.
  * `tray`: the colour of the inner tray. `fine`: four rays for each pixel, for a still picture.
  */
 export function renderBox(M: BoxModel, o: { view: BoxView; sleeve: Pixels | null; tray: string; W: number; H: number; fine?: boolean }, out: Uint8ClampedArray | Uint8Array) {
   const { view, sleeve, W, H } = o, s = scene(M, view.pose, view.turn), grow = scaleOf(M), GS = GS0 * grow, SLEEVE = M.sleeve, k = o.fine ? 2 : 1, w = W * k, h = H * k, rgb = new Float32Array(w * h * 3), deep = new Float32Array(w * h).fill(1e9), tray = toRgb(o.tray);
-  const th = facing(M, view.turn) + view.az * Math.PI / 180, el = Math.max(8, Math.min(86, view.el)) * Math.PI / 180, aim = add(centre(M, view.pose, view.turn), [0, 0, M.h * .38]), dist = (view.pose === 'open' ? 560 : 500) * grow;
-  const away: V = [Math.cos(th) * Math.cos(el), Math.sin(th) * Math.cos(el), Math.sin(el)], eye = add(aim, away, dist), fw: V = [-away[0], -away[1], -away[2]], rt = unit(cross(fw, [0, 0, 1])), up = cross(rt, fw), foc = Math.min(w / 215, h / 172) / grow * dist * (view.pose === 'open' ? .92 : 1 + .28 * Math.max(0, Math.min(1, (34 - view.el) / 18)));
+  const { eye, fw, rt, up, foc, away } = cameraOf(M, view, w, h);
   const dir = (x: number, y: number): V => { const a = (x + .5 - w / 2) / foc, b = (h / 2 - y - .5) / foc; return [fw[0] + rt[0] * a + up[0] * b, fw[1] + rt[1] * a + up[1] * b, fw[2] + rt[2] * a + up[2] * b]; };
   const c = centre(M, view.pose, view.turn);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {   // the table
