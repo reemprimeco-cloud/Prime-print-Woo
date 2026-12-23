@@ -27,10 +27,18 @@ export type CardPrice = { ok: true; total: number; sheets: number; perSheet: num
 export const cardsPerSheet = (c: Pick<CardConfig, 'shape' | 'w' | 'h'>) => cardLayout({ w: c.w, h: c.h, bleed: bleedFor(c.shape) }, 1)?.perSheet ?? 0;
 export const maxCards = (c: CardConfig) => cardsPerSheet(c) * c.upTo[c.upTo.length - 1];
 
-export function priceCard(c: CardConfig, i: CardChoice): CardPrice {
+/** The same price per sheet for a card of any size (die-cut cards): only how many fit one sheet changes. */
+export type SheetList = Pick<CardConfig, 'minQty' | 'upTo' | 'perSheet'>;
+export const SHEET_LIST_MIN = 5;                                          // KWD, the smallest order (what 50 tags cost)
+export function priceSheets(c: SheetList, perSheet: number, i: CardChoice): CardPrice {
+  const r = priceCard({ ...c, shape: 'tag', w: 0, h: 0 }, i, perSheet);
+  return r.ok ? { ...r, total: Math.max(r.total, SHEET_LIST_MIN) } : r;
+}
+
+export function priceCard(c: CardConfig, i: CardChoice, perSheet?: number): CardPrice {
   if (!Number.isInteger(i.qty) || i.qty < 1) return { ok: false, code: 'QTY' };
   if (i.qty < c.minQty) return { ok: false, code: 'MIN_QTY' };
-  const per = cardsPerSheet(c), sheets = Math.ceil(i.qty / per), rates = c.perSheet[i.sides][i.lamination ? 'lam' : 'none'], band = c.upTo.findIndex(n => sheets <= n);
+  const per = perSheet ?? cardsPerSheet(c), sheets = Math.ceil(i.qty / per), rates = c.perSheet[i.sides][i.lamination ? 'lam' : 'none'], band = c.upTo.findIndex(n => sheets <= n);
   if (band < 0) return { ok: false, code: 'TOO_MANY' };
   if (c.byPiece?.length) {   // both sides and lamination add what they add for each sheet in the price list
     const total = pieces(c.byPiece, i.qty) + sheets * (rates[band] - c.perSheet.single.none[band]);

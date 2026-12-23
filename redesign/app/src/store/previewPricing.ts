@@ -4,11 +4,12 @@
  * backend/test/preview.test.ts proves this file agrees with the real engine on every reference case.
  */
 import { SELL } from './previewPricing.generated.ts';
+import { priceSheets, type SheetList } from '../../../backend/src/pricing/cardPrice.ts';
 import { diecutFit, nestSticker } from '../../../backend/src/pricing/geometry.ts';
 
 export type CalcModel = 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards';
-export type CalcInput = { w: number; h: number; qty: number; extra?: boolean; sides?: 'single' | 'double'; lamination?: '' | 'matt' | 'gloss' };
-export type CalcOut = { ok: true; total: number; unit: number; d: Record<string, number | boolean> } | { ok: false; code: 'SIZE' | 'QTY' | 'TOO_BIG' | 'MIN_QTY' };
+export type CalcInput = { w: number; h: number; qty: number; extra?: boolean; sides?: 'single' | 'double'; lamination?: '' | 'matt' | 'gloss'; list?: SheetList };
+export type CalcOut = { ok: true; total: number; unit: number; d: Record<string, number | boolean> } | { ok: false; code: 'SIZE' | 'QTY' | 'TOO_BIG' | 'MIN_QTY' | 'TOO_MANY' };
 
 const kwd = (n: number) => Math.round(n * 1000) / 1000;
 export const DIECUT_MIN_QTY = SELL.diecut.minQty;
@@ -29,6 +30,10 @@ export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
     if (i.qty < SELL.diecut.minQty) return { ok: false, code: 'MIN_QTY' };
     const fit = diecutFit(i.w, i.h);
     if (!fit) return { ok: false, code: 'TOO_BIG' };
+    if (i.list) {
+      const r = priceSheets(i.list, fit.yield, { qty: i.qty, sides: i.sides ?? 'single', lamination: !!i.lamination });
+      return r.ok ? { ok: true, total: r.total, unit: r.total / i.qty, d: { sheets: r.sheets, minApplied: false } } : { ok: false, code: r.code };
+    }
     const sheets = Math.ceil(i.qty / fit.yield);
     const band = SELL.diecut.bands.find(b => b.upTo === null || i.qty <= b.upTo)!;
     const sell = (band.sell as Record<string, number>)[`${i.lamination ? 1 : 0}${i.sides === 'double' ? 1 : 0}`];

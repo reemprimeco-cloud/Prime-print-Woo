@@ -3,6 +3,7 @@ import { AlertCircle, Layers, Ruler } from 'lucide-react';
 import { useLang, useMoney } from '../shared/i18n';
 import { nestSticker, type Nesting } from '../../../backend/src/pricing/geometry.ts';
 import { DIECUT_MIN_QTY, EXTRA_PRICE, previewPrice, type CalcModel } from './previewPricing';
+import type { SheetList } from '../../../backend/src/pricing/cardPrice.ts';
 import { Num } from './BagCalculator';
 import { Segmented } from './ui';
 
@@ -84,7 +85,7 @@ export function stickerInitial(model: StickerModel, api: Record<string, unknown>
     ...(model === 'diecut_cards' ? { lamination: (s.lamination || '') as StickerInput['lamination'], sides: s.sides ?? 'single' } : { extra: model === 'uv_dtf' ? !!s.cutting : !!s.lamination }) };
 }
 
-export default function StickerCalculator({ model, onChange, initial }: { model: StickerModel; onChange: (r: StickerResult) => void; initial?: Partial<StickerInput> }) {
+export default function StickerCalculator({ model, onChange, initial, list }: { model: StickerModel; list?: SheetList; onChange: (r: StickerResult) => void; initial?: Partial<StickerInput> }) {
   const { t, lang } = useLang();
   const money = useMoney();
   const uv = model === 'uv_dtf', die = model === 'diecut_cards';
@@ -112,13 +113,15 @@ export default function StickerCalculator({ model, onChange, initial }: { model:
   const [lastGood, setLastGood] = useState(() => ({ w: i.w, h: i.h, qty: i.qty }));
   useEffect(() => { if (sizeOk && qtyOk) setLastGood({ w: i.w, h: i.h, qty: i.qty }); }, [i.w, i.h, i.qty, sizeOk, qtyOk]);
 
-  const res = useMemo(() => previewPrice(model, { w: i.w, h: i.h, qty: i.qty, extra: i.extra, sides: i.sides, lamination: i.lamination }), [model, i]);
+  const res = useMemo(() => previewPrice(model, { w: i.w, h: i.h, qty: i.qty, extra: i.extra, sides: i.sides, lamination: i.lamination, list }), [model, i, list]);
   const nest = useMemo(() => nestSticker(model, lastGood.w, lastGood.h, lastGood.qty), [model, lastGood]);
   const bigMsg = model === 'diecut_cards' ? t('That size is bigger than our 33 × 48 cm sheet. Ask us for a custom quote.', 'هذا المقاس أكبر من شيتنا 33 × 48 سم. اطلب عرض سعر خاص.')
     : t(`That size is bigger than the printing area (${nest.sheetW} × ${nest.sheetH} cm). Try a smaller sticker, or ask us for a custom quote.`, `هذا المقاس أكبر من منطقة الطباعة (${nest.sheetW} × ${nest.sheetH} سم). جرّب مقاساً أصغر، أو اطلب عرض سعر خاص.`);
+  const lastSheet = list ? list.upTo[list.upTo.length - 1] : 0;
   const error = res.ok ? '' : res.code === 'SIZE' ? t('Enter a width and height of at least 0.1 cm.', 'أدخل عرضاً وارتفاعاً لا يقلان عن 0.1 سم.')
     : res.code === 'QTY' ? t('Enter how many pieces you need (a whole number).', 'أدخل عدد القطع المطلوبة (عدداً صحيحاً).')
-    : res.code === 'MIN_QTY' ? t(`Minimum order is ${DIECUT_MIN_QTY} pieces.`, `الحد الأدنى للطلب ${DIECUT_MIN_QTY} قطعة.`) : bigMsg;
+    : res.code === 'MIN_QTY' ? t(`Minimum order is ${DIECUT_MIN_QTY} pieces.`, `الحد الأدنى للطلب ${DIECUT_MIN_QTY} قطعة.`)
+    : res.code === 'TOO_MANY' ? t(`For more than ${(nest.slots * lastSheet).toLocaleString('en-US')} pieces at this size, request a quote below.`, `للكميات فوق ${(nest.slots * lastSheet).toLocaleString('en-US')} حبة بهذا المقاس، اطلب عرض سعر من الأسفل.`) : bigMsg;
   const shapeList = die ? DIE_SHAPES : SHAPES;
   const shapeEn = shapeList.find(s => s.id === i.shape)?.en ?? '';
 

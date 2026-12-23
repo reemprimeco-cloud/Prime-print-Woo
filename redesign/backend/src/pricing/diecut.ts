@@ -1,5 +1,5 @@
 import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
-import { priceCard, type CardConfig } from './cardPrice.ts';
+import { priceCard, priceSheets, type CardConfig, type SheetList } from './cardPrice.ts';
 import { DIECUT_SHEET, diecutFit } from './geometry.ts';
 
 /**
@@ -38,6 +38,12 @@ export function priceDiecut(p: CatalogProduct, input: LineInput): PricedLine {
   const fit = diecutFit(d.w, d.h);
   if (!fit) throw new PricingError('BAD_SIZE', `That size is bigger than our ${DIECUT_SHEET.fullW} × ${DIECUT_SHEET.fullH} cm sheet. Ask us for a custom quote.`, 'size');
 
+  const list = (p.pricingConfig as { sheets?: SheetList }).sheets;   // any size, on the same price per sheet as the tags
+  if (list) {
+    const r = priceSheets(list, fit.yield, { qty: input.qty, sides, lamination: !!lam });
+    if (!r.ok) throw new PricingError('BAD_QTY', r.code === 'MIN_QTY' ? `Minimum order is ${list.minQty} pieces` : 'Ask us for a quote for this quantity', 'qty');
+    return { productId: p.id, qty: input.qty, total: r.total, unit: r.total / input.qty, lines: [], detail: { yield: fit.yield, cols: fit.cols, rows: fit.rows, rotated: fit.rotated, sheets: r.sheets, shape: d.shape } };
+  }
   const sheets = Math.ceil(input.qty / fit.yield);
   const perSheet = c.sheetCost + (lam ? c.laminationCost : 0) + (sides === 'double' ? c.twoSideCost : 0);
   const markup = c.markups.find(m => input.qty <= m.upTo)?.markup ?? c.markupAbove;
