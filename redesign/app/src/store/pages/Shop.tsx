@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { cameBack } from '../../shared/router';
+import { cameBack, go } from '../../shared/router';
 import { AnimatePresence, motion } from 'framer-motion';
 import { SlidersHorizontal, X, Search } from 'lucide-react';
 import { useLang } from '../../shared/i18n';
 import { categories, fromPrice, products } from '../../shared/data';
 import { searchProducts } from '../search';
-import { A, Empty, ProductCard } from '../ui';
+import { A, CategoryTile, Empty, ProductCard } from '../ui';
 import { CategoryWheel } from '../CategoryWheel';
 
 type Sort = 'popular' | 'low' | 'high' | 'fast';
@@ -13,10 +13,16 @@ type Sort = 'popular' | 'low' | 'high' | 'fast';
 /** The words searched for from the header: #/shop?q=… */
 const asked = () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('q') ?? '';
 
+/**
+ * The shop, one level at a time: the main categories; a main category shows its sub-categories; a sub-category (or a main one without any) shows its
+ * products. Each level has its own address, so Back goes up one step. Searching or filtering looks through all the products of the level.
+ */
 export default function ShopPage({ cat }: { cat?: string }) {
   const { t, tx } = useLang();
   const [q, setQ] = useState(asked);
-  const [cats, setCats] = useState<string[]>(cat ? [cat] : []);
+  const cats = useMemo(() => (cat ? [cat] : []), [cat]);
+  const typed = useRef(false);   // typing in the first level's search box moves to the list: the cursor goes along
+  const [all, setAll] = useState(false);   // "show all products" on the first level
   // the price slider reaches the dearest product, and "any" (its far end) hides nothing
   const MAXP = Math.max(60, Math.ceil(Math.max(0, ...products.filter(p => p.status === 'published').map(fromPrice)) / 10) * 10);
   const [maxSel, setMax] = useState<number | null>(null);
@@ -25,19 +31,11 @@ export default function ShopPage({ cat }: { cat?: string }) {
   const [designer, setDesigner] = useState(false);
   const [sort, setSort] = useState<Sort>('popular');
   const [sheet, setSheet] = useState(false);
-  const wheel = true;
   const [listMode, setListMode] = useState(false);
 
-  const current = categories.find(c => c.id === (cats.length === 1 ? cats[0] : cat));
-  const listRef = useRef<HTMLDivElement>(null);
-  // The chosen category lives in the address (#/shop/stationery) without adding a back step,
-  // so Back from a product returns to that category, not to all categories.
-  useEffect(() => {
-    const want = `#/shop${cats.length === 1 ? `/${encodeURIComponent(cats[0])}` : ''}`;
-    if (location.hash.split('?')[0] !== want) history.replaceState(history.state, '', want);
-  }, [cats]);
-  useEffect(() => { const on = () => { const w = asked(); if (w) { setQ(w); setCats([]); } }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);   // searching again while already in the shop
-  // ...and to the same place on the page: the scroll position is kept per address for this visit
+  const current = categories.find(c => c.id === cat), parent = current?.parent ? categories.find(c => c.id === current.parent) : undefined;
+  useEffect(() => { const on = () => { const w = asked(); if (w) setQ(w); }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);   // searching again while already in the shop
+  // Back returns to the same place on the page: the scroll position is kept per address for this visit
   useEffect(() => {
     const key = () => `shop-y:${location.hash.split('?')[0]}`;
     if (cameBack()) {
@@ -49,8 +47,6 @@ export default function ShopPage({ cat }: { cat?: string }) {
     addEventListener('scroll', save, { passive: true });
     return () => { removeEventListener('scroll', save); window.clearTimeout(t); };
   }, []);
-  /** From the wheel: show that category and bring its products into view (they sit below the wheel, off screen on a phone). */
-  const openCat = (id: string) => { setCats([id]); requestAnimationFrame(() => { const el = listRef.current; if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 84, behavior: 'smooth' }); }); };
   const list = useMemo(() => {
     const s = q.trim(), live = products.filter(p => p.status === 'published');
     const r = (s ? searchProducts(live, categories, s) : live)
@@ -63,10 +59,13 @@ export default function ShopPage({ cat }: { cat?: string }) {
   }, [q, cats, max, MAXP, fast, designer, sort]);
 
   const kids = (id: string) => categories.filter(c => c.parent === id && c.count > 0);
-  const openParent = cats.map(id => categories.find(c => c.id === id)).map(c => c?.parent ?? c?.id).find(id => id && kids(id).length);
-  const toggle = (id: string) => setCats(c => (c.length === 1 && c[0] === id ? [] : [id]));   // one category at a time: tapping another one moves there
-  const reset = () => { setCats([]); setMax(null); setFast(false); setDesigner(false); setQ(''); };
+  const reset = () => { setMax(null); setFast(false); setDesigner(false); setQ(''); };
   const active = (max < MAXP ? 1 : 0) + (fast ? 1 : 0) + (designer ? 1 : 0);
+
+  const looking = !!q.trim() || active > 0;
+  const tops = categories.filter(c => !c.parent && c.count > 0), subs = current ? kids(current.id) : [], beside = parent ? kids(parent.id) : [];
+  const level = looking ? 'products' : !current ? (all ? 'products' : 'main') : subs.length ? 'subs' : 'products';
+  const loose = level === 'subs' ? list.filter(p => p.cat === current!.id) : [];   // products put straight in the main category: still shown, after its sub-categories
 
   const filters = (
     <div className="filters">
@@ -84,28 +83,32 @@ export default function ShopPage({ cat }: { cat?: string }) {
 
   return (
     <div className="wrap page">
-      <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to="shop">{t('Shop', 'المتجر')}</A>{current && <><span>/</span><span>{tx(current.name)}</span></>}</nav>
+      <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to="shop">{t('Shop', 'المتجر')}</A>{parent && <><span>/</span><A to={`shop/${parent.id}`}>{tx(parent.name)}</A></>}{current && <><span>/</span><span>{tx(current.name)}</span></>}</nav>
       <div className="page-h">
-        <h1>{current ? tx(current.name) : t('All products', 'كل المنتجات')}</h1>
-        <p className="muted">{t('Every price is calculated live from your options. No surprises at checkout.', 'كل سعر يُحسب مباشرة من اختياراتك، بلا مفاجآت عند الدفع.')}</p>
+        <h1>{current ? tx(current.name) : level === 'main' ? t('Categories', 'الأقسام') : t('All products', 'كل المنتجات')}</h1>
+        <p className="muted">{level === 'main' ? t('Choose a category to see what is inside.', 'اختر القسم لتشاهد ما بداخله.') : level === 'subs' ? t('Choose a section to see its products.', 'اختر القسم الفرعي لتشاهد منتجاته.') : t('Every price is calculated live from your options. No surprises at checkout.', 'كل سعر يُحسب مباشرة من اختياراتك، بلا مفاجآت عند الدفع.')}</p>
       </div>
 
-      {wheel && !listMode && <CategoryWheel active={openParent ?? cats[0]} onOpen={openCat} onAll={() => setListMode(true)} />}
-      {(!wheel || listMode) && <>
-      <div className="cat-chips" role="list">
-        <button type="button" className={!cats.length ? 'chip on' : 'chip'} onClick={() => setCats([])}>{t('All', 'الكل')}</button>
-        {categories.filter(c => !c.parent).map(c => <button key={c.id} type="button" className={cats.includes(c.id) || kids(c.id).some(k => cats.includes(k.id)) ? 'chip on' : 'chip'} ref={el => { if (el && el.classList.contains('on')) el.scrollIntoView({ inline: 'center', block: 'nearest' }); }} onClick={() => toggle(c.id)}>{tx(c.name)}</button>)}
-      </div>
+      {level === 'main' && <>
+        {listMode ? <div className="cat-grid">{tops.map(c => <CategoryTile key={c.id} c={c} />)}</div> : <CategoryWheel onOpen={id => go(`shop/${id}`)} onAll={() => setListMode(true)} />}
+        <div className="shop-all">
+          <label className="search"><Search size={17} /><input value={q} onChange={e => { typed.current = true; setQ(e.target.value); }} placeholder={t('Search products', 'ابحث عن منتج')} aria-label={t('Search products', 'ابحث عن منتج')} /></label>
+          <button type="button" className="btn ghost" onClick={() => setAll(true)}>{t('Show all products', 'عرض كل المنتجات')}</button>
+        </div>
       </>}
-      {openParent && <div className="cat-chips sub" role="list" aria-label={t('Sub-categories', 'الأقسام الفرعية')}>
-        {kids(openParent).map(c => <button key={c.id} type="button" className={cats.includes(c.id) ? 'chip on' : 'chip'} onClick={() => setCats(cs => (cs.includes(c.id) ? [openParent] : [c.id]))}>{tx(c.name)}</button>)}
+      {level === 'subs' && <>
+        <div className="cat-grid">{subs.map(c => <CategoryTile key={c.id} c={c} />)}</div>
+        {loose.length > 0 && <section className="sec"><div className="sec-h"><h2>{t(`More in ${current!.name.en}`, `منتجات أخرى في ${current!.name.ar}`)}</h2></div><div className="grid">{loose.map(p => <ProductCard key={p.id} p={p} />)}</div></section>}
+      </>}
+      {level === 'products' && beside.length > 1 && <div className="cat-chips sub" role="list" aria-label={tx(parent!.name)}>
+        {beside.map(c => <button key={c.id} type="button" className={c.id === cat ? 'chip on' : 'chip'} aria-current={c.id === cat} onClick={() => { if (c.id !== cat) go(`shop/${c.id}`); }}>{tx(c.name)}</button>)}
       </div>}
 
-      <div className="shop" ref={listRef}>
+      {level === 'products' && <div className="shop">
         <aside className="only-d">{filters}</aside>
         <div>
           <div className="toolbar">
-            <label className="search"><Search size={17} /><input value={q} onChange={e => setQ(e.target.value)} placeholder={t('Search products', 'ابحث عن منتج')} aria-label={t('Search products', 'ابحث عن منتج')} /></label>
+            <label className="search"><Search size={17} /><input autoFocus={typed.current} value={q} onChange={e => setQ(e.target.value)} placeholder={t('Search products', 'ابحث عن منتج')} aria-label={t('Search products', 'ابحث عن منتج')} /></label>
             <button type="button" className="btn ghost only-m" onClick={() => setSheet(true)}><SlidersHorizontal size={16} />{t('Filters', 'الفلاتر')}{active > 0 && <span className="cnt num">{active}</span>}</button>
             <select value={sort} onChange={e => setSort(e.target.value as Sort)} aria-label={t('Sort', 'الترتيب')}>
               <option value="popular">{t('Most popular', 'الأكثر طلباً')}</option>
@@ -123,7 +126,7 @@ export default function ShopPage({ cat }: { cat?: string }) {
             <Empty title={t('Nothing matches those filters', 'لا توجد منتجات تطابق الفلاتر')} body={t('Try a wider price or fewer options.', 'جرّب نطاق سعر أوسع أو خيارات أقل.')} action={<button type="button" className="btn ghost" onClick={reset}>{t('Clear filters', 'مسح الفلاتر')}</button>} />
           )}
         </div>
-      </div>
+      </div>}
 
       <AnimatePresence>
         {sheet && (

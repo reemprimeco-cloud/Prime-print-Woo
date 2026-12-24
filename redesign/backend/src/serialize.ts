@@ -2,7 +2,7 @@ import { isBoxKind } from './print/box.ts';
 import { SALE_SQL } from './catalog.ts';
 import { priceCard, type CardConfig, type SheetList } from './pricing/cardPrice.ts';
 import { saleRunning, type Sale } from './pricing/sale.ts';
-import { ARTWORK_STATE, TAKES_FILE } from './artworkNeed.ts';
+import { ARTWORK_STATE, LINE_TAKES_FILE } from './artworkNeed.ts';
 import { UPLOAD_STAGES } from './orderFiles.ts';
 import type { Db } from './db/types.ts';
 import { flowFor, type Stage } from './flow.ts';
@@ -13,7 +13,7 @@ export const mediaRef = (m: { storage_key: string; source_url: string | null }) 
 /** What the public API returns. Never includes pricing_config (cost rates and markups; only its `card` and `sheets` parts, which hold selling prices) or anything staff-only. */
 type ProductRow = {
   id: number; slug_en: string; category: string | null; status: string; in_stock: boolean; name_en: string; name_ar: string | null; short_en: string | null; short_ar: string | null;
-  description_en: string | null; description_ar: string | null; badge_en: string | null; badge_ar: string | null; card: CardConfig | null; sheets: SheetList | null; cup: { pieces?: number } | null; wrap: { size?: string; pieces?: number } | null; box: string | null; kind: string; old_slugs: string[]; digital: { downloadLimit?: number; expiryDays?: number } | null; pricing_model: string; turnaround_days: number; ready_made: boolean; extras: unknown[] | null; allow_artwork: boolean; requires_proof: boolean; designer_enabled: boolean; upload_enabled: boolean; later_enabled: boolean; print_prep: string | null; sale: Sale | null;
+  description_en: string | null; description_ar: string | null; badge_en: string | null; badge_ar: string | null; card: CardConfig | null; sheets: SheetList | null; cup: { pieces?: number } | null; stand: { option: string; upload: string; ready?: Record<string, string> } | null; wrap: { size?: string; pieces?: number } | null; box: string | null; kind: string; old_slugs: string[]; digital: { downloadLimit?: number; expiryDays?: number } | null; pricing_model: string; turnaround_days: number; ready_made: boolean; extras: unknown[] | null; allow_artwork: boolean; requires_proof: boolean; designer_enabled: boolean; upload_enabled: boolean; later_enabled: boolean; print_prep: string | null; sale: Sale | null;
 };
 
 /** The lowest price a customer can pay: the first quantity with the cheapest choice of each option. Null when that is 0 (no price set yet). */
@@ -38,7 +38,7 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
   if (opts.category) { params.push(opts.category); where.push(`c.slug = $${params.length}`); }
   const products = (await db.query<ProductRow>(
     `SELECT p.id, p.slug_en, c.slug AS category, p.status, p.in_stock, p.name_en, p.name_ar, p.short_en, p.short_ar, p.description_en, p.description_ar, p.badge_en, p.badge_ar,
-            p.kind, p.old_slugs, p.digital, p.pricing_model, p.turnaround_days, p.requires_proof, p.designer_enabled, p.upload_enabled, p.later_enabled, p.ready_made, p.extras, p.allow_artwork, p.print_prep, p.pricing_config->'sheets' AS sheets, p.pricing_config->'cup' AS cup, p.pricing_config->'wrap' AS wrap, p.pricing_config->>'box' AS box, p.pricing_config->'card' AS card, ${SALE_SQL}
+            p.kind, p.old_slugs, p.digital, p.pricing_model, p.turnaround_days, p.requires_proof, p.designer_enabled, p.upload_enabled, p.later_enabled, p.ready_made, p.extras, p.allow_artwork, p.print_prep, p.pricing_config->'sheets' AS sheets, p.pricing_config->'cup' AS cup, p.pricing_config->'stand' AS stand, p.pricing_config->'wrap' AS wrap, p.pricing_config->>'box' AS box, p.pricing_config->'card' AS card, ${SALE_SQL}
        FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE ${where.join(' AND ')} ORDER BY p.position, p.id`, params)).rows;
   if (!products.length) return [];
   const ids = products.map(p => p.id);
@@ -57,6 +57,7 @@ export async function publicProducts(db: Db, opts: { slug?: string; category?: s
       sheetList: p.pricing_model === 'diecut_cards' && p.sheets ? p.sheets : undefined,   // die-cut cards: selling price per sheet, any size
       wrap: p.wrap?.size ? { size: p.wrap.size, pieces: p.wrap.pieces ?? 50 } : undefined,   // printed paper cups: the design is shown on the cup of this size
       box: isBoxKind(p.box) ? p.box : undefined,   // the bukhour boxes: the design is shown on the open template and on the finished box
+      stand: p.stand?.option ? p.stand : undefined,   // door stands: cut to the shape of the customer's picture, shown at the door
       cup: p.cup ? { pieces: p.cup.pieces ?? 1 } : undefined,   // the design is shown on the cup before ordering
       card: p.pricing_model === 'diecut_cards' && p.card ? p.card : undefined,   // tags and bookmarks: the size and the selling price per sheet (never costs)
       fromPrice: p.pricing_model === 'diecut_cards' && p.card ? ((r => (r.ok ? r.total : null))(priceCard(p.card, { qty: p.card.minQty, sides: 'single', lamination: false }))) : p.pricing_model === 'tiered' && t.length ? fromPriceOf(t, groups.filter(g => g.product_id === p.id && g.kind === 'choice').map(g => values.filter(v => v.group_id === g.id))) : null,
@@ -82,7 +83,7 @@ const CUSTOMER_EVENTS = ['created', 'stage_changed', 'proof_sent', 'proof_approv
 /** The customer's view of an order: no staff names, no internal notes, no driver details. */
 export async function customerOrderView(db: Db, o: OrderRow) {
   const items = (await db.query<{ id: number; kind: string | null; takes_file: boolean; product_name_en: string; product_name_ar: string | null; qty: number; unit_price: number; line_total: number; spec: unknown; artwork_kind: string }>(
-    `SELECT i.id, p.kind::text AS kind, ${TAKES_FILE} AS takes_file, i.product_name_en, i.product_name_ar, i.qty, i.unit_price, i.line_total, i.spec, ${ARTWORK_STATE} AS artwork_kind FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY i.position`, [o.id])).rows;
+    `SELECT i.id, p.kind::text AS kind, ${LINE_TAKES_FILE} AS takes_file, i.product_name_en, i.product_name_ar, i.qty, i.unit_price, i.line_total, i.spec, ${ARTWORK_STATE} AS artwork_kind FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY i.position`, [o.id])).rows;
   const files = (await db.query<{ order_item_id: number; original_name: string; expires_at: Date; purged_at: Date | null }>('SELECT f.order_item_id, f.original_name, f.expires_at, f.purged_at FROM order_files f JOIN order_items i ON i.id = f.order_item_id WHERE i.order_id = $1 AND f.kind = \'artwork\' ORDER BY f.id', [o.id])).rows;
   const pay = (await db.query<{ method: string; status: string; amount: number }>('SELECT method, status, amount FROM payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1', [o.id])).rows[0];
   const dl = pay?.status === 'paid' ? (await db.query<{ name_en: string; name_ar: string | null; token: string; left: number; expires_at: Date; file: string | null; ready: boolean }>(

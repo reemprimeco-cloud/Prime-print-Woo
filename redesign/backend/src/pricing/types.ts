@@ -2,6 +2,7 @@ import type { Sale } from './sale.ts';
 
 /** Shapes mirror the database (db/schema.sql). The pricing code never talks to the database itself: callers load the rows and pass them in. */
 import type { CupDesign } from '../print/cupMock.ts';
+import type { StandPlan } from '../print/stand.ts';
 import type { CardDesign } from '../print/cardDesign.ts';
 export type OptionValueRow = { key: string; mult: number; add: number; isDefault?: boolean; /** this choice's own total per quantity (each size its own price) */ tiers?: PriceTierRow[]; /** this choice's price per piece, added for every piece (a variable product's price can come from its choices alone) */ unit?: number };
 export type OptionGroupRow = { key: string; kind: 'choice' | 'addon_text' | 'addon_file'; required: boolean; values: OptionValueRow[] };
@@ -46,6 +47,8 @@ export type LineInput = {
   sticker?: { w: number; h: number; lamination?: boolean; cutting?: boolean; shape?: string; /** UV DTF: print the design with its background; the customer confirms it, the price is the same */ background?: boolean };
   /** Printed cups: the approved sticker outside and inside the cup. Never priced. */
   cup?: CupDesign;
+  /** Door stands: the approved cut line and the picture's place. Never priced. */
+  stand?: StandPlan;
   /** Tags and bookmarks: where the customer placed and approved the design on each side. Kept with the line for the print files, never priced. */
   design?: CardDesign;
 };

@@ -63,6 +63,8 @@ export type Product = {
   /** Size-and-quantity calculators priced on the server from the live site's own formulas. */
   wrap?: { size: '8oz' | '4oz'; pieces: number };   // printed paper cups: the design is shown on the cup, and the sheet files are made from it
   box?: 'bukhour' | 'bukhour-rect' | 'slide-10x14' | 'gergean-bag' | 'gergean-box';   // the sliding boxes: the design is shown on the open template and on the finished box
+  /** door stands: `option` is the choice that says which design; `upload` its value for the customer's own; `ready` the pictures of ours */
+  stand?: { option: string; upload: string; ready?: Record<string, string> };
   cup?: { pieces: number };   // printed cups: the design is shown on the cup, outside and inside
   sheetList?: import('../../../backend/src/pricing/cardPrice.ts').SheetList;   // die-cut cards: price per sheet for any size
   card?: import('../../../backend/src/pricing/cardPrice.ts').CardConfig;   // tags and bookmarks: fixed size with its own price per sheet
@@ -251,6 +253,8 @@ export const products: Product[] = [
 export type Selection = Record<string, string> & { qty: string };
 
 /** Whether the customer sends (or makes) a design for this product. Same rule as backend/src/artworkNeed.ts. */
+/** This line chose one of our ready designs, so no file is needed. */
+export const readyDesign = (p: Product, sel: Record<string, string | undefined>) => !!p.stand && sel[p.stand.option] !== p.stand.upload;
 export const takesFile = (p: Product) => !(p.kind === 'digital' || p.readyMade || (p.kind === 'simple' && !p.allowArtwork) || (p.upload === false && !p.designer && p.later === false));
 
 export function defaultSelection(p: Product): Selection {

@@ -171,6 +171,34 @@ test('a printed cup: a cut-out UV TIFF for each side at the approved size, and t
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9270");
 });
 
+test('a door stand: the print PDF on the shop\'s sheet, a DXF with only the cut line and the four dots, along the approved shape or the file\'s own', { skip }, async () => {
+  await pool!.query("INSERT INTO products (id, slug_en, name_en, name_ar, kind, status, pricing_config) VALUES (9379, 'stand-test', 'Stand Test', 'ستاند تجربة', 'variable', 'published', '{\"stand\":{\"option\":\"design\",\"upload\":\"mine\"}}') ON CONFLICT DO NOTHING");
+  await pool!.query('INSERT INTO price_tiers VALUES (9379, 1, 20) ON CONFLICT DO NOTHING');
+  const g = (await pool!.query("INSERT INTO option_groups (id, product_id, key, label_en, label_ar, position) VALUES (99379, 9379, 'design', 'Design', 'التصميم', 0) RETURNING id")).rows[0].id;
+  await pool!.query("INSERT INTO option_values (id, group_id, key, label_en, label_ar, position, is_default) VALUES (99379, $1, 'blue', 'Blue', 'أزرق', 0, true), (99380, $1, 'mine', 'Mine', 'تصميمي', 1, false)", [g]);
+  const buy = async (design: string, stand?: object, file?: Buffer, side?: string) => {
+    const r = await app.request('/orders', json('POST', { contact: { email: 'st@example.com', name: 'St', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9379, qty: 1, options: { design }, artwork: file ? 'uploaded' : 'later', ...(stand ? { stand } : {}) }], delivery: { method: 'pickup' } }));
+    assert.equal(r.status, 201, await r.clone().text()); const o = (await r.json() as { order: { number: string; accessToken: string; items: { id: number }[] } }).order, item = o.items[0].id;
+    if (file) assert.equal((await app.request(`/orders/${o.number}/items/${item}/files/attach?token=${o.accessToken}`, json('POST', { ...await send(file, 's.png'), ...(side ? { side } : {}) }))).status, 200);
+    const v = (await (await app.request(`/orders/${o.number}?token=${o.accessToken}`)).json() as { order: { items: { takesFile: boolean; spec: { value: { en: string } }[] }[] } }).order.items[0];
+    return { f: await files(item), v };
+  };
+  const disc = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><circle cx="400" cy="400" r="380" fill="#b3202a"/></svg>')).png().toBuffer();
+  const auto = await buy('mine', undefined, disc);   // sent without the product page: cut along its own shape
+  assert.deepEqual(auto.f.map(x => [x.kind, x.meta!.approved]), [['print_pdf', false], ['cut_file', false], ['proof', false]]);
+  assert.ok(Math.abs(Number(auto.f[0].meta!.widthCm) - 90) < 0.3 && Math.abs(Number(auto.f[0].meta!.heightCm) - 90) < 0.3);
+  const cut: [number, number][] = [[150, 763.8], [750, 763.8], [750, 1363.8], [150, 1363.8]], made = await buy('mine', { x: 150, y: 763.8, w: 600, h: 600, rot: 90, cut, approved: true }, disc, 'front');
+  assert.deepEqual([made.f[0].meta!.approved, made.f[0].meta!.widthCm, made.v.spec.map(s => s.value.en)], [true, 60, ['Mine', '60 × 60 cm', 'Around the design']]);
+  const dxf = (await store.read(made.f[1].storage_key, 1e7))!.toString('latin1').split('\r\n'), kinds = (k: string) => dxf.filter(x => x === k).length;
+  assert.match(made.f[1].original_name, /_CUT\.dxf$/); assert.deepEqual(['POLYLINE', 'VERTEX', 'CIRCLE', 'LINE', 'TEXT', 'INSERT'].map(kinds), [1, 4, 4, 0, 0, 0]);
+  const at = dxf.indexOf('VERTEX'); assert.deepEqual(dxf.slice(at + 1, at + 7), ['8', 'CUT', '10', '299.5', '20', '657.6']);   // 150 mm into the space of the shop's file, measured from the bottom left corner
+  const c = dxf.indexOf('CIRCLE'); assert.deepEqual(dxf.slice(c + 5, c + 11), ['10', '110', '20', '1460', '40', '10']);
+  const pdf = (await store.read(made.f[0].storage_key, 1e8))!.toString('latin1'); assert.match(pdf, /MediaBox \[0 0 3398\.74 4251\.969\]/); assert.match(pdf, /DeviceCMYK/);
+  const ready = await buy('blue'); assert.deepEqual([ready.v.takesFile, ready.f.length], [false, 0]);   // one of our designs: no file is asked for
+  const far = await app.request('/orders', json('POST', { contact: { email: 'st@example.com', name: 'St', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9379, qty: 1, options: { design: 'mine' }, artwork: 'uploaded', stand: { x: 0, y: 0, w: 10, h: 10, rot: 0, cut: [[0, 0], [5000, 0], [0, 10]], approved: true } }], delivery: { method: 'pickup' } })); assert.equal(far.status, 400);
+  await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9379");
+});
+
 test('on the live server the customer is answered first: the print files are made after, once, when the last file is in', { skip }, async () => {
   const jobs: Promise<unknown>[] = [], usual = app; app = make(p => { jobs.push(p); return true; });
   try {

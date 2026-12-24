@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, Building2, Check, CheckCircle2, FileDown, FileText, FlaskConical, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck, Mail, Plus } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { governorates, img, type Address, takesFile } from '../../shared/data';
+import { governorates, img, type Address, readyDesign, takesFile } from '../../shared/data';
 import { go } from '../../shared/router';
 import { plural } from '../../shared/plural';
 import { A, Arrow, Deema, Empty } from '../ui';
@@ -78,7 +78,7 @@ export function CartPage() {
                     <div className="line-top"><h3><A to={`product/${p.slug}`}>{tx(p.name)}</A></h3><b className="num">{money(pr.total)}</b></div>
                     <p className="muted small">{pr.spec.map(x => tx(x)).join(' · ')} · <span className="num">{pr.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
                     <div className="line-f">
-                      {takesFile(p) ? <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.more?.length ? t('Design 1: ', 'التصميم 1: ') : ''}{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span> : <span />}
+                      {takesFile(p) && !readyDesign(p, l.sel as Record<string, string>) ? <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.more?.length ? t('Design 1: ', 'التصميم 1: ') : ''}{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span> : <span />}
                       {l.artwork.uploadId && <UploadBar id={l.artwork.uploadId} compact />}
                       {l.artwork.back && <><span className="art-chip upload"><FileText size={14} />{t('Back: ', 'الظهر: ')}<bdi>{l.artwork.back.file}</bdi></span><UploadBar id={l.artwork.back.uploadId} compact /></>}
                       {l.artwork.more?.map(m => <Fragment key={`${m.design}${m.side}`}><span className="art-chip upload"><FileText size={14} />{t(`Design ${m.design}: `, `التصميم ${m.design}: `)}<bdi>{m.file}</bdi></span><UploadBar id={m.uploadId} compact /></Fragment>)}
@@ -252,7 +252,7 @@ export function CheckoutPage() {
         const at = (id: number, what: string) => `/orders/${encodeURIComponent(order.number)}/items/${id}/${what}?token=${encodeURIComponent(order.accessToken)}`;
         const send = async ({ l, i, u, part, extra }: (typeof toSend)[number]) => {
           const item = (order.items as { id: number }[] | undefined)?.[i], name = (extra ? extra.file : part ? l.artwork[part]?.file : l.artwork.file) ?? u?.name ?? '';
-          const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = extra ? { side: extra.side, design: extra.design } : l.custom?.api?.design || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
+          const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = extra ? { side: extra.side, design: extra.design } : l.custom?.api?.design || l.custom?.api?.stand || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
           if (!item) { failed.push(name); return; }
           if (l.artwork.kind === 'designer' && l.artwork.designId) {   // Prime Designer: the approved print file goes to the order line
             try { await api.post(at(item.id, 'design'), { designId: l.artwork.designId, session: designerSession() }); }

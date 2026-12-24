@@ -66,15 +66,21 @@ function simplify(p: P[], eps: number): P[] {
   return p.filter((_, i) => keep[i]);
 }
 
+/** Averages each point with its neighbours where that hardly moves it: the steps of the pixels go, real corners stay. */
+function evened(p: P[], reach = 4, most = 0.75): P[] {
+  const n = p.length; if (n < 4 * reach) return p;
+  return p.map((q, i) => { let x = 0, y = 0; for (let k = -reach; k <= reach; k++) { const a = p[(i + k + n) % n]; x += a[0]; y += a[1]; } x /= 2 * reach + 1; y /= 2 * reach + 1; return Math.hypot(x - q[0], y - q[1]) <= most ? [x, y] : q; });
+}
+
 /** Null when there is nothing to follow: no clear background, an empty picture, or pieces too far apart to stay in one card. */
-export function traceDesign(px: Pixels, w: number, h: number, border = TRACE_BORDER): Trace | null {
+export function traceDesign(px: Pixels, w: number, h: number, border = TRACE_BORDER, opt: { /** mm: gaps up to this wide are closed; the smallest that leaves one piece is used */ gaps?: number[]; /** mm: how far the line may leave the drawing to have fewer points */ eps?: number; /** take the pixel steps out of the line; corners stay */ even?: boolean } = {}): Trace | null {
   const { data: d, w: iw, h: ih } = px, on = (i: number) => d[i * 4 + 3] > 128;
   let x0 = iw, y0 = ih, x1 = -1, y1 = -1, n = 0;
   for (let y = 0; y < ih; y++) for (let x = 0; x < iw; x++) if (on(y * iw + x)) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (n < 30 || n > iw * ih * 0.97 || w <= 3 * border || h <= 3 * border) return null;
   const s = Math.max((x1 - x0 + 1) / (w - 2 * border), (y1 - y0 + 1) / (h - 2 * border)), r = border * s;   // px in one mm
-  for (const join of [2, 4, 8, 14]) {   // close neighbouring parts (letters, dots) into one card, a little more each time
-    const c = r * join, pad = Math.ceil(c) + 3, W = x1 - x0 + 1 + 2 * pad, H = y1 - y0 + 1 + 2 * pad, art = new Uint8Array(W * H);
+  for (const gap of opt.gaps ?? [2, 4, 8, 14].map(j => border * j)) {   // close neighbouring parts (letters, dots) into one card, a little more each time
+    const c = gap * s, pad = Math.ceil(c) + 3, W = x1 - x0 + 1 + 2 * pad, H = y1 - y0 + 1 + 2 * pad, art = new Uint8Array(W * H);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (on(y * iw + x)) art[(y - y0 + pad) * W + x - x0 + pad] = 1;
     const grown = distance(art, W, H), outside = new Uint8Array(W * H); for (let i = 0; i < outside.length; i++) outside[i] = grown[i] > c ? 1 : 0;
     const field = distance(outside, W, H); for (let i = 0; i < field.length; i++) field[i] -= c - r;
@@ -83,7 +89,7 @@ export function traceDesign(px: Pixels, w: number, h: number, border = TRACE_BOR
     const xs = main.p.map(q => q[0]), ys = main.p.map(q => q[1]), lo = (v: number[]) => v.reduce((a, b) => Math.min(a, b)), hi = (v: number[]) => v.reduce((a, b) => Math.max(a, b));
     const cx = (lo(xs) + hi(xs)) / 2, cy = (lo(ys) + hi(ys)) / 2, at = ([x, y]: P): P => [(x - cx) / s + w / 2, (y - cy) / s + h / 2];
     const o = at([pad - x0 - 0.5, pad - y0 - 0.5]);
-    return { points: simplify(main.p, 0.06 * s).map(q => at(q).map(v => Math.round(v * 100) / 100) as P), box: { x: o[0], y: o[1], w: iw / s, h: ih / s } };
+    return { points: simplify(opt.even ? evened(main.p) : main.p, (opt.eps ?? 0.06) * s).map(q => at(q).map(v => Math.round(v * 100) / 100) as P), box: { x: o[0], y: o[1], w: iw / s, h: ih / s } };
   }
   return null;
 }

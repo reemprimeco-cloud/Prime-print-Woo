@@ -14,9 +14,8 @@ export function CategoryWheel({ onOpen, onAll, active }: { onOpen: (id: string) 
   const reduce = useReducedMotion();
   const rtl = lang === 'ar';
   const items = useMemo(() => {
-    // every category with products: Occasions is followed by its own Ramadan, Eid and Gergeaan, and so on
-    const all = categories.filter(c => c.count > 0 && c.img), tops = all.filter(c => !c.parent || !all.some(p => p.id === c.parent));
-    return tops.flatMap(c => [c, ...all.filter(x => x.parent === c.id)]);
+    // the main categories; each opens on its own sub-categories
+    return categories.filter(c => c.count > 0 && c.img && !c.parent);
   }, [categories.length]);   // eslint-disable-line react-hooks/exhaustive-deps
   const n = items.length;
   const step = 360 / Math.max(n, 1), spread = Math.max(1, 23 / step);   // many categories: the cards keep their distance, and the ones further round wait behind

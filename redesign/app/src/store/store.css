@@ -1056,3 +1056,13 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 .cp-share { border: 1px solid var(--line); border-radius: var(--r); padding: 6px 14px 10px; background: #fff; }
 .cp-share-r { display: flex; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid var(--line); } .cp-share-r > .linkbtn { flex: 1; min-height: 44px; text-align: start; justify-content: flex-start; }
 .cp-share .stepper-q { gap: 8px; } .cp-share .stepper-q b { min-width: 28px; text-align: center; } .cp-share .stepper-q .btn { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+
+/* door stands */
+.cp-stage.stand { position: relative; padding: 0; overflow: hidden; background: #e6e9ec; border: 1px solid var(--line); } .cp-stage.stand > svg, .cp-stage.stand.wait > img { display: block; width: 100%; height: auto; aspect-ratio: 1020 / 820; }
+.cp-stage.stand.flat { background: #eef2f6; } .cp-stage.stand.flat > svg { height: auto; max-height: min(78vh, 720px); aspect-ratio: auto; }
+.cp-stage.stand > span { position: absolute; inset-block-end: 14px; inset-inline-start: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: var(--r-pill); background: rgba(255,255,255,.94); color: var(--navy); font-size: 14px; }
+
+/* shop: categories, then their sub-categories */
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin-top: 8px; } .cat-grid .ctile { width: 100%; min-width: 0; }
+@media (max-width: 700px) { .cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+.shop-all { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 22px; } .shop-all .search { flex: 1 1 260px; max-width: 420px; }
