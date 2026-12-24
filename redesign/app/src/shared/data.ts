@@ -77,9 +77,9 @@ export type Product = {
 
 export type Category = { id: string; parent?: string; name: { en: string; ar: string }; img: string; count: number };
 export const categories: Category[] = [
-  { id: 'stationery', name: { en: 'Stationery', ar: 'قرطاسية' }, img: 'stationery-printing.jpg', count: 4 },
+  { id: 'stationery', name: { en: 'Stationery', ar: 'قرطاسية' }, img: 'cat-stationery.jpg', count: 4 },
   { id: 'packaging', name: { en: 'Packaging', ar: 'تغليف' }, img: 'luxury-box.jpg', count: 4 },
-  { id: 'stickers', name: { en: 'Stickers & labels', ar: 'ملصقات وستيكرات' }, img: 'stickers.jpg', count: 5 },
+  { id: 'stickers', name: { en: 'Stickers & labels', ar: 'ملصقات وستيكرات' }, img: 'cat-stickers.jpg', count: 5 },
   { id: 'marketing', name: { en: 'Marketing', ar: 'مطبوعات تسويقية' }, img: 'calendars.jpg', count: 2 },
   { id: 'office', name: { en: 'Office', ar: 'مكتبيات' }, img: 'desk-set.jpg', count: 2 },
   { id: 'occasions', name: { en: 'Occasions', ar: 'المناسبات' }, img: 'occasions.jpg', count: 3 },
@@ -100,7 +100,7 @@ export const products: Product[] = [
     id: 101, slug: 'business-cards', cat: 'stationery', status: 'published', stock: 'in', sold: 1284, arStatus: 'reviewed',
     name: { en: 'Business cards', ar: 'بطاقات أعمال' },
     short: { en: 'Crisp, heavy cards that make the first hello count. Matte, gloss, soft-touch or cotton stock.', ar: 'بطاقات سميكة وواضحة تترك انطباعاً أولاً مميزاً. ورق مطفي أو لامع أو مخملي أو قطني.' },
-    images: ['stationery-printing.jpg', 'desk-set.jpg', 'notebooks.jpg'], badge: { en: 'Best seller', ar: 'الأكثر مبيعاً' },
+    images: ['cat-stationery.jpg', 'desk-set.jpg', 'notebooks.jpg'], badge: { en: 'Best seller', ar: 'الأكثر مبيعاً' },
     tiers: [[100, 4.5], [250, 7], [500, 9.25], [1000, 14], [2000, 24]], turnaround: 2, designer: true,
     options: [
       { id: 'size', label: 'Size', values: [{ id: '9x5', label: '9 × 5 cm' }, { id: '85x55', label: '8.5 × 5.5 cm' }, { id: 'sq', label: '6.5 × 6.5 cm', mult: 1.1 }] },
@@ -136,7 +136,7 @@ export const products: Product[] = [
     id: 104, slug: 'stickers-labels', cat: 'stickers', status: 'published', stock: 'in', sold: 2210, arStatus: 'reviewed',
     name: { en: 'Stickers & labels', ar: 'ملصقات وستيكرات' },
     short: { en: 'Die-cut or sheet stickers on paper, white or clear vinyl. Waterproof options.', ar: 'ملصقات مقصوصة أو على شيت، ورقية أو فينيل أبيض أو شفاف، مع خيارات مقاومة للماء.' },
-    images: ['stickers.jpg', 'party-theme.jpg'], badge: { en: 'New finishes', ar: 'تشطيبات جديدة' },
+    images: ['cat-stickers.jpg', 'party-theme.jpg'], badge: { en: 'New finishes', ar: 'تشطيبات جديدة' },
     tiers: [[100, 6], [250, 11.5], [500, 19], [1000, 32]], turnaround: 2, designer: true,
     options: [
       { id: 'shape', label: 'Shape', values: [{ id: 'c', label: 'Circle' }, { id: 'sq', label: 'Square' }, { id: 'cu', label: 'Custom shape', mult: 1.2 }] },
@@ -148,25 +148,25 @@ export const products: Product[] = [
     id: 112, slug: 'paper-stickers', calc: 'paper_sticker', cat: 'stickers', status: 'published', stock: 'in', sold: 0, arStatus: 'reviewed',
     name: { en: 'Paper stickers', ar: 'ملصقات ورقية' },
     short: { en: 'Sheet stickers on paper in any size you enter, with optional lamination. See how they fit the sheet as you type.', ar: 'ملصقات ورقية على شيت بالمقاس الذي تدخله، مع تغليف اختياري. شاهد توزيعها على الشيت أثناء الكتابة.' },
-    images: ['stickers.jpg'], tiers: [[1, 3]], turnaround: 2, designer: true, options: [],
+    images: ['cat-stickers.jpg'], tiers: [[1, 3]], turnaround: 2, designer: true, options: [],
   },
   {
     id: 113, slug: 'pp-stickers', calc: 'pp_sticker', cat: 'stickers', status: 'published', stock: 'in', sold: 0, arStatus: 'reviewed',
     name: { en: 'PP stickers', ar: 'ملصقات PP' },
     short: { en: 'Durable PP stickers in any size you enter, with optional lamination. See how they fit the sheet as you type.', ar: 'ملصقات PP متينة بالمقاس الذي تدخله، مع تغليف اختياري. شاهد توزيعها على الشيت أثناء الكتابة.' },
-    images: ['stickers.jpg'], tiers: [[1, 5]], turnaround: 2, designer: true, options: [],
+    images: ['cat-stickers.jpg'], tiers: [[1, 5]], turnaround: 2, designer: true, options: [],
   },
   {
     id: 114, slug: 'uv-dtf', calc: 'uv_dtf', cat: 'stickers', status: 'published', stock: 'in', sold: 0, arStatus: 'reviewed',
     name: { en: 'UV DTF transfers', ar: 'ملصقات UV DTF' },
     short: { en: 'UV DTF transfer film, printed by the metre. Enter the size and quantity and see the nesting on the roll.', ar: 'فيلم UV DTF يُطبع بالمتر. أدخل المقاس والكمية وشاهد توزيع القطع على الرول.' },
-    images: ['stickers.jpg'], tiers: [[1, 5]], turnaround: 2, designer: false, options: [],
+    images: ['cat-stickers.jpg'], tiers: [[1, 5]], turnaround: 2, designer: false, options: [],
   },
   {
     id: 115, slug: 'die-cut-cards', calc: 'diecut_cards', cat: 'stationery', status: 'published', stock: 'in', sold: 0, arStatus: 'reviewed',
     name: { en: 'Die-cut cards', ar: 'بطاقات بقص خاص' },
     short: { en: 'Cards cut to any shape, from 50 pieces. Enter the size and see how many fit the sheet.', ar: 'بطاقات مقصوصة بأي شكل، من 50 قطعة. أدخل المقاس وشاهد كم تتسع في الشيت.' },
-    images: ['stationery-printing.jpg'], tiers: [[50, 5]], turnaround: 2, designer: true, options: [],
+    images: ['cat-stationery.jpg'], tiers: [[50, 5]], turnaround: 2, designer: true, options: [],
   },
   {
     id: 105, slug: 'notepads', cat: 'office', status: 'published', stock: 'in', sold: 430, arStatus: 'auto',
@@ -208,7 +208,7 @@ export const products: Product[] = [
     id: 108, proof: true, slug: 'binders', cat: 'office', status: 'published', stock: 'in', sold: 74, arStatus: 'reviewed',
     name: { en: 'Binders', ar: 'ملفات' },
     short: { en: 'Printed ring binders for schools and offices, designed online.', ar: 'ملفات حلقات مطبوعة للمدارس والمكاتب، تُصمَّم أونلاين.' },
-    images: ['teacher-supplies.jpg', 'stationery-printing.jpg'],
+    images: ['teacher-supplies.jpg', 'cat-stationery.jpg'],
     tiers: [[1, 3.5], [10, 30], [25, 70], [50, 125]], turnaround: 3, designer: true,
     options: [
       { id: 'size', label: 'Size', values: [{ id: 'a4', label: 'A4' }] },

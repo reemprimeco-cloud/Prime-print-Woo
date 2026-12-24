@@ -36,7 +36,7 @@ function Steps() {
             <p className="muted">{steps[i].p}</p>
           </motion.div>
         </AnimatePresence>
-        <img className="steps-img" src={img(['stationery-printing.jpg', 'desk-set.jpg', 'notebooks.jpg', 'bags-printing.jpg'][i])} alt="" />
+        <img className="steps-img" src={img(['cat-stationery.jpg', 'desk-set.jpg', 'notebooks.jpg', 'bags-printing.jpg'][i])} alt="" />
       </div>
     </div>
   );

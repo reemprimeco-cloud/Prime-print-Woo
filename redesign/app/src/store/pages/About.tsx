@@ -35,7 +35,7 @@ export default function AboutPage() {
         <Reveal delay={.1}><p className="lead muted">{t('Prime Printing Co. prints for cafés, shops, schools, events and everyone in between, all from one place in Kuwait. Every file is checked by a person before it touches the press.', 'تطبع برايم للمقاهي والمحلات والمدارس والفعاليات وللجميع، من مكان واحد في الكويت. كل ملف يراجعه شخص قبل أن يصل للمطبعة.')}</p></Reveal>
       </section>
       <section className="wrap about-strip">
-        {['stationery-printing.jpg', 'luxury-box.jpg', 'stickers.jpg', 'bags-printing.jpg'].map((s, i) => (
+        {['cat-stationery.jpg', 'luxury-box.jpg', 'cat-stickers.jpg', 'bags-printing.jpg'].map((s, i) => (
           <motion.img key={s} src={img(s)} alt="" initial={{ opacity: 0, y: 30, rotate: 0 }} whileInView={{ opacity: 1, y: 0, rotate: [-3, 2, -2, 3][i] }} viewport={{ once: true }} transition={{ delay: i * .08, type: 'spring', stiffness: 120, damping: 18 }} />
         ))}
       </section>
@@ -68,7 +68,7 @@ export default function AboutPage() {
               <div className="field"><label htmlFor="c-e">{t('Email', 'الإيميل')}</label><input id="c-e" type="email" dir="ltr" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></div>
               <div className="field"><label htmlFor="c-t">{t('Topic', 'الموضوع')}</label><select id="c-t" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}><option value="quote">{t('Custom quote', 'عرض سعر خاص')}</option><option value="order">{t('An existing order', 'طلب حالي')}</option><option value="artwork">{t('Artwork help', 'مساعدة في الملف')}</option></select></div>
               <div className="field"><label htmlFor="c-m">{t('Message', 'الرسالة')}</label><textarea id="c-m" rows={4} value={f.msg} onChange={e => setF({ ...f, msg: e.target.value })} /></div>
-              <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={e => setF({ ...f, website: e.target.value })} style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, opacity: 0 }} />
+              <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={e => setF({ ...f, website: e.target.value })} style={{ position: 'absolute', insetInlineStart: 0, width: 1, height: 1, padding: 0, border: 0, opacity: 0, clipPath: 'inset(50%)', pointerEvents: 'none' }} />
               {err && <p className="field-err" role="alert">{err} <a href={waUrl()} target="_blank" rel="noreferrer">WhatsApp</a></p>}
               <button type="submit" className="btn primary block" disabled={!ok || busy}>{busy ? t('Sending…', 'جارٍ الإرسال…') : t('Send message', 'إرسال')}</button>
             </>

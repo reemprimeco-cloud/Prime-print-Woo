@@ -120,7 +120,7 @@ function Auth() {
   return (
     <div className="auth">
       <div className="auth-art" aria-hidden>
-        {['stickers.jpg', 'luxury-box.jpg', 'stationery-printing.jpg'].map((s, i) => <motion.img key={s} src={img(s)} alt="" initial={{ opacity: 0, rotate: 0, y: 30 }} animate={{ opacity: 1, rotate: (i - 1) * 8, y: 0 }} transition={{ delay: .1 * i, type: 'spring', stiffness: 120, damping: 16 }} />)}
+        {['cat-stickers.jpg', 'luxury-box.jpg', 'cat-stationery.jpg'].map((s, i) => <motion.img key={s} src={img(s)} alt="" initial={{ opacity: 0, rotate: 0, y: 30 }} animate={{ opacity: 1, rotate: (i - 1) * 8, y: 0 }} transition={{ delay: .1 * i, type: 'spring', stiffness: 120, damping: 16 }} />)}
       </div>
       <form className="auth-card" onSubmit={next} noValidate>
         {step !== 'email' && <button type="button" className="linkbtn back" onClick={() => { setStep('email'); setErr(''); }}><ArrowLeft size={16} className="flip" />{t('Change email', 'تغيير الإيميل')}</button>}

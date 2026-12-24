@@ -59,7 +59,7 @@ export function QuoteButton({ p, line, spec, className = 'btn ghost block', chil
             <div className="field"><label htmlFor="q-e">{t('Email', 'الإيميل')}</label><input id="q-e" type="email" autoComplete="email" dir="ltr" value={f.email} onChange={set('email')} /></div>
             <div className="field"><label htmlFor="q-p">{t('Mobile', 'رقم الجوال')}</label><div className="phone" dir="ltr"><span>+965</span><input id="q-p" inputMode="tel" autoComplete="tel-national" maxLength={9} value={f.phone} onChange={set('phone')} /></div></div>
             <div className="field span2"><label htmlFor="q-m">{t('What do you need?', 'ماذا تحتاج؟')} <span className="muted">· {t('optional', 'اختياري')}</span></label><textarea id="q-m" rows={3} maxLength={2000} value={f.message} onChange={set('message')} placeholder={t('Size, finish, the date you need it…', 'المقاس، التشطيب، التاريخ المطلوب…')} /></div>
-            <input type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={set('website')} style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, opacity: 0 }} />
+            <input type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={set('website')} style={{ position: 'absolute', insetInlineStart: 0, width: 1, height: 1, padding: 0, border: 0, opacity: 0, clipPath: 'inset(50%)', pointerEvents: 'none' }} />
             {err && <p className="field-err span2" role="alert"><AlertCircle size={14} />{err}</p>}
             <button type="submit" className="btn primary block span2" disabled={busy}>{busy ? t('Sending…', 'جارٍ الإرسال…') : t('Send the request', 'إرسال الطلب')}</button>
           </form>}
