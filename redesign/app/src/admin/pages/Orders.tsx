@@ -157,7 +157,7 @@ export function OrdersPage() {
 
 /* ============================== ORDER DETAIL ============================== */
 type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof' | 'print_pdf' | 'cut_file' | 'proof'; source_id: number | null; bytes: number | null; uv_item: boolean; uv_background: boolean | null; pop_item: boolean; card_item: boolean; wrap_item?: boolean; box_item?: boolean; stand_item?: boolean; cal_item?: boolean; cup_item: boolean;
-  meta: { side?: 'front' | 'back' | 'sides' | 'base' | 'top'; design?: number; face?: 'outside' | 'inside'; copies?: number; card?: { status: string; reason: string }; sheet?: string; sheets?: number; perSheet?: number; drawers?: number; sides?: number; approved?: boolean; laterFiles?: number; dpi?: number | null; widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; marginMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
+  meta: { side?: 'front' | 'back' | 'sides' | 'base' | 'top'; design?: number; face?: 'outside' | 'inside'; copies?: number; card?: { status: string; reason: string }; sheet?: string; sheets?: number; perSheet?: number; drawers?: number; sides?: number; approved?: boolean; laterFiles?: number; name?: string | null; dpi?: number | null; widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; marginMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
 /** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
 function OrderFiles({ orderId }: { orderId: number }) {
   const { t } = useLang();
@@ -191,6 +191,17 @@ function OrderFiles({ orderId }: { orderId: number }) {
   };
   return (
     <Card title={t('Files', 'الملفات')}>
+      {files.filter(f => f.kind === 'print_pdf' && f.source_id == null && !f.expired).map(f => {   // our own design with the customer's name: no file came from them
+        const mine = files.filter(x => x.item_id === f.item_id && x.source_id == null && !x.expired), cut = mine.find(x => x.kind === 'cut_file'), proof = mine.find(x => x.kind === 'proof');
+        return (
+          <div key={f.id} className="ofile">
+            <p>{f.meta?.name ? <>{t('Name on the box', 'الاسم على العلبة')}: <b><bdi>{f.meta.name}</bdi></b></> : t('No name: the design as it is', 'بدون اسم: التصميم مثل ما هو')}</p>
+            <div className="ofile-row sub"><Printer size={17} /><span className="ofile-n" dir="ltr">{f.original_name}</span><small className="muted">CMYK · {f.meta?.sheet} {t('cm', 'سم')} · {t(`print ${f.meta?.sheets} sheets, one box on each`, `اطبعي ${f.meta?.sheets} شيت، علبة في كل شيت`)} · {mb(f.bytes)}</small><a className="btn primary sm" href={href(f)}><Download size={15} />{t('Print file', 'ملف الطباعة')}</a></div>
+            {cut && <div className="ofile-row sub"><Scissors size={17} /><span className="ofile-n">{t('Cut file, as you sent it', 'ملف القص، مثل ما أرسلتيه')}</span><a className="btn ghost sm" href={href(cut)}><Download size={15} />PDF</a></div>}
+            {proof && <div className="ofile-proof"><a href={href(proof)} title={t('Download the proof', 'تحميل البروفة')}><img src={href(proof)} alt={t('Proof: the box with the name', 'البروفة: العلبة مع الاسم')} loading="lazy" /></a></div>}
+          </div>
+        );
+      })}
       {files.filter(f => f.kind === 'artwork').map(f => {
         const tifs = files.filter(x => x.kind === 'uv_tiff' && x.source_id === f.id && !x.expired).sort((a, b) => Number(!!a.meta?.background) - Number(!!b.meta?.background));
         const tif = tifs[0];

@@ -66,6 +66,7 @@ export type Product = {
   /** door stands: `option` is the choice that says which design; `upload` its value for the customer's own; `ready` the pictures of ours */
   stand?: { option: string; upload: string; ready?: Record<string, string> };
   anyQty?: boolean;   // the numbers between the set quantities can be ordered too
+  nameArt?: { design: 'cassette'; field: string };   // the customer's name in our own design: `field` is the extra field that holds it
   photoCal?: boolean;   // photo calendar: 12 pictures, placed on the months on the product page
   cup?: { pieces: number };   // printed cups: the design is shown on the cup, outside and inside
   sheetList?: import('../../../backend/src/pricing/cardPrice.ts').SheetList;   // die-cut cards: price per sheet for any size

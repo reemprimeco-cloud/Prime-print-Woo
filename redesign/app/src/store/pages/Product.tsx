@@ -21,6 +21,8 @@ import { cupSpec } from '../../../../backend/src/print/cupMock.ts';
 import CupPreview, { type CupArt } from '../CupPreview';
 import PaperCupPreview from '../PaperCupPreview';
 import BoxPreview from '../BoxPreview';
+import NamePreview from '../NamePreview';
+import { cleanName, nameKind } from '../../../../backend/src/print/nameArt.ts';
 import PhotoCalendar, { type CalArt } from '../PhotoCalendar';
 import { calSpec } from '../../../../backend/src/print/photoCal.ts';
 import StandPreview, { ReadyStand, type StandArt } from '../StandPreview';
@@ -135,7 +137,8 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const extrasFee = Math.round(picked.reduce((s, x) => s + x.o.price, 0) * 1000) / 1000;
   const price = extrasFee ? { ...price0, was: Math.round((price0.was + extrasFee) * 1000) / 1000, total: Math.round((price0.total + extrasFee) * 1000) / 1000, lines: [...price0.lines, ...picked.map(x => ({ label: tx(x.f.label), value: x.o.label as never, delta: x.o.price }))] } : price0;
   const filled = (f: (typeof fields)[number]) => { const v = ex[f.key]; return Array.isArray(v) ? v.length > 0 : !!v?.trim(); };
-  const exClean = Object.fromEntries(fields.filter(filled).map(f => [f.key, ex[f.key]!]));
+  const nameField = p.nameArt?.field, nameBad = !!nameField && !['ar', 'en', 'empty'].includes(nameKind(String(ex[nameField] ?? '')));
+  const exClean = Object.fromEntries(fields.filter(filled).map(f => [f.key, f.key === nameField ? cleanName(ex[f.key] as string) : ex[f.key]!]));
   const extraSpec = fields.filter(filled).flatMap(f => {
     const v = ex[f.key]!;
     if (f.type === 'choice' || f.type === 'multi') return ([] as string[]).concat(v).map(k => f.options?.find(o => o.key === k)).filter(Boolean).map(o => ({ en: `${f.label.en}: ${o!.label.en}`, ar: `${f.label.ar}: ${o!.label.ar}` }));
@@ -191,6 +194,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const onAdd = () => {
     const miss = fields.find(f => f.required && !filled(f));
     if (miss) { setErr(t(`Please fill in: ${miss.label.en}`, `يرجى تعبئة: ${miss.label.ar}`)); document.getElementById(`ex-${miss.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    if (nameBad) { setErr(t('Correct the name first.', 'صحّح الاسم أولاً.')); document.getElementById('studio')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     if (single) {
       if (p.allowArtwork && !canAdd) { setErr(onCal ? calArt?.error ?? '' : onCup ? cupArt?.error ?? '' : onWrap ? cardArt?.error ?? '' : t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); window.setTimeout(() => document.getElementById(onCal ? 'studio-err' : 'artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60); return; }
       const cup = onCup ? cupArt?.cup : undefined, wrap = onWrap ? cardArt : null;
@@ -231,7 +235,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const better = betterRun(p, sel);
   const saleNote = price.total < price.was && <p className="sale-end"><Tag size={14} />{p.sale?.endsOn ? t(`Sale ends ${date(`${p.sale.endsOn}T12:00:00Z`)}`, `ينتهي العرض ${date(`${p.sale.endsOn}T12:00:00Z`)}`) : t('On sale now', 'عرض خاص الآن')}</p>;
 
-  const studio = !noFile && modes.includes('upload') && !!(p.cup || p.wrap || p.box || p.stand || p.photoCal || cardSize);   // the design is shown on the product, in a wide part of its own under the options
+  const studio = !!p.nameArt || !noFile && modes.includes('upload') && !!(p.cup || p.wrap || p.box || p.stand || p.photoCal || cardSize);   // the design is shown on the product, in a wide part of its own under the options
   const help = kind !== 'digital' && <div className="pdp-help">
             {!quoteMode && <p className="small muted only-m">{deemaHint}</p>}
             {!quoteMode && <div className="quote-row"><span><b>{bigJob ? t('Want to talk numbers first?', 'تريد التأكد من السعر أولاً؟') : t('Another size or a large quantity?', 'مقاس آخر أو كمية كبيرة؟')}</b><small className="muted">{t('We email you a price with a link to pay here.', 'نرسل لك السعر على الإيميل مع رابط للدفع هنا.')}</small></span><QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn ghost sm">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton></div>}
@@ -354,8 +358,8 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             </div>
             </>}
 
-            {(p.extras?.length ?? 0) > 0 && kind !== 'digital' && <div className="opt extras">
-              {(p.extras ?? []).map(f => f.type === 'note' ? <p key={f.key} className="hint ex-note">{tx(f.label)}</p> : (
+            {(p.extras ?? []).some(f => f.key !== nameField) && kind !== 'digital' && <div className="opt extras">
+              {(p.extras ?? []).filter(f => f.key !== nameField).map(f => f.type === 'note' ? <p key={f.key} className="hint ex-note">{tx(f.label)}</p> : (
                 <div className="ex-f" key={f.key} id={`ex-${f.key}`}>
                   <div className="opt-h"><span>{tx(f.label)}{f.required ? ' *' : ''}</span></div>
                   {f.type === 'text' && <input className="inp" value={(ex[f.key] as string) ?? ''} maxLength={120} onChange={e => setEx(s => ({ ...s, [f.key]: e.target.value }))} />}
@@ -443,15 +447,16 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           {!studio && !ready && help}
         </div>
 
-        {studio && <section className="pdp-studio" id="studio" hidden={art !== 'upload'} aria-label={t('Your design on the product', 'تصميمك على المنتج')}>
-          <h2>{p.photoCal ? t('Your pictures on the calendar', 'صورك على الرزنامة') : t('See your design on the product', 'شاهد تصميمك على المنتج')}</h2>
+        {studio && <section className="pdp-studio" id="studio" hidden={!p.nameArt && art !== 'upload'} aria-label={t('Your design on the product', 'تصميمك على المنتج')}>
+          <h2>{p.nameArt ? t('Your name on the box', 'اسمك على العلبة') : p.photoCal ? t('Your pictures on the calendar', 'صورك على الرزنامة') : t('See your design on the product', 'شاهد تصميمك على المنتج')}</h2>
+          {nameField && <NamePreview key={p.id} label={tx(fields.find(f => f.key === nameField)?.label ?? { en: 'Name', ar: 'الاسم' })} value={String(ex[nameField] ?? '')} onChange={v => { setErr(''); setEx(s => ({ ...s, [nameField]: v })); }} />}
           {p.photoCal && <PhotoCalendar key={p.id} onChange={a => { setCalArt(a); setErr(''); }} />}
           {p.cup && <CupPreview key={p.id} pieces={qty1 * (p.cup.pieces || 1)} onChange={a => { setCupArt(a); if (a.ready) setErr(''); }} />}
           {p.wrap && <PaperCupPreview key={p.id} size={p.wrap.size} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
           {p.stand && !ready && <StandPreview key={p.id} onChange={a => { setStandArt(a); if (a.ready) setErr(''); }} />}
           {p.box && <BoxPreview key={p.id} kind={p.box} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
           {cardSize && <CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
-          {err && art === 'upload' && <p className="field-err" id="studio-err" role="alert"><AlertCircle size={15} />{err}</p>}
+          {err && (art === 'upload' || !!p.nameArt) && <p className="field-err" id="studio-err" role="alert"><AlertCircle size={15} />{err}</p>}
         </section>}
         {ready && p.stand?.ready?.[sel[p.stand.option] as string] && <section className="pdp-studio"><h2>{t('How it looks at the door', 'شكله عند الباب')}</h2><ReadyStand picture={p.stand.ready[sel[p.stand.option] as string]} /></section>}
         {(studio || ready) && help}

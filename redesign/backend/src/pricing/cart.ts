@@ -1,6 +1,7 @@
 import { PricingError, kwd, type CatalogProduct, type ExtraField, type LineInput, type PricedLine } from './types.ts';
 import { salePrice } from './sale.ts';
 import { byPiece, priceTiered } from './tiered.ts';
+import { NAME_MAX, cleanName, nameKind, type NameArt } from '../print/nameArt.ts';
 import { priceBag } from './paperBag.ts';
 import { priceDiecut } from './diecut.ts';
 import { pricePaperSticker, pricePpSticker, priceUvDtf } from './stickers.ts';
@@ -32,7 +33,9 @@ function applyExtras(p: CatalogProduct, input: LineInput, priced: PricedLine): P
     if (empty) { if (f.required) throw new PricingError('MISSING_OPTION', `${label} is required`, f.key); continue; }
     if (f.type === 'text' || f.type === 'textarea') {
       if (typeof v !== 'string' || v.length > (f.type === 'text' ? 120 : 600)) throw new PricingError('UNKNOWN_VALUE', `${label} is too long`, f.key);
-      lines.push({ group: label, value: v.trim(), delta: 0 });
+      const art = p.pricingConfig.nameArt as NameArt | undefined, named = art?.field === f.key;   // printed in our own design: only letters it can print
+      if (named && !['ar', 'en'].includes(nameKind(v))) throw new PricingError('UNKNOWN_VALUE', `${label}: Arabic or English letters only, up to ${NAME_MAX}`, f.key);
+      lines.push({ group: label, value: named ? cleanName(v) : v.trim(), delta: 0 });
     } else if (f.type === 'date') {
       if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v))) throw new PricingError('UNKNOWN_VALUE', `${label}: choose a valid date`, f.key);
       if (v < TODAY(f.minDays ?? 0)) throw new PricingError('UNKNOWN_VALUE', f.minDays ? `${label}: the earliest date is ${TODAY(f.minDays)} (${f.minDays} days to make it)` : `${label}: the date has passed`, f.key);

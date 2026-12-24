@@ -286,3 +286,17 @@ test('a photo calendar: the shop\'s three sheets with each month\'s own picture,
   const short = await app.request('/orders', json('POST', { contact: { email: 'cal@example.com', name: 'Cal', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9380, qty: 1, artwork: 'uploaded', months: { approved: true, list: list.slice(0, 11) } }], delivery: { method: 'pickup' } })); assert.equal(short.status, 400);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9380");
 });
+test('our own design with the customer\'s name: print, cut and proof are made from the paid order, once, for staff only', { skip }, async () => {
+  await pool!.query("INSERT INTO products (id, slug_en, name_en, name_ar, kind, status, extras, pricing_config) VALUES (9381, 'cassette-test', 'Cassette', 'كاسيت', 'simple', 'published', $1, $2) ON CONFLICT DO NOTHING", [JSON.stringify([{ key: 'name', type: 'text', label: { en: 'Name on the box', ar: 'الاسم على العلبة' } }]), JSON.stringify({ nameArt: { design: 'cassette', field: 'name', pieces: 50 } })]);
+  await pool!.query('INSERT INTO price_tiers VALUES (9381, 1, 37.5) ON CONFLICT DO NOTHING');
+  const { prepareNameFiles } = await import('../../src/namePrep.ts');
+  const buy = async (name?: string) => { const r = await app.request('/orders', json('POST', { contact: { email: 'nm@example.com', name: 'Nm', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9381, qty: 2, ...(name ? { extras: { name } } : {}) }], delivery: { method: 'pickup' } })); return { status: r.status, order: (await r.json() as { order: { number: string; accessToken: string; items: { id: number }[] } }).order }; };
+  const { order: o } = await buy(' يوسف  المضيان '), id = Number((await pool!.query('SELECT id FROM orders WHERE number = $1', [o.number])).rows[0].id), item = o.items[0].id;
+  assert.equal(await prepareNameFiles(pool!, store, id, 30), 1); assert.equal(await prepareNameFiles(pool!, store, id, 30), 0);
+  const made = await files(item) as unknown as { kind: string; storage_key: string; meta: { sheets: number; name: string } }[]; assert.deepEqual(made.map(x => [x.kind, x.meta.sheets, x.meta.name]), [['print_pdf', 100, 'يوسف المضيان'], ['cut_file', 100, 'يوسف المضيان'], ['proof', 100, 'يوسف المضيان']]);
+  assert.ok((await store.read(made[0].storage_key, 1e7))!.length > 20_000);
+  const seen = (await (await app.request(`/orders/${o.number}?token=${o.accessToken}`)).json() as { order: { items: { takesFile: boolean; files: unknown[]; spec: { group: { ar: string }; value: { ar: string } }[] }[] } }).order.items[0];
+  assert.deepEqual([seen.takesFile, seen.files.length, seen.spec.map(s => `${s.group.ar}: ${s.value.ar}`)], [false, 0, ['الاسم على العلبة: يوسف المضيان']]);
+  assert.equal((await buy('يوسف 😀')).status, 422); assert.equal((await buy()).status, 201);
+  await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9381");
+});

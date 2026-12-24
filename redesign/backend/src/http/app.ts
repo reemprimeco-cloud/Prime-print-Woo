@@ -54,6 +54,7 @@ import { CUP_MAX_DESIGNS } from '../print/cupMock.ts';
 import { STAND, STAND_MAX_POINTS } from '../print/stand.ts';
 import { prepareStandFiles } from '../standPrep.ts';
 import { prepareCalFiles } from '../calPrep.ts';
+import { prepareNameFiles } from '../namePrep.ts';
 import { CAL_MONTHS } from '../print/photoCal.ts';
 import { preparePaperCupFiles } from '../paperCupPrep.ts';
 import { prepareBoxFiles } from '../boxPrep.ts';
@@ -1032,6 +1033,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     await requireStaff(c);
     const o = (await pool.query<OrderRow & { contact_phone: string | null; customer_note: string | null }>(`SELECT ${ORDER_COLUMNS}, contact_phone, customer_note FROM orders WHERE id = $1`, [Number(c.req.param('id'))])).rows[0];
     if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
+    if (ofStore) await prepareNameFiles(pool, ofStore, o.id, retention);   // made when paid; an order from before that gets them here
     const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (i.config->\'sticker\'->>\'background\')::boolean AS uv_background, (p.print_prep = \'pop_box\') AS pop_item, (p.pricing_model::text = \'diecut_cards\') AS card_item, coalesce(p.pricing_config ? \'cup\', false) AS cup_item, coalesce(p.pricing_config ? \'wrap\', false) AS wrap_item, coalesce(p.pricing_config ? \'box\', false) AS box_item, coalesce(p.pricing_config ? \'stand\', false) AS stand_item, coalesce(p.pricing_config ? \'photoCal\', false) AS cal_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows
       .map((f: { id: number; original_name: string; expired: boolean }) => ({ ...f, url: f.expired ? null : staffFileLink(config.codePepper, f.id, f.original_name) }));
     const events = (await pool.query('SELECT e.at, e.kind, e.from_stage, e.to_stage, e.note, e.data, s.name AS staff FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = $1 ORDER BY e.at, e.id', [o.id])).rows;
@@ -1637,6 +1639,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   };
   /** A paid order whose print files were never made (the work after an answer was cut short): made now. Products without print files are skipped quickly. */
   const missingPrints = async (orderId: number) => {
+    if (ofStore) await prepareNameFiles(pool, ofStore, orderId, retention);   // our own design with the customer's name: no file to wait for
     if (!ofStore || !config.background) return;
     try {
       const rows = (await pool.query<{ item: number; file: number }>(`SELECT i.id AS item, max(f.id) AS file FROM order_items i JOIN order_files f ON f.order_item_id = i.id AND f.kind = 'artwork' AND f.purged_at IS NULL
