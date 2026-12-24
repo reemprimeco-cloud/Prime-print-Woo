@@ -133,6 +133,12 @@ export default function PhotoCalendar({ onChange }: { onChange: (a: CalArt) => v
   const drop = (month: number | null) => ({ onDragOver: (e: React.DragEvent) => e.preventDefault(), onDrop: (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); const f = [...e.dataTransfer.files]; if (f.length) void take(f, f.length === 1 ? month : null); } });
   return (
     <><div className="cp pc">
+      <ol className="pc-steps">
+        <li><b>{t('Upload', 'الرفع')}:</b> {t('all 12 pictures at once, one PDF or ZIP with all of them, or a picture for each month.', 'اختر الصور الـ12 مرة واحدة، أو ملف PDF أو ZIP فيه كل الصور، أو صورة لكل شهر.')}</li>
+        <li><b>{t('Arrange', 'التوزيع')}:</b> {t('they fill the months in order. To swap two, tap the month, then the picture.', 'تنزل الصور على الأشهر بالترتيب. للتبديل اضغط الشهر ثم الصورة.')}</li>
+        <li><b>{t('Adjust', 'التعديل')}:</b> {t('move, zoom or turn each picture.', 'حرّك الصورة أو كبّرها أو دوّرها.')}</li>
+        <li><b>{t('Approve', 'الاعتماد')}:</b> {t('check the 12 months on the stand, then approve. Every month needs a picture.', 'راجع الأشهر الـ12 على الستاند ثم اعتمدها. كل شهر يحتاج صورة.')}</li>
+      </ol>
       <div className="pc-stage" {...drop(m)}>
         <img src={img('cal-stand.webp')} alt="" className="pc-scene" draggable={false} />
         <div className="pc-on" style={{ left: `${PAGE.left}%`, top: `${PAGE.top}%`, width: `${PAGE.width}%`, height: `${PAGE.height}%` }}><Page month={m} pic={pic} name={name(m)} /></div>
@@ -154,7 +160,7 @@ export default function PhotoCalendar({ onChange }: { onChange: (a: CalArt) => v
           {dpi != null && dpi < CAL_GOOD_DPI && <small className={dpi < CAL_MIN_DPI ? 'field-err' : 'warn-t'}><Info size={14} aria-hidden />{dpi < CAL_MIN_DPI ? t(`Too small to print clearly (${dpi} DPI). Use a larger picture or zoom out.`, `صغيرة جداً للطباعة بوضوح (${dpi} DPI). استخدم صورة أكبر أو صغّر التكبير.`) : t(`May print a little soft (${dpi} DPI).`, `قد تُطبع أقل وضوحاً (${dpi} DPI).`)}</small>}
         </div>) : null}
       <div className="pc-bar" {...drop(null)}>
-        <div><b>{t('12 pictures, one for each month', '12 صورة، لكل شهر صورة')}</b><small className="muted">{t('Choose them together, or one PDF or ZIP with all of them. You can then move them between the months.', 'اخترها مرة واحدة، أو ارفع ملف PDF أو ZIP واحداً فيه كل الصور، ثم وزّعها على الأشهر.')}</small></div>
+        <div><b>{t('12 pictures, one for each month', '12 صورة، لكل شهر صورة')}</b><small className="muted">{t('JPG, PNG, PDF or ZIP', 'JPG أو PNG أو PDF أو ZIP')}</small></div>
         <button type="button" className={`btn sm ${filled < CAL_MONTHS ? 'primary' : 'ghost'}`} onClick={() => choose(null)}><Upload size={16} aria-hidden />{pics.length ? t('Add more', 'أضف المزيد') : t('Choose pictures', 'اختر الصور')}</button>
       </div>
       {err && <p className="field-err" role="alert"><AlertCircle size={14} />{err}</p>}

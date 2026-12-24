@@ -8,10 +8,10 @@ import { haptic } from '../nativeApp';
 import { DesignerModal, sizeKey, type DesignDone, type DesignSize } from '../designerHost';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload, Tag } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { categories, defaultSelection, readyDesign, img, priceOf, products, type OptionValue, type Selection, fromPrice, onSale } from '../../shared/data';
+import { byPiece, categories, defaultSelection, readyDesign, img, priceOf, products, type OptionValue, type Selection, fromPrice, onSale } from '../../shared/data';
 import { QuoteButton, type QuoteLine } from './Quote';
 import { DEEMA_MIN } from '../../shared/config';
-import { A, Deema, Price, ProductCard, Rail, Segmented, SaleBubble } from '../ui';
+import { A, Deema, Price, ProductCard, QtyStep, Rail, Segmented, SaleBubble } from '../ui';
 import BagCalculator, { type BagResult } from '../BagCalculator';
 import CardCalculator from '../CardCalculator';
 import { bleedFor, cardLayout } from '../../../../backend/src/print/cardLayout.ts';
@@ -255,7 +255,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           <div className="opts">
             {single ? (kind === 'digital'
               ? <div className="info-card"><FileDown size={20} /><div><b>{t('Instant download', 'تحميل فوري')}</b><p className="muted small">{t(`You get the download link on the order page right after payment. Valid for ${p.digital?.expiryDays ?? 30} days, up to ${p.digital?.downloadLimit ?? 5} downloads. Nothing is printed or delivered.`, `يظهر رابط التحميل في صفحة الطلب مباشرة بعد الدفع، وهو صالح ${p.digital?.expiryDays ?? 30} يوماً وحتى ${p.digital?.downloadLimit ?? 5} مرات تحميل. لا طباعة ولا توصيل.`)}</p></div></div>
-              : <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div><div className="stepper-q" role="group" aria-label={t('Quantity', 'الكمية')}><button type="button" className="btn ghost sm" aria-label={t('Less', 'أقل')} disabled={qty1 <= 1} onClick={() => setQty1(q => Math.max(1, q - 1))}>−</button><b className="num" aria-live="polite">{qty1}</b><button type="button" className="btn ghost sm" aria-label={t('More', 'أكثر')} disabled={qty1 >= 99} onClick={() => setQty1(q => Math.min(99, q + 1))}>+</button></div></div>)
+              : <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div><QtyStep value={qty1} onChange={setQty1} /></div>)
             : p.card ? <CardCalculator key={p.id} card={p.card} onChange={setSt} /> : calc ? <StickerCalculator key={p.id} model={calc} list={p.sheetList} onChange={setSt} /> : isBag ? <BagCalculator onChange={setBag} /> : <>
             <div className="cfg" role="list">
               {p.options.map(o => {
@@ -329,6 +329,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
 
             <div className="opt">
               <div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div>
+              {byPiece(p) ? <QtyStep value={Number(sel.qty) || 1} onChange={q => setSel(s => ({ ...s, qty: String(q) }))} /> : <>
               <div className="qty-grid" role="radiogroup" aria-label={t('Quantity', 'الكمية')}>
                 {p.tiers.filter(([q], i) => moreQty || i < 4 || sel.qty === String(q)).map(([q]) => {
                   const pr = priceOf(p, { ...sel, qty: String(q) });
@@ -345,7 +346,8 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               {p.tiers.length > 4 && !moreQty && !p.tiers.slice(4).some(([q]) => sel.qty === String(q)) && (
                 <button type="button" className="linkbtn qty-more" onClick={() => setMoreQty(true)}>{t(`Larger runs: ${p.tiers.slice(4).map(x => x[0].toLocaleString('en-US')).join(', ')}`, `كميات أكبر: ${p.tiers.slice(4).map(x => x[0].toLocaleString('en-US')).join('، ')}`)}</button>
               )}
-              <small className="muted">{t('Bigger runs cost less per piece.', 'كلما زادت الكمية قلّ سعر القطعة.')}</small>
+              {p.tiers.length > 1 && priceOf(p, { ...sel, qty: String(p.tiers.at(-1)![0]) }).unit < priceOf(p, { ...sel, qty: String(p.tiers[0][0]) }).unit - .0005 && <small className="muted">{t('Bigger runs cost less per piece.', 'كلما زادت الكمية قلّ سعر القطعة.')}</small>}
+              </>}
             </div>
             </>}
 

@@ -1,6 +1,6 @@
 import { PricingError, kwd, type CatalogProduct, type ExtraField, type LineInput, type PricedLine } from './types.ts';
 import { salePrice } from './sale.ts';
-import { priceTiered } from './tiered.ts';
+import { byPiece, priceTiered } from './tiered.ts';
 import { priceBag } from './paperBag.ts';
 import { priceDiecut } from './diecut.ts';
 import { pricePaperSticker, pricePpSticker, priceUvDtf } from './stickers.ts';
@@ -13,7 +13,7 @@ export function priceLine(p: CatalogProduct | undefined, input: LineInput): Pric
 /** The sale comes off the product's own price; the fixed fees of extra fields (a gift box, a printed name) are added after it. */
 function onSale(p: CatalogProduct, l: PricedLine): PricedLine {
   const single = p.kind === 'simple' || p.kind === 'digital';
-  const total = single ? kwd(salePrice(p.sale, l.unit, true) * l.qty) : salePrice(p.sale, l.total, false);
+  const total = single || (p.pricingModel === 'tiered' && byPiece(p)) ? kwd(salePrice(p.sale, l.unit, single) * l.qty) : salePrice(p.sale, l.total, false);
   return total < l.total ? { ...l, was: l.total, total, unit: total / l.qty } : l;
 }
 

@@ -8,7 +8,7 @@ import { getConsent, needsConsent, setConsent, subscribe, track, needsNotice, no
 import { useLang, useMoney } from '../shared/i18n';
 import { go } from '../shared/router';
 import { plural } from '../shared/plural';
-import { categories, fromPrice, img, type Product, normalFrom, saleBubble } from '../shared/data';
+import { MAX_PIECES, categories, fromPrice, img, type Product, normalFrom, saleBubble } from '../shared/data';
 import { useStore } from './state';
 import SearchBox from './SearchBox';
 
@@ -378,4 +378,19 @@ export function ToTop() {
   }, []);
   if (!on) return null;
   return <button type="button" className="totop" aria-label={t('Back to top', 'العودة لأعلى الصفحة')} onClick={() => window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}><ArrowUp size={20} /></button>;
+}
+
+/** How many: − number +. The number can also be typed. */
+export function QtyStep({ value, onChange, max = MAX_PIECES }: { value: number; onChange: (n: number) => void; max?: number }) {
+  const { t } = useLang();
+  const [text, setText] = useState<string | null>(null);   // while typing, so the box can be empty for a moment
+  const put = (n: number) => { setText(null); onChange(Math.min(max, Math.max(1, Math.round(n) || 1))); };
+  return (
+    <div className="stepper-q" role="group" aria-label={t('Quantity', 'الكمية')}>
+      <button type="button" className="btn ghost sm" aria-label={t('Less', 'أقل')} disabled={value <= 1} onClick={() => put(value - 1)}>−</button>
+      <input className="num" type="text" inputMode="numeric" aria-label={t('Quantity', 'الكمية')} value={text ?? String(value)} onFocus={e => e.target.select()}
+        onChange={e => { const v = e.target.value.replace(/\D/g, '').slice(0, 4); setText(v); const n = Number(v); if (n >= 1 && n <= max) onChange(n); }} onBlur={() => put(text == null ? value : Number(text))} />
+      <button type="button" className="btn ghost sm" aria-label={t('More', 'أكثر')} disabled={value >= max} onClick={() => put(value + 1)}>+</button>
+    </div>
+  );
 }

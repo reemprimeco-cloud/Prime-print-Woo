@@ -1,7 +1,17 @@
 import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
 
+/** A product priced for one piece only (its one quantity is 1): any number can be ordered, each at that price. */
+export const byPiece = (p: Pick<CatalogProduct, 'tiers'>) => p.tiers.length === 1 && p.tiers[0].qty === 1;
+export const MAX_PIECES = 1000;
+
 /** price = (tier base + qty × Σ(choice price per piece)) × Π(option mult) + Σ(option add). Same model as the storefront; stricter inputs: nothing is guessed. */
 export function priceTiered(p: CatalogProduct, input: LineInput): PricedLine {
+  if (byPiece(p) && input.qty !== 1) {
+    const n = input.qty;
+    if (!Number.isInteger(n) || n < 1 || n > MAX_PIECES) throw new PricingError('BAD_QTY', `Choose a quantity from 1 to ${MAX_PIECES}`, 'qty');
+    const one = priceTiered(p, { ...input, qty: 1 });
+    return { ...one, qty: n, base: kwd((one.base ?? 0) * n), total: kwd(one.total * n), lines: one.lines.map(l => ({ ...l, delta: kwd(l.delta * n) })) };
+  }
   const tier = p.tiers.find(t => t.qty === input.qty);
   if (!tier) throw new PricingError('BAD_QTY', `Quantity ${input.qty} is not offered for this product`, 'qty');
 

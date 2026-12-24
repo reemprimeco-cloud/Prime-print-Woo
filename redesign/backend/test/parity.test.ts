@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { products, priceOf, defaultSelection, type Product } from '../../app/src/shared/data.ts';
 import { bagPrice, BAG_PAPERS, BAG_HANDLES } from '../../app/src/shared/paperBag.ts';
-import { priceTiered, priceBag, type CatalogProduct } from '../src/pricing/index.ts';
+import { priceLine, priceTiered, priceBag, type CatalogProduct } from '../src/pricing/index.ts';
 
 const toCatalog = (p: Product): CatalogProduct => ({
   id: p.id, status: 'published', inStock: true, pricingModel: 'tiered', pricingConfig: {},
@@ -46,4 +46,15 @@ test('paper bags: sizes, quantities, papers and handles match the storefront', (
         checked++;
       }
   assert.ok(checked > 400);
+});
+
+test('a product priced for one piece can be ordered in any number, each at that price, with and without a sale', () => {
+  const p = { id: 9, slug: 'notebook', kind: 'variable', tiers: [[1, 0]], options: [{ id: 'size', label: 'Size', values: [{ id: 'a6', label: 'A6', unit: .5 }, { id: 'a5', label: 'A5', unit: 1 }] }, { id: 'extra', label: 'Extra', values: [{ id: 'no', label: 'No' }, { id: 'yes', label: 'Yes', add: 2.255 }] }] } as unknown as Product;
+  const cat = { ...toCatalog(p), kind: 'variable', groups: p.options.map(o => ({ key: o.id, kind: 'choice', required: true, values: o.values.map(v => ({ key: v.id, mult: 1, add: v.add ?? 0, unit: v.unit ?? 0 })) })) } as unknown as CatalogProduct;
+  for (const sale of [null, { kind: 'percent', value: 15, endsOn: null }] as const) for (const qty of [1, 2, 5, 37, 1000]) for (const size of ['a6', 'a5']) for (const extra of ['no', 'yes']) {
+    const ref = priceOf({ ...p, sale: sale ?? undefined } as Product, { qty: String(qty), size, extra } as never), got = priceLine({ ...cat, sale } as CatalogProduct, { productId: 9, qty, options: { size, extra } });
+    assert.equal(got.total, ref.total, `${size} ${extra} ${qty} ${sale?.value}`); if (!sale) assert.equal(got.total, Math.round(((size === 'a5' ? 1 : .5) + (extra === 'yes' ? 2.255 : 0)) * qty * 1000) / 1000);
+  }
+  for (const qty of [0, 1.5, 1001, -2]) assert.throws(() => priceLine(cat, { productId: 9, qty, options: { size: 'a5', extra: 'no' } }));
+  const runs = { ...cat, tiers: [{ qty: 1, base: 1.5 }, { qty: 25, base: 25 }] } as CatalogProduct; assert.throws(() => priceLine(runs, { productId: 9, qty: 5, options: { size: 'a5', extra: 'no' } }));   // set quantities stay as they are
 });

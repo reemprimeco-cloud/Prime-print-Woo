@@ -252,6 +252,9 @@ export const products: Product[] = [
 ];
 
 export type Selection = Record<string, string> & { qty: string };
+/** Priced for one piece only: the customer can order any number, each at that price. Same rule as backend/src/pricing/tiered.ts. */
+export const byPiece = (p: Product) => (p.kind ?? 'variable') === 'variable' && !p.calc && !p.bag && p.tiers.length === 1 && p.tiers[0][0] === 1;
+export const MAX_PIECES = 1000;
 
 /** Whether the customer sends (or makes) a design for this product. Same rule as backend/src/artworkNeed.ts. */
 /** This line chose one of our ready designs, so no file is needed. */
@@ -274,8 +277,12 @@ export function ownPriceChoice(p: Product, sel: Selection) {
   }
   return undefined;
 }
-export function priceOf(p: Product, sel: Selection) {
+export function priceOf(p: Product, sel: Selection): { base: number; total: number; was: number; unit: number; qty: number; lines: { label: string; value: string; delta: number }[] } {
   const qty = Number(sel.qty);
+  if (byPiece(p) && qty > 1) {   // the price of one, times how many (same rule as the server)
+    const one = priceOf(p, { ...sel, qty: '1' }), x = (v: number) => Math.round(v * qty * 1000) / 1000;
+    return { base: x(one.base), total: x(one.total), was: x(one.was), unit: one.unit, qty, lines: one.lines.map(l => ({ ...l, delta: x(l.delta) })) };
+  }
   const own = ownPriceChoice(p, sel)?.tiers?.find(t => t[0] === qty)?.[1];
   const base = own ?? p.tiers.find(t => t[0] === qty)?.[1] ?? p.tiers[0][1];
   let mult = 1, add = 0, unit = 0;

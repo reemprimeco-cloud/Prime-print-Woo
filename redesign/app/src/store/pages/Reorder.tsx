@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, FileText, Pencil, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { api, ApiError } from '../../shared/api';
-import { defaultSelection, img, onSale, priceOf, products, type Product, type Selection } from '../../shared/data';
+import { byPiece, defaultSelection, img, onSale, priceOf, products, type Product, type Selection } from '../../shared/data';
 import { useLang, useMoney, type L10n } from '../../shared/i18n';
 import { go } from '../../shared/router';
 import BagCalculator, { type BagResult } from '../BagCalculator';
@@ -11,7 +11,7 @@ import StickerCalculator, { stickerInitial, type StickerResult } from '../Sticke
 import { useStore, type CartLine, type ReorderResponse } from '../state';
 import { UPLOAD_MAX_MB, limitLabel, shrinkToHeight } from '../uploadArtwork';
 import { UploadBar, beginUpload } from '../uploads';
-import { A, Segmented } from '../ui';
+import { A, QtyStep, Segmented } from '../ui';
 
 type Line = ReorderResponse['lines'][number];
 type Custom = NonNullable<CartLine['custom']>;
@@ -77,10 +77,10 @@ function Editor({ row, onChange }: { row: Row; onChange: (e: Row['edit']) => voi
           <Segmented label={tx(o.label)} value={sel[o.id]} onChange={v => pick({ [o.id]: v })} options={o.values.map(v => ({ id: v.id, label: tx(v.label) }))} /></div>
       ))}
       <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div>
-        <div className="qty-grid" role="radiogroup" aria-label={t('Quantity', 'الكمية')}>
+        {byPiece(p) ? <QtyStep value={Number(sel.qty) || 1} onChange={q => pick({ qty: String(q) })} /> : <div className="qty-grid" role="radiogroup" aria-label={t('Quantity', 'الكمية')}>
           {p.tiers.map(([q]) => { const pr = priceOf(p, { ...sel, qty: String(q) }), on = sel.qty === String(q); return (
             <button key={q} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => pick({ qty: String(q) })}><b className="num">{q.toLocaleString('en-US')}</b><span className="num">{money(r3(pr.total + fee))}</span></button>); })}
-        </div></div>
+        </div>}</div>
     </>
   );
 }
