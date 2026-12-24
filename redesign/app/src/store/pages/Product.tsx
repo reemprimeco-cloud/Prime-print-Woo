@@ -346,7 +346,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               {p.tiers.length > 4 && !moreQty && !p.tiers.slice(4).some(([q]) => sel.qty === String(q)) && (
                 <button type="button" className="linkbtn qty-more" onClick={() => setMoreQty(true)}>{t(`Larger runs: ${p.tiers.slice(4).map(x => x[0].toLocaleString('en-US')).join(', ')}`, `كميات أكبر: ${p.tiers.slice(4).map(x => x[0].toLocaleString('en-US')).join('، ')}`)}</button>
               )}
-              {p.tiers.length > 1 && priceOf(p, { ...sel, qty: String(p.tiers.at(-1)![0]) }).unit < priceOf(p, { ...sel, qty: String(p.tiers[0][0]) }).unit - .0005 && <small className="muted">{t('Bigger runs cost less per piece.', 'كلما زادت الكمية قلّ سعر القطعة.')}</small>}
+              {p.tiers.length > 1 && priceOf(p, { ...sel, qty: String(p.tiers[p.tiers.length - 1][0]) }).unit < priceOf(p, { ...sel, qty: String(p.tiers[0][0]) }).unit - .0005 && <small className="muted">{t('Bigger runs cost less per piece.', 'كلما زادت الكمية قلّ سعر القطعة.')}</small>}
               </>}
             </div>
             </>}
