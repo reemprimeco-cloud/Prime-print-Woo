@@ -28,7 +28,7 @@ export default function NamePreview({ label, value, onChange }: { label: string;
         {wrong ? <p className="field-err" id="nm-hint" role="alert"><AlertCircle size={14} />{wrong}</p> : <small className="muted" id="nm-hint">{t('It takes the place of “GARGEEAN” on both sides of every box. Leave it empty to keep the design as it is.', 'يظهر تحت كلمة «قرقيعان» بدل الكلمة الإنجليزية، على وجهي كل علبة. اتركه فارغاً ليبقى التصميم كما هو.')}</small>}</div>
       <div className="nm-pics" role="img" aria-label={real ? t(`The box with the name ${name}`, `العلبة وعليها اسم ${name}`) : t('The box', 'العلبة')}>
         <div className="nm-photo"><img src={img('cassette-photo.webp')} alt="" /><svg viewBox="0 0 1440 1200" aria-hidden><g transform="matrix(2.353 -.308 0 2.47 780.5 462.5)">{text}</g></svg></div>
-        <div className="nm-flat"><img src={img('cassette-flat.webp')} alt="" /><svg viewBox={`${FLAT.x} ${FLAT.y} ${FLAT.w} ${FLAT.h}`} aria-hidden><g transform={`translate(${CASSETTE.at[0]} ${CASSETTE.h - CASSETTE.baseline})`}>{text}</g></svg></div>
+        <div className="nm-flat"><img src={img('cassette-window.webp')} alt="" /><svg viewBox={`${FLAT.x} ${FLAT.y} ${FLAT.w} ${FLAT.h}`} aria-hidden><g transform={`translate(${CASSETTE.at[0]} ${CASSETTE.h - CASSETTE.baseline})`}>{text}</g></svg></div>
       </div>
     </div>
   );
