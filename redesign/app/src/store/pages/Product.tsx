@@ -484,7 +484,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               </>}
             {bigJob && <QuoteButton p={p} line={quoteLine} spec={specTxt}>{t('Ask for a quote first', 'اطلب عرض سعر أولاً')}</QuoteButton>}
             {!quoteMode && kind !== 'digital' && price.total < DEEMA_MIN && <p className="xsmall muted">{deemaHint}</p>}
-            <ul className="trust"><li><ShieldCheck size={16} />{p.photoCal ? t('Printed exactly as you approve it here', 'تُطبع مثل ما تعتمدها هنا تماماً') : single ? (kind === 'digital' ? t('Secure payment, instant access', 'دفع آمن ووصول فوري') : t('Ready to ship, delivered in Kuwait', 'جاهز للشحن ويصل داخل الكويت')) : p.proof ? t('Proof for your approval before printing', 'بروفة لموافقتك قبل الطباعة') : t('We check your file before printing', 'نراجع ملفك قبل الطباعة')}</li><li><Check size={16} />{t('KNET, cards, Apple Pay or Deema', 'كي نت أو البطاقات أو Apple Pay أو ديما')}</li></ul>
+            <ul className="trust"><li><ShieldCheck size={16} />{p.photoCal ? t('Printed exactly as you approve it here', 'تُطبع مثل ما تعتمدها هنا تماماً') : single ? (kind === 'digital' ? t('Secure payment, instant access', 'دفع آمن ووصول فوري') : t('Ready to ship, delivered in Kuwait', 'جاهز للشحن ويصل داخل الكويت')) : p.nameArt ? t('Printed with the name exactly as you see it here', 'تُطبع بالاسم مثل ما تشاهده هنا تماماً') : p.proof ? t('Proof for your approval before printing', 'بروفة لموافقتك قبل الطباعة') : t('We check your file before printing', 'نراجع ملفك قبل الطباعة')}</li><li><Check size={16} />{t('KNET, cards, Apple Pay or Deema', 'كي نت أو البطاقات أو Apple Pay أو ديما')}</li></ul>
           </div>
         </aside>
       </div>

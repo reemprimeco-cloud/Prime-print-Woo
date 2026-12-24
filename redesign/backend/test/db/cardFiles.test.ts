@@ -298,5 +298,14 @@ test('our own design with the customer\'s name: print, cut and proof are made fr
   const seen = (await (await app.request(`/orders/${o.number}?token=${o.accessToken}`)).json() as { order: { items: { takesFile: boolean; files: unknown[]; spec: { group: { ar: string }; value: { ar: string } }[] }[] } }).order.items[0];
   assert.deepEqual([seen.takesFile, seen.files.length, seen.spec.map(s => `${s.group.ar}: ${s.value.ar}`)], [false, 0, ['الاسم على العلبة: يوسف المضيان']]);
   assert.equal((await buy('يوسف 😀')).status, 422); assert.equal((await buy()).status, 201);
+  // sold in set quantities: one sheet a box, no single piece, and still no file asked for
+  await pool!.query("UPDATE products SET kind = 'variable', upload_enabled = false, designer_enabled = false, later_enabled = false, pricing_config = jsonb_set(pricing_config, '{nameArt,pieces}', '1') WHERE id = 9381");
+  await pool!.query('DELETE FROM price_tiers WHERE product_id = 9381'); await pool!.query('INSERT INTO price_tiers VALUES (9381, 25, 22.75), (9381, 50, 41.5), (9381, 100, 75.25)');
+  const sets = async (qty: number) => { const r = await app.request('/orders', json('POST', { contact: { email: 'nm@example.com', name: 'Nm', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9381, qty, extras: { name: 'يوسف' } }], delivery: { method: 'pickup' } })); return { status: r.status, order: (await r.json() as { order: { number: string; accessToken: string; items: { id: number; lineTotal: number }[] } }).order }; };
+  assert.notEqual((await sets(1)).status, 201);
+  const { order: v } = await sets(25), vid = Number((await pool!.query('SELECT id FROM orders WHERE number = $1', [v.number])).rows[0].id);
+  assert.equal(Number((await pool!.query('SELECT line_total FROM order_items WHERE order_id = $1', [vid])).rows[0].line_total), 22.75);
+  assert.equal(await prepareNameFiles(pool!, store, vid, 30), 1); assert.deepEqual((await files(v.items[0].id) as unknown as { meta: { sheets: number } }[]).map(x => x.meta.sheets), [25, 25, 25]);
+  assert.equal((await (await app.request(`/orders/${v.number}?token=${v.accessToken}`)).json() as { order: { items: { takesFile: boolean }[] } }).order.items[0].takesFile, false);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9381");
 });
