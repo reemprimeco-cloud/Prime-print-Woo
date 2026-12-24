@@ -417,6 +417,11 @@ test('coupons: the owner creates a code and checkout accepts it at once; pause, 
   const ok = await post('/price', { lines: body.lines, couponCode: 'PD20' });
   assert.equal(ok.status, 200);
   assert.ok(Number(ok.body.totals.discount) > 0);
+  // an order that was never paid does not use up the code; a paid one does
+  const first = await post('/orders', { ...body, couponCode: 'PD20' }), second = await post('/orders', { ...body, couponCode: 'PD20' });
+  assert.deepEqual([first.status, second.status], [201, 201], JSON.stringify(second.body));
+  await pool!.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1", [second.body.order.orderId]);
+  assert.notEqual((await post('/orders', { ...body, couponCode: 'PD20' })).status, 201);
   await post(`/staff/coupons/${pd.id}`, { code: 'PD20', kind: 'percent', amount: 20, minSubtotal: 1, perCustomer: 1, endsAt: '2099-12-31', active: false }, own.cookie);
   const off = await post('/price', { lines: body.lines, couponCode: 'PD20' });
   assert.notEqual(off.status, 200);

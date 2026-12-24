@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import type { FileStore } from './storage.ts';
+import { INCOMING } from './orderFiles.ts';
 import { removePhotoObject, type PhotoStore } from './mediaCopy.ts';
 
 export class DeleteError extends Error {
@@ -22,9 +23,9 @@ export async function deleteProducts(pool: Pool, ids: number[], st: Stores) {
   return { deleted: have.length, photosRemoved: orphans.length };
 }
 
-async function removeOrderFiles(pool: Pool, orderIds: number[], store?: FileStore | null) {
+async function removeOrderFiles(pool: Pool, orderIds: number[], store?: FileStore | null, keepUploads = false) {
   const files = (await pool.query<{ storage_key: string }>('SELECT f.storage_key FROM order_files f JOIN order_items i ON i.id = f.order_item_id WHERE i.order_id = ANY($1) AND f.purged_at IS NULL', [orderIds])).rows;
-  if (store) for (const f of files) await store.remove(f.storage_key).catch(() => undefined);
+  if (store) for (const f of files) if (!(keepUploads && f.storage_key.startsWith(INCOMING))) await store.remove(f.storage_key).catch(() => undefined);
   return files.length;
 }
 
@@ -34,7 +35,7 @@ export async function deleteOrder(pool: Pool, id: number, o: { testMode: boolean
     "SELECT number, is_test, EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.status IN ('paid', 'partially_refunded', 'refunded')) AS paid FROM orders WHERE id = $1", [id])).rows[0];
   if (!row) throw new DeleteError('NOT_FOUND', 'Order not found');
   if (row.paid && !o.testMode && !row.is_test) throw new DeleteError('BLOCKED', 'This order has a payment. Cancel it and refund instead; paid orders are accounting records and are kept.');
-  await removeOrderFiles(pool, [id], o.orderFiles);
+  await removeOrderFiles(pool, [id], o.orderFiles, !row.paid);   // never paid: the customer may still have it in the cart, so their uploads stay for the 15 days every upload gets
   await pool.query('DELETE FROM notifications WHERE order_id = $1', [id]);
   await pool.query('DELETE FROM orders WHERE id = $1', [id]);
   return { number: row.number };

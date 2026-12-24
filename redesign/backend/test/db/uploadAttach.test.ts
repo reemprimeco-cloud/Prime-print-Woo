@@ -8,6 +8,7 @@ import { createPool } from '../../src/db/pool.ts';
 import { buildApp } from '../../src/http/app.ts';
 import { localStore } from '../../src/storage.ts';
 import { purgeAbandonedUploads, purgeOrphanOrderFiles } from '../../src/orderFiles.ts';
+import { deleteOrder } from '../../src/deletion.ts';
 import { ensureSeed } from './seed.ts';
 
 const url = process.env.DATABASE_URL;
@@ -39,7 +40,17 @@ test('a file uploaded before ordering is attached to the order line; forged or r
   const f = (await pool!.query("SELECT storage_key, bytes, original_name FROM order_files WHERE order_item_id = $1 AND kind = 'artwork'", [item])).rows;
   assert.deepEqual(f.map(r => [r.storage_key, Number(r.bytes), r.original_name]), [[prep.key, 5, 'My_Logo.pdf']]);
   assert.equal((await pool!.query('SELECT artwork_kind::text AS k FROM order_items WHERE id = $1', [item])).rows[0].k, 'uploaded');
-  assert.equal((await app.request(at, json('POST', { key: prep.key, token: prep.token, fileName: 'My Logo.pdf' }))).status, 409);               // the same file cannot be attached twice
+  assert.equal((await app.request(at, json('POST', { key: prep.key, token: prep.token, fileName: 'My Logo.pdf' }))).status, 200);               // sent twice: still one file
+  assert.equal((await pool!.query("SELECT count(*)::int AS n FROM order_files WHERE order_item_id = $1", [item])).rows[0].n, 1);
+  // back from the payment page, a second order from the same cart: it gets its own copy, and deleting the first unpaid order does not take the file away
+  const two = await (await app.request('/orders', json('POST', { contact: { email: 'up@example.com', name: 'Up', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 1, qty: 100, options: { sides: 's1', finish: 'none' } }], delivery: { method: 'pickup' } }))).json() as { order: { number: string; accessToken: string; orderId: number; items: { id: number }[] } };
+  assert.equal(two.order.items.length, 1);
+  const again = `/orders/${two.order.number}/items/${two.order.items[0].id}/files/attach?token=${two.order.accessToken}`;
+  assert.equal((await app.request(again, json('POST', { key: prep.key, token: prep.token, fileName: 'My Logo.pdf' }))).status, 200);
+  const copy = (await pool!.query('SELECT storage_key FROM order_files WHERE order_item_id = $1', [two.order.items[0].id])).rows;
+  assert.equal(copy.length, 1); assert.match(copy[0].storage_key, new RegExp(`^orders/${two.order.orderId}/${two.order.items[0].id}/cart-`)); assert.ok(existsSync(join(dir, copy[0].storage_key)));
+  await deleteOrder(pool!, two.order.orderId, { testMode: false, orderFiles: localStore(dir) });
+  assert.ok(!existsSync(join(dir, copy[0].storage_key)) && existsSync(join(dir, prep.key)));
 });
 
 test('order again: the earlier design file is copied to the new order; only with the pass, once, and not after it was deleted', { skip }, async () => {
@@ -73,7 +84,7 @@ test('order again: the earlier design file is copied to the new order; only with
   assert.equal((await reuse(line.reuse, third, await itemOf(third.orderId))).status, 404);             // deleted meanwhile
 });
 
-test('uploads never attached are removed after 3 days; attached ones and recent ones stay', { skip }, async () => {
+test('uploads never attached are removed after 15 days; attached ones and recent ones stay', { skip }, async () => {
   const store = localStore(dir);
   const old = '20200101', today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   mkdirSync(join(dir, 'incoming', old), { recursive: true }); mkdirSync(join(dir, 'incoming', today), { recursive: true });

@@ -13,9 +13,9 @@ export const KEEP_DAYS_AFTER_DONE = 14;
  * worked on is never removed from under it, however long that takes. The database row stays, marked purged, so the order
  * still shows what was sent.
  */
-/** Files uploaded while shopping wait under incoming/<yyyymmdd>/ until the order attaches them. Those never attached are deleted after 3 days. */
+/** Files uploaded while shopping wait under incoming/<yyyymmdd>/ until the order attaches them. Those never attached are deleted after 15 days: a cart keeps its files for 14. */
 export const INCOMING = 'incoming/';
-export async function purgeAbandonedUploads(pool: Pool, store: FileStore, days = 3) {
+export async function purgeAbandonedUploads(pool: Pool, store: FileStore, days = 15) {
   const cutoff = Number(new Date(Date.now() - days * 864e5).toISOString().slice(0, 10).replace(/-/g, ''));
   let removed = 0;
   for (const folder of await store.list(INCOMING)) {

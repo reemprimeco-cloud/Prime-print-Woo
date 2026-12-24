@@ -39,9 +39,15 @@ const siteUrl = (process.env.SITE_URL ?? '').replace(/\/+$/, '');
 const payments = siteUrl ? { publicUrl: siteUrl, apiUrl: siteUrl, fetch: (u: string, i?: object) => fetch(u, { ...i, signal: AbortSignal.timeout(15000) }) as never } : undefined;
 const emailer = createMailer({ settings, siteUrl, pool: pool as never, logCodes: logMail, orderFiles: orderFileStore, digitalFiles: fileStore });
 const mailer: Mailer = { sendLoginCode: (email, code, lang) => emailer.sendLoginCode(email, code, lang) };
+/** Vercel keeps the function alive for work handed to waitUntil, after the answer has gone out. */
+const background = (work: Promise<unknown>) => {
+  const ctx = (globalThis as Record<symbol, unknown>)[Symbol.for('@vercel/request-context')] as { get?: () => { waitUntil?: (p: Promise<unknown>) => void } | undefined } | undefined;
+  const wait = ctx?.get?.()?.waitUntil; if (!wait) return false;
+  wait(work); return true;
+};
 const app = buildApp({
   pool: pool as never, mailer, apple,
-  config: { cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode, marketing, mail: emailer, photoStore, orderFileStore, fileRetentionDays: Number(process.env.FILE_RETENTION_DAYS) || 90, cronSecret: process.env.CRON_SECRET || undefined, settings, payments, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
+  config: { background, cookieSecure: true, allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean), codePepper: need('CODE_PEPPER'), sessionDays: 30, rateLimit: true, trustProxy: true, testMode, marketing, mail: emailer, photoStore, orderFileStore, fileRetentionDays: Number(process.env.FILE_RETENTION_DAYS) || 90, cronSecret: process.env.CRON_SECRET || undefined, settings, payments, fileStore, digitalDir: process.env.DIGITAL_DIR || undefined },
 });
 // Health check that also proves the database connection (the plain /health does not touch it).
 

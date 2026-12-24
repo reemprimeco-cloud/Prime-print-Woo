@@ -14,7 +14,7 @@ import { haptic, linkOrderToPhone } from '../nativeApp';
 import { COUPONS, lineView, productById, useStore, type CartLine } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
-import { DEEMA_MIN, forgetPublicConfig, payOnline, publicConfig, type PublicConfig } from '../../shared/config';
+import { DEEMA_MIN, forgetPublicConfig, paymentLink, payOnline, publicConfig, type PublicConfig } from '../../shared/config';
 import { checkCoupon, toOrderLine, useDisplayTotals } from '../serverPricing';
 import { markSendLater } from '../uploadArtwork';
 import { getUpload, UploadBar, useUploads } from '../uploads';
@@ -138,24 +138,29 @@ function Field({ id, label, error, children, hint, optional }: { id: string; lab
   );
 }
 
+const newAttempt = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now()));
+const FORM_KEY = 'prime-checkout-form';
+function keptForm(): { f: Partial<Form>; pickup: boolean } | null { try { return JSON.parse(sessionStorage.getItem(FORM_KEY) ?? 'null'); } catch { return null; } }
+
 export function CheckoutPage() {
   const { t, tx, lang } = useLang();
   const money = useMoney();
-  const { cart, subtotal: localSub, discount: localDisc, coupon, testCode, user, addresses, saveAddress, setLastOrder, clear, setBackground } = useStore();
-  const attempt = useRef(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now()));
+  const { cart, subtotal: localSub, discount: localDisc, coupon, testCode, user, addresses, saveAddress, setLastOrder, clear, setBackground, setPending, checkPending } = useStore();
+  const attempt = useRef(newAttempt());
+  const [kept] = useState(keptForm);   // what was typed before going to the payment page
   const saved = addresses.find(a => a.isDefault) ?? addresses[0];
   const [useSaved, setUseSaved] = useState<string>(saved ? saved.id : 'new');
   // saved addresses arrive from the account after the page opens: pick the default one unless the customer already chose
   const picked = useRef(false);
   useEffect(() => { if (!picked.current && saved && useSaved === 'new' && !f.block && !f.street) setUseSaved(saved.id); }, [saved?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const [pickupChoice, setPickup] = useState(false);
+  const [pickupChoice, setPickup] = useState(!!kept?.pickup);
   /** A cart of downloads only: no address, no delivery, nothing to collect. */
   const digitalOnly = cart.length > 0 && cart.every(l => productById(l.productId).kind === 'digital');
   const pickup = digitalOnly || pickupChoice;
   const [f, setF] = useState<Form>({
     name: user?.name ?? '', email: user?.email ?? '', phone: user?.phone ?? '',
     gov: '', area: '', block: '', street: '', avenue: '', house: '', floor: '', apt: '', notes: '',
-    remember: true, company: false, companyName: '', crn: '', pay: '', terms: false,
+    remember: true, company: false, companyName: '', crn: '', pay: '', terms: false, ...kept?.f,
   });
   /** The pin fills the address. It only writes into fields that are empty or that an earlier pin filled, never over what the customer typed. */
   const [moreAddr, setMoreAddr] = useState(false);
@@ -187,6 +192,8 @@ export function CheckoutPage() {
   useEffect(() => { if (user) try { sessionStorage.removeItem('login-back'); } catch { /* private mode */ } }, [user]);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState('');
+  // the browser's Back button can bring this very page back as it was left, still "processing"
+  useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) { setBusy(false); setStep(''); } }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []);
   const reduce = useReducedMotion();
   const upload = useUploads();
   const pending = cart.filter(l => l.artwork.kind === 'upload').flatMap(l => [l.artwork.uploadId, l.artwork.back?.uploadId, l.artwork.sides?.uploadId, l.artwork.base?.uploadId, l.artwork.top?.uploadId, ...(l.artwork.more ?? []).map(m => m.uploadId)].filter((id): id is string => !!id).map(id => ({ l, id, u: upload(id) }))).filter(x => x.u && (x.u.status === 'uploading' || x.u.status === 'failed'));
@@ -211,59 +218,70 @@ export function CheckoutPage() {
       const phone = `+965${f.phone.replace(/\D/g, '')}`;
       const gi = address ? governorates.findIndex(g => g.id === address!.governorate) : -1;
       const ai = gi >= 0 && address ? governorates[gi].areas.findIndex(x => x.en === address!.area) : -1;
-      const { order } = await api.post('/orders', {
+      const wanted = {
         contact: { email: cleanEmail(f.email), name: f.name.trim(), phone },
         lines: cart.map(toOrderLine),
         delivery: digitalOnly ? { method: 'digital' } : pickup || !address ? { method: 'pickup' } : { method: 'delivery', address: { governorateId: gi + 1, areaId: (gi + 1) * 100 + ai + 1, block: address.block, street: address.street, avenue: address.avenue || undefined, house: address.house || undefined, floor: address.floor || undefined, apartment: address.apartment || undefined, notes: address.notes || undefined, recipient: f.name.trim(), phone, ...(Number.isFinite(address.lat) && Number.isFinite(address.lng) ? { lat: address.lat, lng: address.lng } : {}) } },
         couponCode: testCode ? undefined : coupon ?? undefined, paymentMethod: !testCode && f.pay === 'deema' ? 'deema' : 'knet', whatsappOptin: false, testCode: testCode ?? undefined,
         company: f.company ? { name: f.companyName.trim(), taxNumber: f.crn.trim() || undefined } : undefined,
-        tracking: testCode ? undefined : trackingForOrder(),
-      }, { 'Idempotency-Key': attempt.current });
+      };
+      try { sessionStorage.setItem(FORM_KEY, JSON.stringify({ f: { ...f, terms: false }, pickup: pickupChoice })); } catch { /* private mode */ }   // coming back from the payment page: nothing to type again
+      const hash = JSON.stringify([wanted, localSub, cart.map(l => [l.key, l.artwork.uploadId, l.artwork.designId])]);
+      const placed = (number: string, tot: number, token: string, test: boolean, failed: string[], later: string[]) => setLastOrder({ number, total: tot, method: f.pay === 'deema' && !testCode ? 'deema' : 'upayments', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: token, test, uploadFailed: failed.filter(Boolean), sendLater: later.filter(Boolean) });
+      // An order made from this cart is still open: if it was paid after all, never charge twice; if nothing changed, pay that one.
+      const open = testCode ? null : await checkPending();
+      if (open?.paid) { go(`payment/${encodeURIComponent(open.number)}/${encodeURIComponent(open.token)}/paid`); return; }
+      if (open && open.hash === hash && open.ready && Date.now() - open.at < 2 * 36e5) {
+        setStep(t('Opening the payment page…', 'جارٍ فتح صفحة الدفع…'));
+        try { const url = await paymentLink(open.number, open.token); placed(open.number, total, open.token, false, [], []); window.location.assign(url); return; } catch { /* that order can no longer be paid: a new one is made */ }
+      }
+      forgetPublicConfig();   // read fresh: keys may have been saved after this page was opened
+      const config = publicConfig();
+      const { order } = await api.post('/orders', { ...wanted, tracking: testCode ? undefined : trackingForOrder() }, { 'Idempotency-Key': attempt.current });
+      attempt.current = newAttempt();   // this one is made; the next press is another order
+      const mark = (ready: boolean) => { if (!order.test) setPending({ number: order.number, token: order.accessToken, keys: cart.map(l => l.key), hash, ready, at: Date.now() }); };
+      mark(false);
       if (!pickup && useSaved === 'new' && f.remember && address && user) void saveAddress({ ...address, recipient: f.name.trim(), phone: f.phone.replace(/\D/g, '').slice(-8) }).catch(() => undefined);   // the order is placed either way
-      // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
+      // The gateway prepares its page while the design files are attached.
+      const link = order.test ? Promise.resolve(null) : config.then(c => (c.payments[f.pay === 'deema' ? 'deema' : 'upayments'] ? paymentLink(order.number, order.accessToken) : null)).catch(() => null);   // no link: the confirmation page offers "Pay now"
       // The files were uploaded while shopping: attach each one to its order line. Files storage refused as too large go to "send later".
       const failed: string[] = [], later: string[] = [];
       const toSend = cart.flatMap((l, i) => [{ l, i, u: getUpload(l.artwork.uploadId), part: '' as '' | 'back' | 'sides' | 'base' | 'top', extra: undefined as NonNullable<CartLine['artwork']['more']>[number] | undefined }, ...(['base', 'back', 'sides', 'top'] as const).flatMap(part => { const f = l.artwork[part]; return f ? [{ l, i, u: getUpload(f.uploadId), part, extra: undefined }] : []; }), ...(l.artwork.more ?? []).map(m => ({ l, i, u: getUpload(m.uploadId), part: '' as const, extra: m }))]).filter(x => x.u || x.l.artwork.reuse || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
       if (toSend.length) {
-        try {
-          const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);
-          for (const { l, i, u, part, extra } of toSend) {
-            const item = view.order.items[i], name = (extra ? extra.file : part ? l.artwork[part]?.file : l.artwork.file) ?? u?.name ?? '';
-            const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = extra ? { side: extra.side, design: extra.design } : l.custom?.api?.design || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
-            if (!item) { failed.push(name); continue; }
-            if (l.artwork.kind === 'designer' && l.artwork.designId) {   // Prime Designer: the approved print file goes to the order line
-              setStep(t('Attaching your design to the order…', 'جارٍ إرفاق تصميمك بالطلب…'));
-              try { await api.post(`/orders/${encodeURIComponent(order.number)}/items/${item.id}/design?token=${encodeURIComponent(order.accessToken)}`, { designId: l.artwork.designId, session: designerSession() }); }
-              catch { failed.push(t(`Design #${l.artwork.designId}`, `التصميم رقم ${l.artwork.designId}`)); }
-              continue;
-            }
-            if (l.artwork.reuse && !u) {   // order again: the server copies the earlier design files
-              setStep(t('Attaching your earlier design to the order…', 'جارٍ إرفاق تصميمك السابق بالطلب…'));
-              try { await api.post(`/orders/${encodeURIComponent(order.number)}/items/${item.id}/files/reuse?token=${encodeURIComponent(order.accessToken)}`, l.artwork.reuse); }
-              catch { failed.push(name); }
-              continue;
-            }
-            if (l.artwork.tooBig || u?.status === 'toobig') { later.push(name); await markSendLater(order.number, order.accessToken, item.id, { name, size: l.artwork.tooBig ?? u?.size ?? 0 }); continue; }
-            if (u?.status !== 'done' || !u.key || !u.token) { failed.push(name); continue; }
-            setStep(t('Attaching your files to the order…', 'جارٍ إرفاق ملفاتك بالطلب…'));
-            try { await api.post(`/orders/${encodeURIComponent(order.number)}/items/${item.id}/files/attach?token=${encodeURIComponent(order.accessToken)}`, { key: u.key, token: u.token, fileName: name, ...side }); }
-            catch { failed.push(name); }
+        setStep(t('Attaching your files to the order…', 'جارٍ إرفاق ملفاتك بالطلب…'));
+        const at = (id: number, what: string) => `/orders/${encodeURIComponent(order.number)}/items/${id}/${what}?token=${encodeURIComponent(order.accessToken)}`;
+        const send = async ({ l, i, u, part, extra }: (typeof toSend)[number]) => {
+          const item = (order.items as { id: number }[] | undefined)?.[i], name = (extra ? extra.file : part ? l.artwork[part]?.file : l.artwork.file) ?? u?.name ?? '';
+          const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = extra ? { side: extra.side, design: extra.design } : l.custom?.api?.design || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
+          if (!item) { failed.push(name); return; }
+          if (l.artwork.kind === 'designer' && l.artwork.designId) {   // Prime Designer: the approved print file goes to the order line
+            try { await api.post(at(item.id, 'design'), { designId: l.artwork.designId, session: designerSession() }); }
+            catch { failed.push(t(`Design #${l.artwork.designId}`, `التصميم رقم ${l.artwork.designId}`)); }
+            return;
           }
-        } catch { failed.push(...toSend.map(x => x.l.artwork.file ?? '')); }
-        setStep('');
+          if (l.artwork.reuse && !u) {   // order again: the server copies the earlier design files
+            try { await api.post(at(item.id, 'files/reuse'), l.artwork.reuse); } catch { failed.push(name); }
+            return;
+          }
+          if (l.artwork.tooBig || u?.status === 'toobig') { later.push(name); await markSendLater(order.number, order.accessToken, item.id, { name, size: l.artwork.tooBig ?? u?.size ?? 0 }); return; }
+          if (u?.status !== 'done' || !u.key || !u.token) { failed.push(name); return; }
+          try { await api.post(at(item.id, 'files/attach'), { key: u.key, token: u.token, fileName: name, ...side }); } catch { failed.push(name); }
+        };
+        // products at the same time, the files of one product one after the other (their order matters)
+        await Promise.all(cart.map(async (_, i) => { for (const x of toSend.filter(x => x.i === i)) await send(x); }));
       }
-      setLastOrder({ number: order.number, total: order.total, method: f.pay === 'deema' && !testCode ? 'deema' : 'upayments', lines: cart, address: pickup ? undefined : address, pickup, email: f.email, accessToken: order.accessToken, test: !!order.test, uploadFailed: failed.filter(Boolean), sendLater: later.filter(Boolean) });
+      placed(order.number, order.total, order.accessToken, !!order.test, failed, later);
       haptic('success');
       void linkOrderToPhone(order.number, order.accessToken);   // the Prime app: notifications for this order come to this phone
-      clear();
       if (order.test) {
         await api.post(`/orders/${encodeURIComponent(order.number)}/test-complete?token=${encodeURIComponent(order.accessToken)}`, {}).catch(() => undefined);
-        go('order-received'); return;
+        clear(); go('order-received'); return;
       }
-      // With keys saved, the customer pays on the gateway's page. Without (test site), the confirmation page offers the test button.
-      forgetPublicConfig();   // read fresh: keys may have been saved after this page was opened
-      const cfg = await publicConfig();
-      if (cfg.payments[f.pay === 'deema' ? 'deema' : 'upayments']) { try { await payOnline(order.number, order.accessToken); return; } catch { /* the confirmation page offers "Pay now" again */ } }
+      if (!failed.length) mark(true);
+      // With keys saved, the customer pays on the gateway's page. The cart stays until the payment is confirmed.
+      setStep(t('Opening the payment page…', 'جارٍ فتح صفحة الدفع…'));
+      const url = await link;
+      if (url) { window.location.assign(url); return; }
       go('order-received');
     } catch (e) {
       setBusy(false); setStep('');
@@ -486,13 +504,14 @@ export function CheckoutPage() {
 export function ConfirmationPage() {
   const { t, tx } = useLang();
   const money = useMoney();
-  const { lastOrder } = useStore();
+  const { lastOrder, orderPaid } = useStore();
   const o = lastOrder ?? { number: 'PP-10499', total: 22.75, method: 'upayments' as const, lines: [], pickup: false, email: 'you@example.com' };
   const [paid, setPaid] = useState(!!o.test);
   const digitalOrder = o.lines.length > 0 && o.lines.every(l => productById(l.productId).kind === 'digital');
   // A paid order of downloads goes straight to its own downloads page.
   useEffect(() => { if (connected && paid && digitalOrder && o.accessToken) go(`downloads/${o.number}/${o.accessToken}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (paid && !o.test) track('Purchase', { value: o.total, currency: 'KWD', content_ids: o.lines.map(l => String(l.productId)), content_type: 'product', order_id: o.number }, `purchase-${o.number}`); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (paid) orderPaid(o.number); }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [payErr, setPayErr] = useState('');
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
   useEffect(() => { forgetPublicConfig(); void publicConfig().then(setCfg); }, []);

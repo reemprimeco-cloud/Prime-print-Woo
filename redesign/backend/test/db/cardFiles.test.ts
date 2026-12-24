@@ -22,11 +22,12 @@ const product = 9267;
 const json = (method: string, body?: unknown) => ({ method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
 const perSheet = { single: { none: [2.5, 1.75, 1.225], lam: [2.535, 1.785, 1.26] }, double: { none: [2.581, 1.831, 1.306], lam: [2.651, 1.901, 1.376] } };
 const card = { shape: 'tag', w: 51, h: 89, minQty: 50, upTo: [5, 15, 30], perSheet };
+const make = (background?: (p: Promise<unknown>) => boolean) => buildApp({ pool: pool!, mailer: { sendLoginCode: async () => {} }, apple: { verify: async () => { throw new Error('no'); } }, config: { background, cookieSecure: true, allowedOrigins: [], codePepper: 'pepper-x', sessionDays: 30, rateLimit: false, trustProxy: false, digitalDir: dir, fileRetentionDays: 90 } });
 before(async () => {
   if (!pool) return;
   await ensureSeed(pool);
   await pool.query("INSERT INTO products (id, slug_en, name_en, name_ar, kind, status, pricing_model, pricing_config) VALUES ($1, 'tag-test', 'Tag Test', 'تاق تجربة', 'variable', 'published', 'diecut_cards', $2) ON CONFLICT DO NOTHING", [product, JSON.stringify({ card })]);
-  app = buildApp({ pool, mailer: { sendLoginCode: async () => {} }, apple: { verify: async () => { throw new Error('no'); } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'pepper-x', sessionDays: 30, rateLimit: false, trustProxy: false, digitalDir: dir, fileRetentionDays: 90 } });
+  app = make();
 });
 after(async () => { if (pool) { await pool.query("UPDATE products SET status = 'draft' WHERE id = $1", [product]); await pool.end(); } });
 
@@ -168,6 +169,18 @@ test('a printed cup: a cut-out UV TIFF for each side at the approved size, and t
   assert.deepEqual(multi.spec, ['12 cups, outside 3 × 3 cm', '8 cups, outside 2 × 2 cm', '4 cups, outside 2.5 × 2.5 cm, inside 2 × 0.4 cm']);
   const wait = await buy({ ...out(3), approved: true, count: 12, more: [{ ...out(2), count: 12 }] }, [{ file: sq, side: 'front' }]); assert.equal(wait.f.length, 0); assert.match(wait.note!, /Waiting/);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9270");
+});
+
+test('on the live server the customer is answered first: the print files are made after, once, when the last file is in', { skip }, async () => {
+  const jobs: Promise<unknown>[] = [], usual = app; app = make(p => { jobs.push(p); return true; });
+  try {
+    const o = await order('double', { front: face, back: face, approved: true });
+    assert.equal(await o.attach({ ...await send(await png('#f6dfe3'), 'f.png'), side: 'front' }), 200);
+    assert.equal(await o.attach({ ...await send(await png('#dfe8f6'), 'b.png'), side: 'back' }), 200);
+    assert.deepEqual([(await files(o.item)).length, jobs.length], [0, 2]);
+    await Promise.all(jobs);
+    assert.deepEqual((await files(o.item)).map(f => f.kind).sort(), ['cut_file', 'cut_file', 'print_pdf', 'proof']);
+  } finally { app = usual; }
 });
 
 test('paper cups: a CMYK print PDF, one cut EPS and no DXF, at the approved place; a file sent later is placed like the example', { skip }, async () => {

@@ -15,6 +15,8 @@ export const forgetPublicConfig = () => { cached = null; };
 
 /** Starts the gateway checkout for an order and sends the browser there. Resolves only if the redirect could not start. */
 export async function payOnline(number: string, token: string): Promise<void> {
-  const { url } = await api.post<{ url: string }>(`/orders/${encodeURIComponent(number)}/pay?token=${encodeURIComponent(token)}`, {});
-  window.location.assign(url);
+  window.location.assign(await paymentLink(number, token));
+}
+export async function paymentLink(number: string, token: string): Promise<string> {
+  return (await api.post<{ url: string }>(`/orders/${encodeURIComponent(number)}/pay?token=${encodeURIComponent(token)}`, {})).url;
 }

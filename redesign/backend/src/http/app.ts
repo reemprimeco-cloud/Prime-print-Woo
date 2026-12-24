@@ -75,6 +75,8 @@ export type AppConfig = {
   marketing?: MarketingConfig;    // Meta pixel / server events / catalogue feed; all optional
   orderFileStore?: FileStore;     // private bucket for customer artwork
   fileRetentionDays?: number;     // how long artwork is kept after upload (default 90)
+  /** Keeps work going after the answer is sent (Vercel's waitUntil). False: not possible here, so the work is waited for. */
+  background?: (work: Promise<unknown>) => boolean;
   cronSecret?: string;            // lets the scheduler call /internal/purge-files
   photoStore?: PhotoStore;        // public bucket for product photos (copied from the old site)
   mail?: { flush(): Promise<unknown>; resendOrder?(number: string, who: 'customer' | 'owners' | 'both'): Promise<unknown>; send?(to: string, mail: import('../mail/templates.ts').Mail): Promise<string> };   // sends queued order emails (Resend)
@@ -236,7 +238,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   /** A verified email owns the guest orders that were placed with it. */
   const attachGuestOrders = (db: { query: Pool['query'] }, id: number, mail: string) => db.query('UPDATE orders SET customer_id = $1, guest_email = NULL WHERE guest_email = $2 AND customer_id IS NULL', [id, mail]);
 
-  app.get('/health', c => c.json({ ok: true }));
+  app.get('/health', c => c.json({ ok: true, background: config.background?.(Promise.resolve()) ?? false }));   // background: work can go on after an answer
 
   // ───────────── old WordPress addresses: permanent redirects so search results and saved links keep working ─────────────
   const legacyDb = {
@@ -347,8 +349,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const tellStaff = async (build: Parameters<typeof pushToStaff>[1]) => { const d = pushDeps(); if (!d) return; try { await Promise.race([pushToStaff(d, build), new Promise(r => setTimeout(r, 6_000))]); } catch (e) { console.error('staff alert failed', e instanceof Error ? e.message : e); } };
   /** Tells staff phones about a new paid order (once per order). Never in the way of the payment. */
   const alertStaff = async (orderId: number) => { const d = pushDeps(); if (!d) return; try { await Promise.race([alertNewOrder(d, orderId), new Promise(r => setTimeout(r, 9_000))]); } catch (e) { console.error('order alert failed', e instanceof Error ? e.message : e); } };
-  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await flushPhones(); await Promise.all([toQuickBooks(), toPrimeFlow(), alertStaff(orderId)]); };
+  const purchased = async (orderId: number) => { const m = await marketingNow(); if (m) await notifyPurchase(pool, m, orderId); await flushMail(); await flushPhones(); await Promise.all([toQuickBooks(), toPrimeFlow(), alertStaff(orderId), missingPrints(orderId)]); };
   /** Sends whatever the order flow queued. Never lets an email problem break the request that triggered it. */
+  /** Work the customer does not have to wait for: print files, emails, alerts. */
+  const later = async (work: () => Promise<unknown>) => { const p = work().catch(e => { console.error('background work failed', e instanceof Error ? e.message : e); }); if (!config.background?.(p)) await p; };
   const flushMail = async () => { try { await config.mail?.flush(); } catch (e) { console.error('email flush failed', e instanceof Error ? e.message : e); } };
   const flushPhones = async () => { if (!config.settings) return; try { await flushPush(pool, config.settings); } catch (e) { console.error('push flush failed', e instanceof Error ? e.message : e); } };
 
@@ -513,7 +517,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.delete('/me/addresses/:id', async c => c.json({ addresses: await removeAddress(pool, await requireCustomer(c), addrId(c)) }));
   // ───────────── a server copy of the shopping cart (survives when the device storage is lost, e.g. the iPhone app) ─────────────
   const CART_MAX_BYTES = 60_000;
-  const cartBody = z.object({ data: z.object({ at: z.number().int().positive(), lines: z.array(z.record(z.string(), z.unknown())).max(50), uploads: z.array(z.record(z.string(), z.unknown())).max(50).default([]) }).strict() }).strict();
+  const cartBody = z.object({ data: z.object({ at: z.number().int().positive(), lines: z.array(z.record(z.string(), z.unknown())).max(50), uploads: z.array(z.record(z.string(), z.unknown())).max(50).default([]), pending: z.record(z.string(), z.unknown()).nullish() }).strict() }).strict();
   app.get('/saved-cart', async c => {
     const id = getCookie(c, CART_COOKIE), who = await customerId(c);
     let row = id && /^[a-f0-9]{48}$/.test(id) ? (await pool.query<{ data: unknown }>('SELECT data FROM carts WHERE id = $1', [id])).rows[0] : undefined;
@@ -669,7 +673,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       }
       return made;
     });
-    return c.json({ order: { ...out, test } }, out.duplicate ? 200 : 201);
+    const items = (await pool.query<{ id: number }>('SELECT id FROM order_items WHERE order_id = $1 ORDER BY position, id', [out.orderId])).rows.map(r => ({ id: Number(r.id) }));   // the browser attaches the design files to these
+    return c.json({ order: { ...out, test, items } }, out.duplicate ? 200 : 201);
   });
   const store: FileStore | null = config.fileStore ?? (config.digitalDir ? localStore(config.digitalDir) : null);
   /** Download of a paid digital product. The long random token in the link is the credential; it expires and has a download limit. */
@@ -1565,7 +1570,9 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!d || d.session_token.length !== b.session.length || !timingSafeEqual(Buffer.from(d.session_token), Buffer.from(b.session))) throw new FlowError('NOT_FOUND', 'Design not found');
     if (d.status !== 'ready' || !d.print_key) throw new FlowError('BAD_TRANSITION', 'The design is not approved yet');
     if (d.product_id && d.item_product && Number(d.product_id) !== Number(d.item_product)) throw new FlowError('BAD_TRANSITION', 'This design belongs to another product');
-    const r = await recordUpload(o, itemId, d.print_key, `design-${b.designId}-print.${d.template === 'uvdtf' ? 'tif' : 'pdf'}`, st);
+    const key = await ownCopy(st, d.print_key, o.id, itemId);
+    if (!key) return c.json({ ok: true, keptDays: retention });
+    const r = await recordUpload(o, itemId, key, `design-${b.designId}-print.${d.template === 'uvdtf' ? 'tif' : 'pdf'}`, st);
     await pool.query("UPDATE order_items SET artwork_kind = 'designer' WHERE id = $1", [itemId]);
     return c.json(r);
   });
@@ -1609,6 +1616,37 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!b.key.startsWith(`orders/${o.id}/${itemId}/`) || b.key.includes('..')) throw new FlowError('BAD_TRANSITION', 'Unknown file');
     return c.json(await recordUpload(o, itemId, b.key, b.fileName, st));
   });
+  /** One file's own print files (UV DTF, POP box), or its line's (tags, cups, boxes), which need every file of the line: with `settle`, only the last file to arrive makes those. */
+  const makePrints = async (st: FileStore, itemId: number, fileId: number, settle = false) => {
+    if ((await prepareUvFile(pool, st, fileId)).status !== 'skipped') return;
+    if ((await preparePopFiles(pool, st, fileId)).status !== 'skipped') return;
+    if (settle) {
+      await new Promise(r => setTimeout(r, 1200));
+      if ((await pool.query("SELECT 1 FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' AND purged_at IS NULL AND id > $2", [itemId, fileId])).rowCount) return;
+    }
+    for (const make of [prepareCardFiles, preparePaperCupFiles, prepareBoxFiles, prepareCupFiles]) if ((await make(pool, st, itemId)).status !== 'skipped') return;
+  };
+  /** A paid order whose print files were never made (the work after an answer was cut short): made now. Products without print files are skipped quickly. */
+  const missingPrints = async (orderId: number) => {
+    if (!ofStore || !config.background) return;
+    try {
+      const rows = (await pool.query<{ item: number; file: number }>(`SELECT i.id AS item, max(f.id) AS file FROM order_items i JOIN order_files f ON f.order_item_id = i.id AND f.kind = 'artwork' AND f.purged_at IS NULL
+        WHERE i.order_id = $1 AND NOT EXISTS (SELECT 1 FROM order_files g WHERE g.order_item_id = i.id AND g.kind <> 'artwork') GROUP BY i.id`, [orderId])).rows;
+      for (const r of rows) await makePrints(ofStore, Number(r.item), Number(r.file));
+    } catch (e) { console.error('print files check failed', orderId, e instanceof Error ? e.message : e); }
+  };
+  /**
+   * The key to record a file under. A customer who came back from the payment page and orders again from the same cart sends the same files:
+   * the new order gets its own copy (the caller has already proved the file is theirs). Null: this line has the file already.
+   */
+  const ownCopy = async (st: FileStore, key: string, orderId: number, itemId: number) => {
+    const used = (await pool.query<{ order_item_id: number }>('SELECT order_item_id FROM order_files WHERE storage_key = $1', [key])).rows[0];
+    if (!used) return key;
+    if (Number(used.order_item_id) === itemId) return null;
+    const copy = `orders/${orderId}/${itemId}/cart-${key.split('/').pop()}`;
+    if (!(await st.info(copy)) && !(await st.copy(key, copy))) throw new FlowError('NOT_FOUND', 'The design file is no longer kept. Please send it again.');
+    return copy;
+  };
   /** Records an uploaded file on an order item and makes the print files (UV DTF, POP box). Shared by the order page and checkout. */
   const recordUpload = async (o: { id: number }, itemId: number, key: string, fileName: string, st: FileStore, side?: 'front' | 'back' | 'sides' | 'base' | 'top', design?: number) => {
     const info = await st.info(key);
@@ -1621,12 +1659,14 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       await db.query("UPDATE order_items SET artwork_kind = 'uploaded' WHERE id = $1", [itemId]);
       await db.query("INSERT INTO order_events (order_id, actor_customer, kind, note) VALUES ($1, NULL, 'file_uploaded', $2)", [o.id, safeName(b.fileName)]);
     });
-    // UV DTF: make the print-ready TIFF now (a second or two for sticker sizes). If it runs long the customer is not kept waiting; staff can run it from the order.
-    // POP box: the print PDF, die-cut EPS and proof are made the same way (a few seconds). Tags and bookmarks: the print sheet, the cut files and the proof.
+    // The print files (UV TIFF, POP box, tags, cups, boxes) take from a second to twenty: they are made after the answer, so checkout goes straight to payment.
     if (fileId) {
-      const id = fileId; let timer: NodeJS.Timeout | undefined;
-      const work = (async () => { if ((await prepareUvFile(pool, st, id)).status !== 'skipped') return; if ((await preparePopFiles(pool, st, id)).status !== 'skipped') return; if ((await prepareCardFiles(pool, st, itemId)).status !== 'skipped') return; if ((await preparePaperCupFiles(pool, st, itemId)).status !== 'skipped') return; if ((await prepareBoxFiles(pool, st, itemId)).status !== 'skipped') return; await prepareCupFiles(pool, st, itemId); })().catch(() => undefined);
-      await Promise.race([work, new Promise(r => { timer = setTimeout(r, 20_000); })]); clearTimeout(timer);
+      const id = fileId;
+      await later(async () => {
+        const work = makePrints(st, itemId, id, !!config.background); let timer: NodeJS.Timeout | undefined;
+        if (config.background) return work;
+        await Promise.race([work, new Promise(r => { timer = setTimeout(r, 20_000); })]); clearTimeout(timer);
+      });
     }
     return { ok: true, keptDays: retention };
   };
@@ -1658,8 +1698,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (item.n >= MAX_FILES_PER_ITEM) throw new FlowError('BAD_TRANSITION', `You can add up to ${MAX_FILES_PER_ITEM} files to one item`);
     const b = z.object({ key: z.string().min(1).max(300), token: z.string().min(10).max(100), fileName: z.string().min(1).max(200), side: z.enum(['front', 'back', 'sides', 'base', 'top']).optional(), design: z.number().int().min(1).max(CUP_MAX_DESIGNS).optional() }).parse(await c.req.json());
     if (!b.key.startsWith(INCOMING) || b.key.includes('..') || !tokenOk(b.key, b.token)) throw new FlowError('FORBIDDEN', 'Unknown file');
-    if ((await pool.query('SELECT 1 FROM order_files WHERE storage_key = $1', [b.key])).rowCount) throw new FlowError('BAD_TRANSITION', 'This file is already attached to an order');
-    return c.json(await recordUpload(o, itemId, b.key, b.fileName, st, b.side, b.design));
+    const key = await ownCopy(st, b.key, o.id, itemId);
+    return c.json(key ? await recordUpload(o, itemId, key, b.fileName, st, b.side, b.design) : { ok: true, keptDays: retention });
   });
   /** Tags and bookmarks: a picture of an uploaded PDF, AI or TIFF for the preview on the product page, drawn by the same code as the print file. Nothing is stored. */
   app.post('/uploads/card-preview', async c => {
@@ -2035,7 +2075,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     try {
       const ref = (await pool.query<{ gateway_ref: string | null }>("SELECT gateway_ref FROM payments WHERE order_id = $1 AND gateway = $2 ORDER BY id DESC LIMIT 1", [o.id, gateway])).rows[0]?.gateway_ref ?? undefined;
       result = (await confirmPayment(pool, config.settings, config.payments, gateway, { reference: ref, trackId: c.req.query('track_id') ?? undefined, orderNumber: number })).result;
-      if (result === 'paid') await purchased(o.id);
+      if (result === 'paid') await later(() => purchased(o.id));   // the customer sees "payment received" now; emails and alerts follow
     } catch (e) { console.error('payment return check failed', gateway, e instanceof Error ? e.message : e); }
     return c.redirect(`${home}/#/payment/${encodeURIComponent(number)}/${encodeURIComponent(token)}/${result}`, 302);
   });
@@ -2050,7 +2090,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     try {
       const claim = gateway === 'upayments' ? { trackId: str(body.track_id) } : { reference: str(body.merchant_order_ref) ?? str(body.merchant_order_id) };
       const r = await confirmPayment(pool, config.settings, config.payments, gateway, claim);
-      if (r.result === 'paid' && r.orderId) await purchased(r.orderId);
+      if (r.result === 'paid' && r.orderId) { const id = r.orderId; await later(() => purchased(id)); }
     } catch (e) { 
       console.error('payment webhook check failed', gateway, e instanceof Error ? e.message : e);
       const ref = str(body.requested_order_id), track = str(body.track_id);
@@ -2066,6 +2106,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!config.payments || !config.settings) return c.json({ skipped: 'no_settings' });
     const r = await checkPending(pool, config.settings, config.payments);
     for (const id of r.paid) await purchased(id);
+    await flushMail(); await flushPhones();   // and any message that an interrupted request left behind
     return c.json({ checked: r.checked, paid: r.paid.length, unreachable: r.unreachable });
   });
 

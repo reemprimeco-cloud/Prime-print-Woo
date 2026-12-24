@@ -1,6 +1,6 @@
 import { backgroundSpec } from './UvBackground';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, connected } from '../shared/api';
+import { api, ApiError, connected } from '../shared/api';
 import { restoreUploads, savedUploads, useUploadsVersion, type SavedUpload } from './uploads';
 import { pushSignedIn, pushSignedOut } from './nativeApp';
 import { defaultOnServer, errorText, loadAddresses, removeFromServer, saveToServer, serverId } from './addressBook';
@@ -25,6 +25,12 @@ type Ctx = {
   /** UV DTF: the customer confirmed whether the background is printed */
   setBackground: (key: string, on: boolean) => void;
   clear: () => void;
+  /** The order made from this cart and not paid yet. The cart stays as it is until that order is paid. */
+  setPending: (p: PendingOrder | null) => void;
+  /** Asks the server about that order. Paid: its items leave the cart. Null: there is none (or it was cancelled). */
+  checkPending: () => Promise<(PendingOrder & { paid: boolean }) | null>;
+  /** This order is paid: its items leave the cart; anything added since stays. */
+  orderPaid: (number: string) => void;
   subtotal: number;
   coupon: string | null;
   setCoupon: (c: string | null) => void;
@@ -69,8 +75,13 @@ function linkCode(): string | null {
 
 /* The cart is kept on this device so a refresh or a closed tab does not empty it. */
 const CART_KEY = 'prime-cart-v1';
-const CART_DAYS = 14, UPLOAD_HOURS = 24;
-type SavedCart = { at: number; lines: CartLine[]; uploads: SavedUpload[] };
+const CART_DAYS = 30, UPLOAD_HOURS = 14 * 24;   // the server keeps an upload for 15 days
+type SavedCart = { at: number; lines: CartLine[]; uploads: SavedUpload[]; pending?: PendingOrder | null };
+/** `hash`: what was ordered, to pay the same order again when nothing changed. `ready`: every design file reached it. */
+export type PendingOrder = { number: string; token: string; keys: string[]; hash: string; ready: boolean; at: number };
+const PENDING_KEY = 'prime-pending-v1';
+const goodPending = (p: unknown): PendingOrder | null => { const x = p as PendingOrder | null; return x && typeof x.number === 'string' && typeof x.token === 'string' && Array.isArray(x.keys) && Date.now() - x.at < CART_DAYS * 864e5 ? x : null; };
+const loadPending = () => { try { return goodPending(JSON.parse(localStorage.getItem(PENDING_KEY) ?? 'null')); } catch { return null; } };
 /** The saved lines that can still be bought, with finished uploads put back. */
 function restoreCart(s: SavedCart | null | undefined): CartLine[] {
   if (!s || !Array.isArray(s.lines) || Date.now() - (s.at ?? 0) > CART_DAYS * 864e5) return [];
@@ -120,13 +131,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [setCoupon]);
   // The device keeps a copy, and so does the server (the iPhone app's web view can lose its storage). When the device copy is
   // empty on opening, the server copy is used. Nothing is sent to the server until that first check is done.
+  const pending = useRef<PendingOrder | null>(connected ? loadPending() : null);
+  const setPending = useCallback((p: PendingOrder | null) => {
+    pending.current = p;
+    try { if (p) localStorage.setItem(PENDING_KEY, JSON.stringify(p)); else localStorage.removeItem(PENDING_KEY); } catch { /* private mode: kept for this visit */ }
+    setPendingTick(n => n + 1);   // the server copy of the cart carries it too
+  }, []);
+  const [pendingTick, setPendingTick] = useState(0);
   const serverChecked = useRef(!connected);
   useEffect(() => {
     if (!connected) return;
     if (cart.length) { serverChecked.current = true; return; }
     let on = true;
     api.get<{ data: SavedCart | null }>('/saved-cart')
-      .then(r => { if (on && r.data) { const lines = restoreCart(r.data); if (lines.length) setCart(c => (c.length ? c : lines)); } })
+      .then(r => { if (on && r.data) { if (!pending.current && r.data.pending) setPending(goodPending(r.data.pending)); const lines = restoreCart(r.data); if (lines.length) setCart(c => (c.length ? c : lines)); } })
       .catch(() => undefined)
       .finally(() => { serverChecked.current = true; });
     return () => { on = false; };
@@ -137,14 +155,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let saved: SavedCart | null = null;
     try {
       const prev = (JSON.parse(localStorage.getItem(CART_KEY) ?? 'null') as SavedCart | null)?.uploads ?? [];
-      saved = { at: Date.now(), lines: cart.map(l => ({ ...l, artwork: { ...l.artwork, blob: undefined } })), uploads: savedUploads(cart.flatMap(l => [l.artwork.uploadId, l.artwork.back?.uploadId, l.artwork.sides?.uploadId, l.artwork.top?.uploadId, l.artwork.base?.uploadId, ...(l.artwork.more ?? []).map(m => m.uploadId)]), prev) };
+      saved = { at: Date.now(), lines: cart.map(l => ({ ...l, artwork: { ...l.artwork, blob: undefined } })), pending: pending.current, uploads: savedUploads(cart.flatMap(l => [l.artwork.uploadId, l.artwork.back?.uploadId, l.artwork.sides?.uploadId, l.artwork.top?.uploadId, l.artwork.base?.uploadId, ...(l.artwork.more ?? []).map(m => m.uploadId)]), prev) };
       if (!cart.length) localStorage.removeItem(CART_KEY); else localStorage.setItem(CART_KEY, JSON.stringify(saved));
     } catch { /* private mode or full storage: the server copy still works */ }
     if (!serverChecked.current) return;
     const body = saved ?? { at: Date.now(), lines: cart.map(l => ({ ...l, artwork: { ...l.artwork, blob: undefined } })), uploads: [] };
     window.clearTimeout(pushTimer.current);
     pushTimer.current = window.setTimeout(() => { void api.post('/saved-cart', { data: body }).catch(() => undefined); }, 700);
-  }, [cart, uploadsVersion]);
+  }, [cart, uploadsVersion, pendingTick]);
   const [testCode, setTestCode] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [addresses, setAddresses] = useState<Address[]>(connected ? [] : [
@@ -175,6 +193,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     window.setTimeout(() => setToast(t => (t === m ? null : t)), 2600);
   }, []);
 
+  const orderPaid = useCallback((number: string) => {
+    const p = pending.current; if (p?.number !== number) return;
+    const stays = (l: CartLine) => !p.keys.includes(l.key);
+    try { const s = JSON.parse(localStorage.getItem(CART_KEY) ?? 'null') as SavedCart | null; if (s) localStorage.setItem(CART_KEY, JSON.stringify({ ...s, lines: s.lines.filter(stays), pending: null })); } catch { /* private mode */ }   // at once, in case the page is closing
+    setCart(c => c.filter(stays)); setCoupon(null); setPending(null);
+  }, [setCoupon, setPending]);
+  const checkPending = useCallback(async () => {
+    const p = pending.current; if (!p) return null;
+    try {
+      const { order } = await api.get<{ order: { stage: string; payment: { status: string } | null } }>(`/orders/${encodeURIComponent(p.number)}?token=${encodeURIComponent(p.token)}`);
+      if (order.payment && order.payment.status !== 'pending' && order.payment.status !== 'failed') { orderPaid(p.number); return { ...p, paid: true }; }
+      if (order.stage === 'cancelled') { setPending(null); return null; }
+    } catch (e) { if (e instanceof ApiError && e.status === 404) { setPending(null); return null; } }
+    return { ...p, paid: false };
+  }, [orderPaid, setPending]);
+  // Paid, but the customer came back another way (closed the bank's page, another browser, the app): the cart finds out when it is looked at again.
+  useEffect(() => {
+    if (!connected) return;
+    let last = 0;
+    const look = () => { if (document.visibilityState !== 'visible' || !pending.current || Date.now() - last < 5000) return; last = Date.now(); void checkPending(); };
+    look(); document.addEventListener('visibilitychange', look); window.addEventListener('pageshow', look);
+    return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('pageshow', look); };
+  }, [checkPending]);
+
   const value = useMemo<Ctx>(() => {
     const subtotal = cart.reduce((s, l) => s + lineView(l).total, 0);
     const discount = coupon ? Math.round(subtotal * (COUPONS[coupon] ?? 0) * 1000) / 1000 : 0;
@@ -183,7 +225,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       add: (p, sel, artwork, custom) => { track('AddToCart', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: custom?.total ?? p.tiers[0]?.[1] ?? 0 }); setCart(c => [...c, { key: `${p.id}-${Date.now()}`, productId: p.id, sel: { ...sel }, artwork, custom }]); },
       setBackground: (key, on) => setCart(c => c.map(l => (l.key !== key || !l.custom ? l : { ...l, custom: { ...l.custom, spec: [...l.custom.spec.filter(s => s !== backgroundSpec(true) && s !== backgroundSpec(false)), backgroundSpec(on)], api: { ...l.custom.api, sticker: { ...(l.custom.api?.sticker as object | undefined), background: on } } } }))),
       remove: key => setCart(c => c.filter(l => l.key !== key)),
-      clear: () => { setCart([]); setCoupon(null); },
+      clear: () => { setCart([]); setCoupon(null); }, setPending, checkPending, orderPaid,
       signIn: u => { setUser(u); pushSignedIn(); },
       signOut: () => { pushSignedOut(); setUser(null); if (connected) void api.post('/auth/logout', {}).catch(() => undefined); },
       addLines: lines => { const stamp = Date.now(); setCart(c => [...c, ...lines.map((l, i) => ({ ...l, key: `re-${i}-${stamp}` }))]); },

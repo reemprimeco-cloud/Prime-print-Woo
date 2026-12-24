@@ -6,6 +6,7 @@ import { go } from '../../shared/router';
 import { payOnline } from '../../shared/config';
 import { track } from '../../shared/track';
 import { A } from '../ui';
+import { useStore } from '../state';
 
 type View = { number: string; stage: string; deliveryMethod: string; totals: { total: number }; payment: { status: string } | null; items: { name: { en: string; ar: string }; qty: number; canUpload?: boolean; takesFile?: boolean; files?: unknown[] }[] };
 
@@ -13,6 +14,7 @@ type View = { number: string; stage: string; deliveryMethod: string; totals: { t
 export default function PaymentResultPage({ number, token, result }: { number: string; token: string; result?: string }) {
   const { t, tx } = useLang();
   const money = useMoney();
+  const { cart, orderPaid } = useStore();
   const [v, setV] = useState<View | null>(null);
   const [err, setErr] = useState('');
   const [retryErr, setRetryErr] = useState('');
@@ -32,6 +34,7 @@ export default function PaymentResultPage({ number, token, result }: { number: s
   const paid = v?.payment?.status === 'paid';
   useEffect(() => {
     if (!paid || !v) return;
+    orderPaid(v.number);   // only now do its items leave the cart
     track('Purchase', { value: v.totals.total, currency: 'KWD', content_type: 'product', order_id: v.number }, `purchase-${v.number}`);
     if (v.deliveryMethod === 'digital') go(`downloads/${v.number}/${token}`);
   }, [paid]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -50,8 +53,8 @@ export default function PaymentResultPage({ number, token, result }: { number: s
           ? <div className="info-card"><FileUp size={20} /><div><b>{t('One thing left: your design file', 'بقي شيء واحد: ملف التصميم')}</b><p className="muted small">{t('Upload it now or later from your order page. The link is in your email too.', 'ارفعه الآن أو لاحقاً من صفحة طلبك. الرابط في إيميلك أيضاً.')}</p><A to={`track/${v.number}/${token}`} className="btn primary">{t('Upload my file', 'ارفع ملفي')}</A></div></div>
           : <A to={`track/${v.number}/${token}`} className="btn primary lg">{t('Track this order', 'تتبّع هذا الطلب')}</A>}
       </> : result === 'failed' ? <>
-        <p className="field-err" role="alert"><AlertCircle size={14} />{t('The payment was cancelled or declined. Nothing was charged. Your order is saved, so you can try again.', 'أُلغي الدفع أو رُفض ولم يُخصم أي مبلغ. طلبك محفوظ ويمكنك المحاولة مرة أخرى.')}</p>
-        <div className="btns"><button type="button" className="btn primary" onClick={retry}>{t('Try paying again', 'حاول الدفع مرة أخرى')}</button><A to={`track/${v.number}/${token}`} className="btn ghost">{t('Track this order', 'تتبّع هذا الطلب')}</A></div>
+        <p className="field-err" role="alert"><AlertCircle size={14} />{t('The payment was cancelled or declined. Nothing was charged. Your cart is saved: pay now, or go back and change it.', 'أُلغي الدفع أو رُفض ولم يُخصم أي مبلغ. سلتك محفوظة: ادفع الآن أو ارجع لتعديلها.')}</p>
+        <div className="btns"><button type="button" className="btn primary" onClick={retry}>{t('Try paying again', 'حاول الدفع مرة أخرى')}</button>{cart.length > 0 ? <A to="cart" className="btn ghost">{t('Back to my cart', 'العودة إلى السلة')}</A> : <A to={`track/${v.number}/${token}`} className="btn ghost">{t('Track this order', 'تتبّع هذا الطلب')}</A>}</div>
         {retryErr && <p className="field-err" role="alert"><AlertCircle size={14} />{retryErr}</p>}
       </> : <>
         <div className="info-card" role="status"><Clock size={20} /><div><b>{t('Waiting for the bank', 'بانتظار تأكيد البنك')}</b><p className="muted small">{t('This usually takes a few seconds. You can keep this page open; if you already paid, do not pay again.', 'يستغرق ذلك ثوانٍ عادة. أبقِ الصفحة مفتوحة، وإن كنت قد دفعت فلا تدفع مرة أخرى.')}</p></div></div>

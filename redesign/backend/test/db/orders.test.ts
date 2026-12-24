@@ -66,7 +66,9 @@ test('coupons: percent applies; unknown, inactive and used-up codes are refused'
   assert.deepEqual([o.subtotal, o.discount, o.total], [18.45, 1.845, 18.605]);  // 10% off, plus 2.000 delivery
   assert.equal(await code(() => place(base({ couponCode: 'NOPE' }))), 'COUPON_INVALID');
   assert.equal(await code(() => place(base({ couponCode: 'GONE' }))), 'COUPON_INVALID');
-  await place(base({ couponCode: 'ONCE' }));                                    // first use
+  const once = await place(base({ couponCode: 'ONCE' }));
+  await place(base({ couponCode: 'ONCE' }));                                    // the first was never paid (the customer went back to the cart): the code still works
+  await pool!.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1", [once.orderId]);   // first use
   assert.equal(await code(() => place(base({ couponCode: 'ONCE' }))), 'COUPON_INVALID');   // max_uses 1
 });
 
