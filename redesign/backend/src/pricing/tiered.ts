@@ -12,6 +12,13 @@ export function priceTiered(p: CatalogProduct, input: LineInput): PricedLine {
     const one = priceTiered(p, { ...input, qty: 1 });
     return { ...one, qty: n, base: kwd((one.base ?? 0) * n), total: kwd(one.total * n), lines: one.lines.map(l => ({ ...l, delta: kwd(l.delta * n) })) };
   }
+  // `anyQty`: the numbers between the set quantities can be ordered too, each piece at the price of the set quantity below
+  if (p.pricingConfig.anyQty === true && !p.tiers.some(t => t.qty === input.qty)) {
+    const n = input.qty, from = Math.max(0, ...p.tiers.filter(t => t.qty <= n).map(t => t.qty));
+    if (!Number.isInteger(n) || !from || n > MAX_PIECES) throw new PricingError('BAD_QTY', `Choose a quantity up to ${MAX_PIECES}`, 'qty');
+    const set = priceTiered(p, { ...input, qty: from }), x = (v: number) => kwd(v / from * n), total = x(set.total);
+    return { ...set, qty: n, base: x(set.base ?? 0), total, unit: total / n, lines: set.lines.map(l => ({ ...l, delta: x(l.delta) })) };
+  }
   const tier = p.tiers.find(t => t.qty === input.qty);
   if (!tier) throw new PricingError('BAD_QTY', `Quantity ${input.qty} is not offered for this product`, 'qty');
 

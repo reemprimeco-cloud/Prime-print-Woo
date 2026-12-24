@@ -65,6 +65,7 @@ export type Product = {
   box?: 'bukhour' | 'bukhour-rect' | 'slide-10x14' | 'gergean-bag' | 'gergean-box';   // the sliding boxes: the design is shown on the open template and on the finished box
   /** door stands: `option` is the choice that says which design; `upload` its value for the customer's own; `ready` the pictures of ours */
   stand?: { option: string; upload: string; ready?: Record<string, string> };
+  anyQty?: boolean;   // the numbers between the set quantities can be ordered too
   photoCal?: boolean;   // photo calendar: 12 pictures, placed on the months on the product page
   cup?: { pieces: number };   // printed cups: the design is shown on the cup, outside and inside
   sheetList?: import('../../../backend/src/pricing/cardPrice.ts').SheetList;   // die-cut cards: price per sheet for any size
@@ -252,6 +253,11 @@ export const products: Product[] = [
 ];
 
 export type Selection = Record<string, string> & { qty: string };
+/** The set quantity just above this one, when taking it costs the same or less in total. */
+export function betterRun(p: Product, sel: Selection) {
+  const next = p.anyQty ? p.tiers.find(t => t[0] > Number(sel.qty)) : undefined; if (!next) return null;
+  const at = priceOf(p, { ...sel, qty: String(next[0]) }).total; return at <= priceOf(p, sel).total ? { qty: next[0], total: at } : null;
+}
 /** Priced for one piece only: the customer can order any number, each at that price. Same rule as backend/src/pricing/tiered.ts. */
 export const byPiece = (p: Product) => (p.kind ?? 'variable') === 'variable' && !p.calc && !p.bag && p.tiers.length === 1 && p.tiers[0][0] === 1;
 export const MAX_PIECES = 1000;
@@ -282,6 +288,10 @@ export function priceOf(p: Product, sel: Selection): { base: number; total: numb
   if (byPiece(p) && qty > 1) {   // the price of one, times how many (same rule as the server)
     const one = priceOf(p, { ...sel, qty: '1' }), x = (v: number) => Math.round(v * qty * 1000) / 1000;
     return { base: x(one.base), total: x(one.total), was: x(one.was), unit: one.unit, qty, lines: one.lines.map(l => ({ ...l, delta: x(l.delta) })) };
+  }
+  if (p.anyQty && !p.tiers.some(t => t[0] === qty)) {   // between two set quantities: each piece at the price of the one below (same rule as the server)
+    const from = Math.max(p.tiers[0][0], ...p.tiers.filter(t => t[0] <= qty).map(t => t[0])), set = priceOf(p, { ...sel, qty: String(from) }), x = (v: number) => Math.round(v / from * qty * 1000) / 1000, was = x(set.was), total = onSale(p, was);
+    return { base: x(set.base), total, was, unit: total / qty, qty, lines: set.lines.map(l => ({ ...l, delta: x(l.delta) })) };
   }
   const own = ownPriceChoice(p, sel)?.tiers?.find(t => t[0] === qty)?.[1];
   const base = own ?? p.tiers.find(t => t[0] === qty)?.[1] ?? p.tiers[0][1];

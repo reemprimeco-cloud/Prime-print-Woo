@@ -80,7 +80,7 @@ function Editor({ row, onChange }: { row: Row; onChange: (e: Row['edit']) => voi
         {byPiece(p) ? <QtyStep value={Number(sel.qty) || 1} onChange={q => pick({ qty: String(q) })} /> : <div className="qty-grid" role="radiogroup" aria-label={t('Quantity', 'الكمية')}>
           {p.tiers.map(([q]) => { const pr = priceOf(p, { ...sel, qty: String(q) }), on = sel.qty === String(q); return (
             <button key={q} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => pick({ qty: String(q) })}><b className="num">{q.toLocaleString('en-US')}</b><span className="num">{money(r3(pr.total + fee))}</span></button>); })}
-        </div>}</div>
+        </div>}{p.anyQty && <div className="qty-any"><span>{t('Or any number', 'أو اختر أي عدد')}</span><QtyStep value={Number(sel.qty) || 1} onChange={q => pick({ qty: String(q) })} /></div>}</div>
     </>
   );
 }

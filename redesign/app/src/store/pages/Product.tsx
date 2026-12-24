@@ -8,7 +8,7 @@ import { haptic } from '../nativeApp';
 import { DesignerModal, sizeKey, type DesignDone, type DesignSize } from '../designerHost';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload, Tag } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { byPiece, categories, defaultSelection, readyDesign, img, priceOf, products, type OptionValue, type Selection, fromPrice, onSale } from '../../shared/data';
+import { betterRun, byPiece, categories, defaultSelection, readyDesign, img, priceOf, products, type OptionValue, type Selection, fromPrice, onSale } from '../../shared/data';
 import { QuoteButton, type QuoteLine } from './Quote';
 import { DEEMA_MIN } from '../../shared/config';
 import { A, Deema, Price, ProductCard, QtyStep, Rail, Segmented, SaleBubble } from '../ui';
@@ -228,6 +228,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const cat = categories.find(c => c.id === p.cat), top = cat?.parent ? categories.find(c => c.id === cat.parent) : undefined;
   const trail = [top, cat].filter((c): c is NonNullable<typeof c> => !!c);
   const deemaHint = price.total >= DEEMA_MIN ? t(`Or 4 payments of ${money(price.total / 4)} with Deema, without interest.`, `أو 4 دفعات بقيمة ${money(price.total / 4)} مع ديما بدون فوائد.`) : t(`Orders of ${money(DEEMA_MIN)} or more can be split into 4 payments with Deema, without interest.`, `الطلبات من ${money(DEEMA_MIN)} فأكثر يمكن تقسيمها على 4 دفعات مع ديما بدون فوائد.`);
+  const better = betterRun(p, sel);
   const saleNote = price.total < price.was && <p className="sale-end"><Tag size={14} />{p.sale?.endsOn ? t(`Sale ends ${date(`${p.sale.endsOn}T12:00:00Z`)}`, `ينتهي العرض ${date(`${p.sale.endsOn}T12:00:00Z`)}`) : t('On sale now', 'عرض خاص الآن')}</p>;
 
   const studio = !noFile && modes.includes('upload') && !!(p.cup || p.wrap || p.box || p.stand || p.photoCal || cardSize);   // the design is shown on the product, in a wide part of its own under the options
@@ -346,6 +347,8 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               {p.tiers.length > 4 && !moreQty && !p.tiers.slice(4).some(([q]) => sel.qty === String(q)) && (
                 <button type="button" className="linkbtn qty-more" onClick={() => setMoreQty(true)}>{t(`Larger runs: ${p.tiers.slice(4).map(x => x[0].toLocaleString('en-US')).join(', ')}`, `كميات أكبر: ${p.tiers.slice(4).map(x => x[0].toLocaleString('en-US')).join('، ')}`)}</button>
               )}
+              {p.anyQty && <div className="qty-any"><span>{t('Or any number', 'أو اختر أي عدد')}</span><QtyStep value={Number(sel.qty) || 1} onChange={q => setSel(s => ({ ...s, qty: String(q) }))} />
+                {better && <button type="button" className="linkbtn" onClick={() => setSel(s => ({ ...s, qty: String(better.qty) }))}>{t(`${better.qty} pieces cost ${money(better.total)}: take them instead`, `${better.qty} قطعة بسعر ${money(better.total)}، خذها بدلاً من ذلك`)}</button>}</div>}
               {p.tiers.length > 1 && priceOf(p, { ...sel, qty: String(p.tiers[p.tiers.length - 1][0]) }).unit < priceOf(p, { ...sel, qty: String(p.tiers[0][0]) }).unit - .0005 && <small className="muted">{t('Bigger runs cost less per piece.', 'كلما زادت الكمية قلّ سعر القطعة.')}</small>}
               </>}
             </div>
