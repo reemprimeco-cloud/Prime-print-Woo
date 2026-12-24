@@ -4,7 +4,7 @@ import { Check, Clock, FileUp, Palette, ShieldCheck, Truck } from 'lucide-react'
 import { useLang } from '../../shared/i18n';
 import { waUrl } from '../../shared/contact';
 import { categories, img, products } from '../../shared/data';
-import { A, Arrow, Carousel, CategoryTile, ProductCard, Reveal } from '../ui';
+import { A, Arrow, Carousel, CategoryTile, ProductCard, Rail, Reveal } from '../ui';
 import { CatalogBook } from '../CatalogBook';
 import { api, connected } from '../../shared/api';
 
@@ -123,9 +123,9 @@ function ClientLogos() {
   return (
     <section className="sec wrap clients">
       <Reveal className="sec-h"><h2>{t('Trusted by', 'عملاء نفخر بهم')}</h2></Reveal>
-      <Carousel label={t('Our clients', 'عملاؤنا')} className="logos" autoplay={3200}>
-        {logos.map(l => <figure key={l.id} className="logo-card"><img src={l.image} alt={l.name} loading="lazy" /></figure>)}
-      </Carousel>
+      <Rail label={t('Our clients', 'عملاؤنا')} className="logos" autoplay={3200}>
+        {logos.map(l => <figure key={l.id} className="logo-card"><img src={l.image} alt={l.name} draggable={false} decoding="async" /></figure>)}
+      </Rail>
     </section>
   );
 }

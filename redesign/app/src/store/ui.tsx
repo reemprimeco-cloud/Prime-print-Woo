@@ -82,9 +82,8 @@ export function Deema({ total, compact = false }: { total: number; compact?: boo
 }
 
 /* ---------- Embla carousel with RTL support ---------- */
-export function Carousel({ children, label, className = '', autoplay = 0 }: { children: ReactNode[]; label: string; className?: string; autoplay?: number }) {
+export function Carousel({ children, label, className = '' }: { children: ReactNode[]; label: string; className?: string }) {
   const { lang, t } = useLang();
-  const reduce = useReducedMotion();
   const [ref, api] = useEmblaCarousel({ direction: lang === 'ar' ? 'rtl' : 'ltr', align: 'start', containScroll: 'trimSnaps', dragFree: false });
   const [state, setState] = useState({ prev: false, next: true, idx: 0, count: 0 });
   const sync = useCallback(() => {
@@ -93,11 +92,6 @@ export function Carousel({ children, label, className = '', autoplay = 0 }: { ch
   }, [api]);
   useEffect(() => { if (!api) return; sync(); api.on('select', sync).on('reInit', sync); }, [api, sync]);
   useEffect(() => { api?.reInit({ direction: lang === 'ar' ? 'rtl' : 'ltr' }); }, [api, lang]);
-  useEffect(() => {
-    if (!api || !autoplay || reduce) return;
-    const id = window.setInterval(() => (api.canScrollNext() ? api.scrollNext() : api.scrollTo(0)), autoplay);
-    return () => window.clearInterval(id);
-  }, [api, autoplay, reduce]);
   const onKey = (e: React.KeyboardEvent) => {
     const fwd = lang === 'ar' ? 'ArrowLeft' : 'ArrowRight';
     const back = lang === 'ar' ? 'ArrowRight' : 'ArrowLeft';
@@ -114,6 +108,46 @@ export function Carousel({ children, label, className = '', autoplay = 0 }: { ch
         <button type="button" className="icon-btn" disabled={!state.prev} onClick={() => api?.scrollPrev()} aria-label={t('Previous', 'السابق')}><ChevronLeft size={18} className="flip" /></button>
         <button type="button" className="icon-btn" disabled={!state.next} onClick={() => api?.scrollNext()} aria-label={t('Next', 'التالي')}><ChevronRight size={18} className="flip" /></button>
       </div>
+    </div>
+  );
+}
+
+/** A row that scrolls the phone's own way: it follows the finger and glides on after a quick swipe. It moves by itself only until someone touches it. */
+export function Rail({ children, label, className = '', autoplay = 0 }: { children: ReactNode[]; label: string; className?: string; autoplay?: number }) {
+  const { lang, t } = useLang();
+  const reduce = useReducedMotion();
+  const box = useRef<HTMLDivElement>(null), touched = useRef(false);
+  const [at, setAt] = useState({ prev: false, next: false });
+  const stop = () => { touched.current = true; };
+  const move = useCallback((dir: 1 | -1, part: number) => {
+    const b = box.current; if (!b) return;
+    b.scrollBy({ left: dir * (lang === 'ar' ? -1 : 1) * b.clientWidth * part, behavior: reduce ? 'auto' : 'smooth' });
+  }, [lang, reduce]);
+  useEffect(() => {
+    const b = box.current; if (!b) return;
+    const sync = () => { const x = Math.abs(b.scrollLeft), n = { prev: x > 4, next: x + b.clientWidth < b.scrollWidth - 4 }; setAt(o => (o.prev === n.prev && o.next === n.next ? o : n)); };
+    sync(); b.addEventListener('scroll', sync, { passive: true });
+    const size = new ResizeObserver(sync); size.observe(b);
+    return () => { b.removeEventListener('scroll', sync); size.disconnect(); };
+  }, [lang, children.length]);
+  useEffect(() => {
+    const b = box.current; if (!b || !autoplay || reduce) return;
+    let seen = false;
+    const eye = new IntersectionObserver(e => { seen = e[0].isIntersecting; }); eye.observe(b);
+    const id = window.setInterval(() => {
+      if (touched.current) { window.clearInterval(id); return; }
+      if (!seen) return;
+      if (Math.abs(b.scrollLeft) + b.clientWidth < b.scrollWidth - 4) move(1, .5); else b.scrollTo({ left: 0, behavior: 'smooth' });
+    }, autoplay);
+    return () => { window.clearInterval(id); eye.disconnect(); };
+  }, [autoplay, reduce, move]);
+  return (
+    <div className={`carousel ${className}`} role="region" aria-label={label}>
+      <div className="rail" ref={box} tabIndex={0} onPointerDown={stop} onTouchStart={stop} onWheel={stop} onKeyDown={stop}>{children}</div>
+      {(at.prev || at.next) && <div className="carousel-ctrl">
+        <button type="button" className="icon-btn" disabled={!at.prev} onClick={() => { stop(); move(-1, .8); }} aria-label={t('Previous', 'السابق')}><ChevronLeft size={18} className="flip" /></button>
+        <button type="button" className="icon-btn" disabled={!at.next} onClick={() => { stop(); move(1, .8); }} aria-label={t('Next', 'التالي')}><ChevronRight size={18} className="flip" /></button>
+      </div>}
     </div>
   );
 }
