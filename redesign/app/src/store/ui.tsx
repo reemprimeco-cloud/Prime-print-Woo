@@ -2,7 +2,6 @@ import { haptic } from './nativeApp';
 import { DEEMA_MIN } from '../shared/config';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import useEmblaCarousel from 'embla-carousel-react';
 import { ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package, Search, ShoppingBag, User, X, MessageCircle, Instagram } from 'lucide-react';
 import { waUrl, INSTAGRAM_URL, SHOP_INSTAGRAM } from '../shared/contact';
 import { getConsent, needsConsent, setConsent, subscribe, track, needsNotice, noticeSeen } from '../shared/track';
@@ -81,37 +80,7 @@ export function Deema({ total, compact = false }: { total: number; compact?: boo
   );
 }
 
-/* ---------- Embla carousel with RTL support ---------- */
-export function Carousel({ children, label, className = '' }: { children: ReactNode[]; label: string; className?: string }) {
-  const { lang, t } = useLang();
-  const [ref, api] = useEmblaCarousel({ direction: lang === 'ar' ? 'rtl' : 'ltr', align: 'start', containScroll: 'trimSnaps', dragFree: false });
-  const [state, setState] = useState({ prev: false, next: true, idx: 0, count: 0 });
-  const sync = useCallback(() => {
-    if (!api) return;
-    setState({ prev: api.canScrollPrev(), next: api.canScrollNext(), idx: api.selectedScrollSnap(), count: api.scrollSnapList().length });
-  }, [api]);
-  useEffect(() => { if (!api) return; sync(); api.on('select', sync).on('reInit', sync); }, [api, sync]);
-  useEffect(() => { api?.reInit({ direction: lang === 'ar' ? 'rtl' : 'ltr' }); }, [api, lang]);
-  const onKey = (e: React.KeyboardEvent) => {
-    const fwd = lang === 'ar' ? 'ArrowLeft' : 'ArrowRight';
-    const back = lang === 'ar' ? 'ArrowRight' : 'ArrowLeft';
-    if (e.key === fwd) api?.scrollNext();
-    if (e.key === back) api?.scrollPrev();
-  };
-  return (
-    <div className={`carousel ${className}`} role="region" aria-roledescription="carousel" aria-label={label} onKeyDown={onKey}>
-      <div className="embla" ref={ref} tabIndex={0}>
-        <div className="embla-track">{children.map((c, i) => <div className="embla-slide" key={i}>{c}</div>)}</div>
-      </div>
-      <div className="carousel-ctrl">
-        <div className="dots" aria-hidden>{Array.from({ length: state.count }).map((_, i) => <i key={i} className={i === state.idx ? 'on' : ''} />)}</div>
-        <button type="button" className="icon-btn" disabled={!state.prev} onClick={() => api?.scrollPrev()} aria-label={t('Previous', 'السابق')}><ChevronLeft size={18} className="flip" /></button>
-        <button type="button" className="icon-btn" disabled={!state.next} onClick={() => api?.scrollNext()} aria-label={t('Next', 'التالي')}><ChevronRight size={18} className="flip" /></button>
-      </div>
-    </div>
-  );
-}
-
+/* ---------- scrolling row ---------- */
 /** A row that scrolls the phone's own way: it follows the finger and glides on after a quick swipe. It moves by itself only until someone touches it. */
 export function Rail({ children, label, className = '', autoplay = 0 }: { children: ReactNode[]; label: string; className?: string; autoplay?: number }) {
   const { lang, t } = useLang();

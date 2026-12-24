@@ -160,18 +160,19 @@ body { background: var(--bg); }
 .deema-steps small { font-size: 13px; color: var(--ink-2); }
 .deema.compact { padding: 10px 12px; }
 
-/* ---------- carousel ---------- */
+/* ---------- rows that scroll: categories, products, client logos ---------- */
+.embla { overflow: hidden; border-radius: var(--r-lg); outline-offset: 4px; }   /* the product's own photos: one at a time */
+.embla-track { display: flex; touch-action: pan-y pinch-zoom; }
+.embla-slide { min-width: 0; }
 .carousel { position: relative; }
-.embla { overflow: hidden; border-radius: var(--r-lg); outline-offset: 4px; }
-.embla-track { display: flex; touch-action: pan-y pinch-zoom; margin-inline-start: -16px; }
-.embla-slide { flex: 0 0 var(--slide, 25%); padding-inline-start: 16px; min-width: 0; }
+/* --n cards fit across; the finger scrolls freely. The block padding leaves room for the cards' shadow and lift. */
+.rail { --gap: 16px; display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% + var(--gap)) / var(--n, 4) - var(--gap)); gap: var(--gap); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin-block: -14px; padding-block: 14px; outline-offset: -2px; border-radius: var(--r-lg); } .rail::-webkit-scrollbar { display: none; }
+.rail > * { min-width: 0; }
 .carousel-ctrl { display: flex; align-items: center; gap: 6px; justify-content: flex-end; margin-top: 14px; }
-.dots { display: flex; gap: 5px; margin-inline-end: auto; }
-.dots i { width: 6px; height: 6px; border-radius: 3px; background: var(--line-2); transition: width .3s var(--ease), background .3s; }
-.dots i.on { width: 22px; background: var(--navy); }
-.cats { --slide: 22%; } .prods { --slide: 25%; } .revs { --slide: 34%; }
-@media (max-width: 1100px) { .cats { --slide: 30%; } .prods { --slide: 33.4%; } .revs { --slide: 50%; } }
-@media (max-width: 700px) { .cats { --slide: 64%; } .prods { --slide: 72%; } .revs { --slide: 86%; } .carousel-ctrl .icon-btn { display: none; } }
+.cats { --n: 4.5; } .prods { --n: 4; } .logos { --n: 6; }
+@media (max-width: 1100px) { .cats { --n: 3.3; } .prods { --n: 3; } .logos { --n: 4.5; } }
+/* on a phone the row runs out to the screen's edges; the logos take two rows */
+@media (max-width: 700px) { .cats { --n: 1.56; } .prods { --n: 1.39; } .logos { --n: 2.65; } .rail { margin-inline: -16px; padding-inline: 16px; border-radius: 0; } .logos .rail { --gap: 10px; grid-template-rows: repeat(2, auto); } .carousel-ctrl { display: none; } }
 
 /* ---------- product & category cards ---------- */
 .pcard { display: flex; flex-direction: column; height: 100%; border-radius: var(--r-lg); background: #fff; box-shadow: var(--sh-1); text-decoration: none; color: inherit; overflow: hidden; transition: transform .4s var(--ease), box-shadow .4s; }
@@ -807,12 +808,9 @@ select.inp:focus-visible { outline: 2px solid var(--sky-ink); outline-offset: 2p
 .upload-wait { border: 1px solid var(--warn, #B5730C); background: #FBF2E3; border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; margin-bottom: 10px; }
 .upload-wait.quiet { border-color: var(--line-2); background: var(--bg-soft, #F4F7F9); }
 
-/* "Trusted by" client logos: white cards in a row the finger scrolls freely; two rows on a phone, out to the screen's edges */
-.rail { display: grid; grid-auto-flow: column; grid-auto-columns: var(--slide, 25%); gap: 16px; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; outline-offset: 4px; } .rail::-webkit-scrollbar { display: none; }
-.logos { --slide: calc((100% - 5 * 16px) / 6); }
-@media (max-width: 1100px) { .logos { --slide: 21%; } }
-@media (max-width: 700px) { .logos { --slide: 36%; } .logos .rail { grid-template-rows: repeat(2, auto); gap: 10px; margin-inline: -16px; padding-inline: 16px; scroll-padding-inline: 16px; } .logos .logo-card { padding: 14px; } .logos .carousel-ctrl { display: none; } }
+/* "Trusted by" client logos: white cards */
 .logo-card { margin: 0; aspect-ratio: 3 / 2; min-height: 0; overflow: hidden; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 18px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+@media (max-width: 700px) { .logo-card { padding: 14px; } }
 .logo-card img { width: 100%; height: 100%; object-fit: contain; }
 
 /* account deletion confirm */

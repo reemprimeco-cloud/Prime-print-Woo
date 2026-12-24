@@ -11,7 +11,7 @@ import { useLang, useMoney } from '../../shared/i18n';
 import { categories, defaultSelection, readyDesign, img, priceOf, products, type OptionValue, type Selection, fromPrice, onSale } from '../../shared/data';
 import { QuoteButton, type QuoteLine } from './Quote';
 import { DEEMA_MIN } from '../../shared/config';
-import { A, Carousel, Deema, Price, ProductCard, Segmented, SaleBubble } from '../ui';
+import { A, Deema, Price, ProductCard, Rail, Segmented, SaleBubble } from '../ui';
 import BagCalculator, { type BagResult } from '../BagCalculator';
 import CardCalculator from '../CardCalculator';
 import { bleedFor, cardLayout } from '../../../../backend/src/print/cardLayout.ts';
@@ -491,7 +491,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
 
       <section className="sec">
         <div className="sec-h"><h2>{t('You may also like', 'قد يعجبك أيضاً')}</h2></div>
-        <Carousel label={t('Related products', 'منتجات ذات صلة')} className="prods">{related.map(r => <ProductCard key={r.id} p={r} />)}</Carousel>
+        <Rail label={t('Related products', 'منتجات ذات صلة')} className="prods">{related.map(r => <ProductCard key={r.id} p={r} />)}</Rail>
       </section>
     </div>
   );
