@@ -1,5 +1,4 @@
 import { PolicyLink } from './Policies';
-import Faq from '../Faq';
 import { cleanEmail } from '../../shared/email';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -492,7 +491,6 @@ export function CheckoutPage() {
           )}
           {step && <p className="muted xsmall center" role="status">{step}</p>}
           <p className="muted xsmall center">{testCode ? t('Test order: no payment page. It goes straight to the order board marked TEST.', 'طلب تجريبي: بدون صفحة دفع. يصل مباشرة إلى لوحة الطلبات بعلامة «تجريبي».') : lang === 'ar' ? 'سيتم تحويلك إلى صفحة الدفع الآمنة.' : 'You will be taken to the secure payment page.'}</p>
-          <Faq show={['proof', 'ready', 'pay', 'cancel']} />
         </aside>
       </div>
     </form>

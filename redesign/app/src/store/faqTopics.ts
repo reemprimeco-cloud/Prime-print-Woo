@@ -1,8 +1,8 @@
 import { useLang, useMoney } from '../shared/i18n';
 import { DEEMA_MIN } from '../shared/config';
 
-export type Topic = 'ready' | 'file' | 'proof' | 'pay' | 'cancel' | 'quote';
-/** The common questions with their short answers: on their own page (linked in the footer), and at checkout. */
+type Topic = 'ready' | 'file' | 'proof' | 'pay' | 'cancel' | 'quote';
+/** The common questions with their short answers: on the FAQ page, linked in the footer. */
 export function useFaq(): Record<Topic, [question: string, answer: string]> {
   const { t } = useLang();
   const money = useMoney();
