@@ -120,6 +120,7 @@ export default function PhotoCalendar({ onChange }: { onChange: (a: CalArt) => v
   const filled = slots.filter(Boolean).length, low = slots.flatMap((s, i) => { const p = pics.find(x => x.id === s), d = p && dpiOf(p); return d != null && d < CAL_MIN_DPI ? [i] : []; });
   const ups = [...new Set(pics.map(p => p.uploadId))].map(id => get(id)).filter(u => !!u), failed = ups.filter(u => u.status === 'failed' || u.status === 'toobig'), sending = ups.filter(u => u.status === 'uploading');
   const error = busy ? t('Wait for the pictures to open.', 'انتظر فتح الصور.') : filled < CAL_MONTHS ? t(`Add ${CAL_MONTHS - filled} more pictures: every month needs one.`, `باقي ${CAL_MONTHS - filled} من الصور: كل شهر يحتاج صورة.`)
+    : failed.length ? t('Some pictures did not upload. Press “Try again”.', 'بعض الصور لم تُرفع. اضغط «أعد المحاولة».')
     : low.length ? t(`The picture of ${name(low[0])} is too small and would print blurry. Replace it.`, `صورة شهر ${name(low[0])} صغيرة جداً وستُطبع مشوشة. استبدلها.`) : ok ? '' : t('Look at the 12 months, then tick the approval box.', 'راجع الأشهر الـ12 ثم ضع علامة الموافقة.');
   useEffect(() => {
     if (error) { onChange({ ready: false, error, full: filled === CAL_MONTHS }); return; }
@@ -166,6 +167,6 @@ export default function PhotoCalendar({ onChange }: { onChange: (a: CalArt) => v
         <div>{pics.map(p => { const at = used.get(p.id); return <button type="button" key={p.id} className={at === m ? 'on' : ''} onClick={() => give(p.id)} aria-label={`${p.name}${at != null ? `, ${name(at)}` : ''}`}><img src={p.url} alt="" /><span className={at == null ? 'free' : ''}>{at == null ? t('Not used', 'غير مستخدمة') : name(at)}</span></button>; })}</div>
       </div>}
     </div>
-    {filled === CAL_MONTHS && <div className="cp"><label className="check-row cp-ok"><input type="checkbox" checked={ok} disabled={!!busy || low.length > 0} onChange={e => setOk(e.target.checked)} /><span>{t('I checked the 12 months. Print the calendar like this.', 'راجعت صور الأشهر الـ12، وأوافق على طباعة الرزنامة بهذا الشكل.')}</span></label></div>}</>
+    {filled === CAL_MONTHS && <div className="cp"><label className="check-row cp-ok"><input type="checkbox" checked={ok} disabled={!!busy || low.length > 0 || failed.length > 0} onChange={e => setOk(e.target.checked)} /><span>{t('I checked the 12 months. Print the calendar like this.', 'راجعت صور الأشهر الـ12، وأوافق على طباعة الرزنامة بهذا الشكل.')}</span></label></div>}</>
   );
 }
