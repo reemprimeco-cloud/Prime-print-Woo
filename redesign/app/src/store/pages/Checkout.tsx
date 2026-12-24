@@ -111,7 +111,6 @@ export function CartPage() {
           <Deema total={total} compact />
           <A to="checkout" className="btn primary block lg">{t('Checkout', 'إتمام الطلب')}<Arrow /></A>
           <p className="muted xsmall center"><Lock size={12} /> {t('Secure payment by UPayments and Deema', 'دفع آمن عبر UPayments وديما')}</p>
-          <Faq show={['ready', 'file', 'pay', 'cancel']} />
         </aside>
       </div>
     </div>

@@ -9,7 +9,6 @@ import { DesignerModal, sizeKey, type DesignDone, type DesignSize } from '../des
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload, Tag } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { categories, defaultSelection, readyDesign, img, priceOf, products, type OptionValue, type Selection, fromPrice, onSale } from '../../shared/data';
-import Faq from '../Faq';
 import { QuoteButton, type QuoteLine } from './Quote';
 import { DEEMA_MIN } from '../../shared/config';
 import { A, Carousel, Deema, Price, ProductCard, Segmented, SaleBubble } from '../ui';
@@ -232,7 +231,6 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const help = kind !== 'digital' && <div className="pdp-help">
             {!quoteMode && <p className="small muted only-m">{deemaHint}</p>}
             {!quoteMode && <div className="quote-row"><span><b>{bigJob ? t('Want to talk numbers first?', 'تريد التأكد من السعر أولاً؟') : t('Another size or a large quantity?', 'مقاس آخر أو كمية كبيرة؟')}</b><small className="muted">{t('We email you a price with a link to pay here.', 'نرسل لك السعر على الإيميل مع رابط للدفع هنا.')}</small></span><QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn ghost sm">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton></div>}
-            <Faq show={['ready', 'file', 'proof', 'pay']} />
           </div>;
 
   return (

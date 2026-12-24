@@ -3,7 +3,8 @@ import { DEEMA_MIN } from '../shared/config';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
-import { ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package, Search, ShoppingBag, User, X, MessageCircle, Instagram } from 'lucide-react';
+import { ChevronDown, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Home, LayoutGrid, Menu, Package, Search, ShoppingBag, User, X, MessageCircle, Instagram } from 'lucide-react';
+import { useFaq } from './faqTopics';
 import { SHOP_EMAIL, waUrl, INSTAGRAM_URL, SHOP_INSTAGRAM } from '../shared/contact';
 import { getConsent, needsConsent, setConsent, subscribe, track, needsNotice, noticeSeen } from '../shared/track';
 import { useLang, useMoney } from '../shared/i18n';
@@ -265,9 +266,13 @@ export function TabBar({ route }: { route: string[] }) {
 }
 
 export function Footer() {
-  const { t } = useLang();
+  const { t } = useLang(), faq = useFaq();
   return (
     <footer className="ftr">
+      <section className="wrap ftr-faq" id="faq" aria-label={t('Common questions', 'أسئلة شائعة')}>
+        <h4>{t('Common questions', 'أسئلة شائعة')}</h4>
+        <div>{(['ready', 'file', 'proof', 'pay', 'cancel', 'quote'] as const).map(k => <details key={k}><summary>{faq[k][0]}<ChevronDown size={17} aria-hidden /></summary><p>{faq[k][1]}</p></details>)}</div>
+      </section>
       <div className="wrap ftr-in">
         <div className="ftr-brand">
           <Logo white />
