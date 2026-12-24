@@ -4,7 +4,36 @@
  */
 /** `rot`: the sticker was turned clockwise by this many degrees; w and h are its size after that. */
 export type CupFace = { w: number; h: number; x: number; y: number; rot?: number; same?: boolean };
-export type CupDesign = { outside?: CupFace; inside?: CupFace; approved: true };
+export type CupPart = { outside?: CupFace; inside?: CupFace };
+/** One design for every cup, or up to CUP_MAX_DESIGNS: the first is here with its number of cups, the others in `more`. */
+export type CupDesign = CupPart & { approved: true; count?: number; more?: (CupPart & { count: number })[] };
+/** Each design can have a file outside and one inside, and an order line takes 10 files. */
+export const CUP_MAX_DESIGNS = 5;
+/** Splits the cups between the designs as close to the wanted numbers as possible. The sum is always `total`, and every design gets a cup. */
+export function shareCups(total: number, wanted: number[]): number[] {
+  const n = wanted.length, sum = wanted.reduce((a, b) => a + b, 0); if (sum === total && wanted.every(x => x >= 1)) return wanted;
+  const free = Math.max(0, total - n), exact = wanted.map(x => (sum > 0 ? x / sum : 1 / n) * total), out = exact.map(x => Math.max(1, Math.floor(x)));
+  for (let left = n + free - out.reduce((a, b) => a + b, 0); left !== 0; left -= Math.sign(left)) {
+    const by = (i: number) => (exact[i] - out[i]) * Math.sign(left), can = out.map((_, i) => i).filter(i => left > 0 || out[i] > 1), at = can.reduce((a, b) => (by(b) > by(a) ? b : a), can[0]);
+    if (at == null) break; out[at] += Math.sign(left);
+  }
+  return out;
+}
+/** Every design of a line with the number of cups to print it on. */
+export function cupDesigns(c: CupDesign, total: number): (CupPart & { count: number })[] {
+  const all: CupPart[] = [{ outside: c.outside, inside: c.inside }, ...(c.more ?? [])];
+  const counts = shareCups(total, all.length > 1 ? [c.count ?? 1, ...c.more!.map(m => m.count)] : [total]);
+  return all.map((d, i) => ({ outside: d.outside, inside: d.inside, count: counts[i] }));
+}
+export const cupsText = (n: number) => ({ en: n === 1 ? '1 cup' : `${n} cups`, ar: n === 1 ? 'فنجان واحد' : n === 2 ? 'فنجانان' : n % 100 >= 3 && n % 100 <= 10 ? `${n} فناجين` : `${n} فنجاناً` });
+/** The lines of the order that say what is printed: one per side, or one per design when there are several. */
+export function cupSpec(c: CupDesign, total: number) {
+  const size = (f: CupFace, ar: boolean) => `${f.w} × ${f.h} ${ar ? 'سم' : 'cm'}`, all = cupDesigns(c, total);
+  if (all.length === 1) return ([['outside', 'Outside the cup', 'خارج الفنجان'], ['inside', 'Inside the cup', 'داخل الفنجان']] as const).flatMap(([k, en, ar]) => { const f = c[k]; return f ? [{ group: { en, ar }, value: { en: size(f, false), ar: size(f, true) } }] : []; });
+  return all.map((d, i) => { const n = cupsText(d.count); return { group: { en: `Design ${i + 1}`, ar: `التصميم ${i + 1}` }, value: {
+    en: [n.en, d.outside && `outside ${size(d.outside, false)}`, d.inside && `inside ${size(d.inside, false)}`].filter(Boolean).join(', '),
+    ar: [n.ar, d.outside && `خارج ${size(d.outside, true)}`, d.inside && `داخل ${size(d.inside, true)}`].filter(Boolean).join('، ') } }; });
+}
 export type CupSide = 'outside' | 'inside';
 type Pix = { data: Uint8ClampedArray | Uint8Array; w: number; h: number };
 

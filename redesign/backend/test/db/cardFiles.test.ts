@@ -140,11 +140,11 @@ test('a printed cup: a cut-out UV TIFF for each side at the approved size, and t
   await pool!.query("INSERT INTO products (id, slug_en, name_en, name_ar, kind, status, allow_artwork, pricing_config) VALUES (9270, 'cup-test', 'Cup Test', 'فنجان تجربة', 'simple', 'published', true, '{\"cup\":{\"pieces\":12}}') ON CONFLICT DO NOTHING");
   await pool!.query('INSERT INTO price_tiers VALUES (9270, 1, 9) ON CONFLICT DO NOTHING');
   const art = (w: number, h: number, bg = '#ffffff') => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w + 100}" height="${h + 100}"><rect width="100%" height="100%" fill="${bg}"/><rect x="50" y="50" width="${w}" height="${h}" fill="#1f2d7a"/></svg>`)).jpeg({ quality: 95 }).toBuffer();
-  const buy = async (cup: object | undefined, list: { file: Buffer; side?: string }[]) => {
+  const buy = async (cup: object | undefined, list: { file: Buffer; side?: string; design?: number }[]) => {
     const r = await app.request('/orders', json('POST', { contact: { email: 'cup@example.com', name: 'Cup', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9270, qty: 2, artwork: 'uploaded', ...(cup ? { cup } : {}) }], delivery: { method: 'pickup' } }));
     assert.equal(r.status, 201, await r.clone().text());
     const o = (await r.json() as { order: { number: string; accessToken: string; orderId: number } }).order, it = (await pool!.query('SELECT id, spec, line_total FROM order_items WHERE order_id = $1', [o.orderId])).rows[0];
-    for (const f of list) assert.equal((await app.request(`/orders/${o.number}/items/${it.id}/files/attach?token=${o.accessToken}`, json('POST', { ...await send(f.file, 'c.jpg'), ...(f.side ? { side: f.side } : {}) }))).status, 200);
+    for (const f of list) assert.equal((await app.request(`/orders/${o.number}/items/${it.id}/files/attach?token=${o.accessToken}`, json('POST', { ...await send(f.file, 'c.jpg'), ...(f.side ? { side: f.side } : {}), ...(f.design ? { design: f.design } : {}) }))).status, 200);
     return { f: await files(it.id, ['uv_tiff', 'proof']), spec: (it.spec as { value: { en: string } }[]).map(x => x.value.en), total: Number(it.line_total), note: ((await files(it.id, ['artwork']))[0].meta as { card?: { reason: string } } | null)?.card?.reason };
   };
   const a = await buy({ outside: { w: 3, h: 3, x: 0, y: 0 }, inside: { w: 2.8, h: 0.56, x: 0, y: 0 }, approved: true }, [{ file: await art(600, 600), side: 'front' }, { file: await art(1000, 200), side: 'back' }]);
@@ -160,6 +160,13 @@ test('a printed cup: a cut-out UV TIFF for each side at the approved size, and t
   const later = await buy(undefined, [{ file: await art(600, 600) }]); assert.deepEqual(later.f.map(x => [x.kind, x.meta!.approved]), [['uv_tiff', undefined], ['proof', false]]);
   const busy = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="300" height="600" fill="#0a0"/><rect x="300" width="300" height="600" fill="#a00"/><rect y="400" width="600" height="200" fill="#00f"/></svg>')).png().toBuffer();
   const no = await buy(undefined, [{ file: busy }]); assert.equal(no.f.length, 0); assert.match(no.note!, /clear background/);
+  // three designs in two sets (24 cups): each has its own file, number of cups and proof, at the same price; the numbers always add up to the cups ordered
+  const out = (w: number) => ({ outside: { w, h: w, x: 0, y: 0 } }), sq = await art(600, 600);
+  const multi = await buy({ ...out(3), approved: true, count: 12, more: [{ ...out(2), count: 8 }, { ...out(2.5), inside: { w: 2, h: 0.4, x: 0, y: 0 }, count: 4 }] }, [{ file: sq, side: 'front' }, { file: sq, side: 'front', design: 2 }, { file: sq, side: 'front', design: 3 }, { file: await art(1000, 200), side: 'back', design: 3 }]);
+  assert.deepEqual(multi.f.map(x => [x.kind, x.meta!.design, x.meta!.face, x.meta!.widthCm, x.meta!.copies]), [['uv_tiff', 1, 'outside', 3, 12], ['proof', 1, undefined, undefined, 12], ['uv_tiff', 2, 'outside', 2, 8], ['proof', 2, undefined, undefined, 8], ['uv_tiff', 3, 'outside', 2.5, 4], ['uv_tiff', 3, 'inside', 2, 4], ['proof', 3, undefined, undefined, 4]]);
+  assert.match(multi.f[2].original_name, /_cup_D2_outside_2\.0x2\.0cm_x8_UV_Transparent\.tif$/); assert.equal(multi.total, 18);
+  assert.deepEqual(multi.spec, ['12 cups, outside 3 × 3 cm', '8 cups, outside 2 × 2 cm', '4 cups, outside 2.5 × 2.5 cm, inside 2 × 0.4 cm']);
+  const wait = await buy({ ...out(3), approved: true, count: 12, more: [{ ...out(2), count: 12 }] }, [{ file: sq, side: 'front' }]); assert.equal(wait.f.length, 0); assert.match(wait.note!, /Waiting/);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9270");
 });
 

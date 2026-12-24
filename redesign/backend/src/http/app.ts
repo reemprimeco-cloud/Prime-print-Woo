@@ -50,6 +50,7 @@ import { checkStaffFileLink, staffFileLink } from '../staffFileLink.ts';
 import { preparePopFiles } from '../popPrep.ts';
 import { cardPreview, prepareCardFiles } from '../cardPrep.ts';
 import { cupPreview, prepareCupFiles } from '../cupPrep.ts';
+import { CUP_MAX_DESIGNS } from '../print/cupMock.ts';
 import { preparePaperCupFiles } from '../paperCupPrep.ts';
 import { prepareBoxFiles } from '../boxPrep.ts';
 import { UvTiffError } from '../uvTiff.ts';
@@ -105,7 +106,8 @@ const line = z.object({
   bag: z.object({ w: z.number(), h: z.number(), d: z.number(), paper: z.string(), handle: z.string() }).optional(),
   sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional(), background: z.boolean().optional() }).optional(),
   diecut: z.object({ w: z.number(), h: z.number(), lamination: z.enum(['', 'matt', 'gloss']).optional(), sides: z.enum(['single', 'double']).optional(), shape: z.string().max(30).optional(), hole: z.boolean().optional() }).optional(),
-  cup: z.object({ outside: cupFace.optional(), inside: cupFace.optional(), approved: z.literal(true) }).strict().refine(c => c.outside || c.inside, 'No design').optional(),
+  cup: z.object({ outside: cupFace.optional(), inside: cupFace.optional(), approved: z.literal(true), count: z.number().int().min(1).max(10_000).optional(),
+    more: z.array(z.object({ outside: cupFace.optional(), inside: cupFace.optional(), count: z.number().int().min(1).max(10_000) }).strict().refine(c => c.outside || c.inside, 'No design')).max(CUP_MAX_DESIGNS - 1).optional() }).strict().refine(c => c.outside || c.inside, 'No design').optional(),
   design: z.object({ front: facePlan, back: facePlan.extend({ same: z.boolean().optional() }).strict().optional(), approved: z.literal(true), cut: z.array(z.tuple([z.number().finite().min(-1).max(500), z.number().finite().min(-1).max(500)])).min(8).max(1500).optional(), sides: facePlan.extend({ same: z.boolean().optional() }).strict().optional(), base: facePlan.extend({ same: z.boolean().optional() }).strict().optional(), top: facePlan.extend({ same: z.boolean().optional() }).strict().optional(), tray: hex.optional(), turn: z.union([z.literal(0), z.literal(1)]).optional() }).strict().optional(),
   artwork: z.enum(['uploaded', 'designer', 'later']).optional(),
   /** The secret of an answered quote: the server takes the product, choices and price from it. */
@@ -1554,7 +1556,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   };
   /** An approved Prime Designer design goes on its order line: its print file becomes the line's artwork, like an upload. */
   app.post('/orders/:number/items/:itemId/design', async c => {
-    if (limited(c, 'upload', 30)) return tooMany(c);
+    if (limited(c, 'upload', 90)) return tooMany(c);
     const itemId = Number(c.req.param('itemId'));
     const { o, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
     const b = z.object({ designId: z.number().int().positive(), session: z.string().regex(/^[A-Za-z0-9-]{16,64}$/) }).strict().parse(await c.req.json());
@@ -1568,7 +1570,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json(r);
   });
   app.post('/orders/:number/items/:itemId/files/prepare', async c => {
-    if (limited(c, 'upload', 30)) return tooMany(c);
+    if (limited(c, 'upload', 90)) return tooMany(c);
     const itemId = Number(c.req.param('itemId'));
     const { o, item, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
     if (item.n >= MAX_FILES_PER_ITEM) throw new FlowError('BAD_TRANSITION', `You can add up to ${MAX_FILES_PER_ITEM} files to one item`);
@@ -1591,7 +1593,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   /** The customer's file is too large to upload: the item waits for it by email or WhatsApp, and staff see a note on the order. */
   app.post('/orders/:number/items/:itemId/send-later', async c => {
-    if (limited(c, 'upload', 30)) return tooMany(c);
+    if (limited(c, 'upload', 90)) return tooMany(c);
     const { o } = await orderFor(c, c.req.param('number'), true);
     const b = z.object({ fileName: z.string().trim().min(1).max(200), sizeMb: z.number().nonnegative().max(10_000_000) }).parse(await c.req.json());
     const it = (await pool.query<{ id: number; product_name_en: string }>("UPDATE order_items SET artwork_kind = 'later' WHERE id = $1 AND order_id = $2 RETURNING id, product_name_en", [Number(c.req.param('itemId')), o.id])).rows[0];
@@ -1608,14 +1610,14 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json(await recordUpload(o, itemId, b.key, b.fileName, st));
   });
   /** Records an uploaded file on an order item and makes the print files (UV DTF, POP box). Shared by the order page and checkout. */
-  const recordUpload = async (o: { id: number }, itemId: number, key: string, fileName: string, st: FileStore, side?: 'front' | 'back' | 'sides' | 'base' | 'top') => {
+  const recordUpload = async (o: { id: number }, itemId: number, key: string, fileName: string, st: FileStore, side?: 'front' | 'back' | 'sides' | 'base' | 'top', design?: number) => {
     const info = await st.info(key);
     if (!info || info.size < 1) throw new FlowError('NOT_FOUND', 'The upload did not arrive. Try again.');
     const b = { key, fileName };
     let fileId: number | null = null;
     await withTx(pool, async db => {
       const days = Math.max(1, Math.floor(retention));
-      fileId = (await db.query<{ id: number }>(`INSERT INTO order_files (order_item_id, storage_key, original_name, mime, bytes, expires_at, meta) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6), $7) ON CONFLICT (storage_key) DO UPDATE SET bytes = EXCLUDED.bytes RETURNING id`, [itemId, b.key, safeName(b.fileName), null, info.size, days, side ? JSON.stringify({ side }) : null])).rows[0]?.id ?? null;
+      fileId = (await db.query<{ id: number }>(`INSERT INTO order_files (order_item_id, storage_key, original_name, mime, bytes, expires_at, meta) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6), $7) ON CONFLICT (storage_key) DO UPDATE SET bytes = EXCLUDED.bytes RETURNING id`, [itemId, b.key, safeName(b.fileName), null, info.size, days, side ? JSON.stringify({ side, ...(design && design > 1 ? { design } : {}) }) : null])).rows[0]?.id ?? null;
       await db.query("UPDATE order_items SET artwork_kind = 'uploaded' WHERE id = $1", [itemId]);
       await db.query("INSERT INTO order_events (order_id, actor_customer, kind, note) VALUES ($1, NULL, 'file_uploaded', $2)", [o.id, safeName(b.fileName)]);
     });
@@ -1632,7 +1634,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const uploadToken = (key: string) => createHmac('sha256', config.codePepper).update(`upload:${key}`).digest('base64url');
   const tokenOk = (key: string, token: string) => { const a = Buffer.from(uploadToken(key)), b = Buffer.from(token); return a.length === b.length && timingSafeEqual(a, b); };
   app.post('/uploads/prepare', async c => {
-    if (limited(c, 'upload', 30)) return tooMany(c);
+    if (limited(c, 'upload', 90)) return tooMany(c);
     if (!ofStore) throw new FlowError('BAD_TRANSITION', 'File upload is not set up on this server');
     const b = z.object({ fileName: z.string().min(1).max(200), size: z.number().int().positive(), contentType: z.string().max(100).default('application/octet-stream') }).parse(await c.req.json());
     const ext = b.fileName.split('.').pop()?.toLowerCase() ?? '';
@@ -1650,18 +1652,18 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json({ ok: true, size: await ofStore.save(key, c.req.raw.body) });
   });
   app.post('/orders/:number/items/:itemId/files/attach', async c => {
-    if (limited(c, 'upload', 30)) return tooMany(c);
+    if (limited(c, 'upload', 90)) return tooMany(c);
     const itemId = Number(c.req.param('itemId'));
     const { o, item, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
     if (item.n >= MAX_FILES_PER_ITEM) throw new FlowError('BAD_TRANSITION', `You can add up to ${MAX_FILES_PER_ITEM} files to one item`);
-    const b = z.object({ key: z.string().min(1).max(300), token: z.string().min(10).max(100), fileName: z.string().min(1).max(200), side: z.enum(['front', 'back', 'sides', 'base', 'top']).optional() }).parse(await c.req.json());
+    const b = z.object({ key: z.string().min(1).max(300), token: z.string().min(10).max(100), fileName: z.string().min(1).max(200), side: z.enum(['front', 'back', 'sides', 'base', 'top']).optional(), design: z.number().int().min(1).max(CUP_MAX_DESIGNS).optional() }).parse(await c.req.json());
     if (!b.key.startsWith(INCOMING) || b.key.includes('..') || !tokenOk(b.key, b.token)) throw new FlowError('FORBIDDEN', 'Unknown file');
     if ((await pool.query('SELECT 1 FROM order_files WHERE storage_key = $1', [b.key])).rowCount) throw new FlowError('BAD_TRANSITION', 'This file is already attached to an order');
-    return c.json(await recordUpload(o, itemId, b.key, b.fileName, st, b.side));
+    return c.json(await recordUpload(o, itemId, b.key, b.fileName, st, b.side, b.design));
   });
   /** Tags and bookmarks: a picture of an uploaded PDF, AI or TIFF for the preview on the product page, drawn by the same code as the print file. Nothing is stored. */
   app.post('/uploads/card-preview', async c => {
-    if (limited(c, 'cardpreview', 20)) return tooMany(c);
+    if (limited(c, 'cardpreview', 40)) return tooMany(c);
     if (!ofStore) throw new FlowError('BAD_TRANSITION', 'File upload is not set up on this server');
     const b = z.object({ key: z.string().min(1).max(300), token: z.string().min(10).max(100), page: z.number().int().min(1).max(50).optional(), cup: z.boolean().optional() }).strict().parse(await c.req.json());
     if (!b.key.startsWith(INCOMING) || b.key.includes('..') || !tokenOk(b.key, b.token)) throw new FlowError('FORBIDDEN', 'Unknown file');
@@ -1672,17 +1674,17 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   /** Order again: the design files of an earlier order item are copied to this one (each order keeps its own copy, so deleting the old ones changes nothing here). */
   app.post('/orders/:number/items/:itemId/files/reuse', async c => {
-    if (limited(c, 'upload', 30)) return tooMany(c);
+    if (limited(c, 'upload', 90)) return tooMany(c);
     const itemId = Number(c.req.param('itemId'));
     const { o, item, store: st } = await itemForUpload(c, c.req.param('number'), itemId);
     const b = z.object({ item: z.number().int().positive(), pass: z.string().min(10).max(100) }).strict().parse(await c.req.json());
     if (!checkReusePass(config.codePepper, b.item, b.pass)) throw new FlowError('FORBIDDEN', 'Unknown file');
-    const files = (await pool.query<{ id: number; storage_key: string; original_name: string; meta: { side?: 'front' | 'back' | 'sides' | 'base' | 'top' } | null }>(
+    const files = (await pool.query<{ id: number; storage_key: string; original_name: string; meta: { side?: 'front' | 'back' | 'sides' | 'base' | 'top'; design?: number } | null }>(
       "SELECT id, storage_key, original_name, meta FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' AND purged_at IS NULL ORDER BY id LIMIT $2", [b.item, MAX_FILES_PER_ITEM - item.n])).rows;
     let copied = 0;
     for (const f of files) {
       const key = `orders/${o.id}/${itemId}/again${f.id}-${safeName(f.original_name)}`;   // the same key every time, so a repeated request adds nothing twice
-      if ((await st.info(key)) || (await st.copy(f.storage_key, key))) { await recordUpload(o, itemId, key, f.original_name, st, f.meta?.side); copied++; }
+      if ((await st.info(key)) || (await st.copy(f.storage_key, key))) { await recordUpload(o, itemId, key, f.original_name, st, f.meta?.side, f.meta?.design); copied++; }
     }
     if (!copied) throw new FlowError('NOT_FOUND', 'The earlier design file is no longer kept. Please send it again.');
     return c.json({ ok: true, copied });

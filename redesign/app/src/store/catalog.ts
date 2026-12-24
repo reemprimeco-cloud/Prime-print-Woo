@@ -5,7 +5,7 @@ import { categories, products, type ExtraField, type OptionGroup, type Product }
 
 type ApiProduct = {
   id: number; slug: string; category: string | null; name: { en: string; ar: string }; short: { en: string; ar: string }; description?: { en: string; ar: string }; badge: { en: string; ar: string } | null;
-  kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; card?: Product['card']; sheetList?: Product['sheetList']; cup?: boolean; wrap?: Product['wrap']; box?: Product['box']; designerEnabled: boolean; uploadEnabled?: boolean; laterEnabled?: boolean; readyMade?: boolean; allowArtwork?: boolean; printPrep?: string | null; extras?: ExtraField[]; inStock: boolean; fromPrice: number | null; sale?: Product['sale'];
+  kind?: 'simple' | 'variable' | 'digital'; digital?: { downloadLimit: number; expiryDays: number } | null; pricingModel: string; turnaroundDays: number; requiresProof: boolean; card?: Product['card']; sheetList?: Product['sheetList']; cup?: Product['cup']; wrap?: Product['wrap']; box?: Product['box']; designerEnabled: boolean; uploadEnabled?: boolean; laterEnabled?: boolean; readyMade?: boolean; allowArtwork?: boolean; printPrep?: string | null; extras?: ExtraField[]; inStock: boolean; fromPrice: number | null; sale?: Product['sale'];
   tiers: { qty: number; price: number }[]; images: string[];
   oldSlugs?: string[];
   options: { key: string; kind: string; label: { en: string; ar?: string }; values: { key: string; label: { en: string; ar?: string }; mult: number; add: number; image?: string; isDefault?: boolean; tiers?: { qty: number; price: number }[]; details?: { en: string; ar: string }; unit?: number }[] }[];

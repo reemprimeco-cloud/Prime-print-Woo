@@ -17,6 +17,7 @@ import BagCalculator, { type BagResult } from '../BagCalculator';
 import CardCalculator from '../CardCalculator';
 import { bleedFor, cardLayout } from '../../../../backend/src/print/cardLayout.ts';
 import { CARD_MIN_MM } from '../../../../backend/src/print/cardDesign.ts';
+import { cupSpec } from '../../../../backend/src/print/cupMock.ts';
 import CupPreview, { type CupArt } from '../CupPreview';
 import PaperCupPreview from '../PaperCupPreview';
 import BoxPreview from '../BoxPreview';
@@ -184,7 +185,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
     if (single) {
       if (p.allowArtwork && !canAdd) { setErr(onCup ? cupArt?.error ?? '' : onWrap ? cardArt?.error ?? '' : t('Upload your file first, or choose “Send it later”.', 'ارفع ملفك أولاً، أو اختر «أرسله لاحقاً».')); document.getElementById('artwork')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
       const cup = onCup ? cupArt?.cup : undefined, wrap = onWrap ? cardArt : null;
-      add(p, sel, cup && cupArt ? { kind: 'upload', file: cupArt.file, uploadId: cupArt.uploadId, back: cupArt.back } : wrap ? { kind: 'upload', file: wrap.file, uploadId: wrap.uploadId } : p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: [...extraSpec, ...(cup ? ([['outside', 'Outside', 'خارج'], ['inside', 'Inside', 'داخل']] as const).flatMap(([k, en, ar]) => { const f = cup[k]; return f ? [{ en: `${en} ${f.w} × ${f.h} cm`, ar: `${ar} ${f.w} × ${f.h} سم` }] : []; }) : [])], api: { ...(Object.keys(exClean).length ? { extras: exClean } : {}), ...(cup ? { cup } : {}), ...(wrap?.design ? { design: wrap.design } : {}) } });
+      add(p, sel, cup && cupArt ? { kind: 'upload', file: cupArt.file, uploadId: cupArt.uploadId, back: cupArt.back, more: cupArt.more } : wrap ? { kind: 'upload', file: wrap.file, uploadId: wrap.uploadId } : p.allowArtwork ? (art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }) : { kind: 'later' }, { total: price.total, qty: qty1, spec: [...extraSpec, ...(cup ? cupSpec(cup, qty1 * p.cup!.pieces).map(x => ({ en: `${x.group.en}: ${x.value.en}`, ar: `${x.group.ar}: ${x.value.ar}` })) : [])], api: { ...(Object.keys(exClean).length ? { extras: exClean } : {}), ...(cup ? { cup } : {}), ...(wrap?.design ? { design: wrap.design } : {}) } });
       showToast(t('Added to cart', 'أُضيف إلى السلة')); return;
     }
     if (calc && st && !st.valid) { setErr(st.error); return; }
@@ -431,7 +432,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
 
         {studio && <section className="pdp-studio" id="studio" hidden={art !== 'upload'} aria-label={t('Your design on the product', 'تصميمك على المنتج')}>
           <h2>{t('See your design on the product', 'شاهد تصميمك على المنتج')}</h2>
-          {p.cup && <CupPreview key={p.id} onChange={a => { setCupArt(a); if (a.ready) setErr(''); }} />}
+          {p.cup && <CupPreview key={p.id} pieces={qty1 * (p.cup.pieces || 1)} onChange={a => { setCupArt(a); if (a.ready) setErr(''); }} />}
           {p.wrap && <PaperCupPreview key={p.id} size={p.wrap.size} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
           {p.box && <BoxPreview key={p.id} kind={p.box} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
           {cardSize && <CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}

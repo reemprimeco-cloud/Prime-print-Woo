@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { AlertCircle, AlignCenterHorizontal, AlignCenterVertical, Check, Copy, Info, Upload, FileUp, Maximize2, Move, RotateCw } from 'lucide-react';
-import { api } from '../shared/api';
+import { AlertCircle, AlignCenterHorizontal, AlignCenterVertical, Check, Copy, Minus, Plus, Trash2, Info, Upload, FileUp, Maximize2, Move, RotateCw } from 'lucide-react';
+import { api, ApiError } from '../shared/api';
 import { img } from '../shared/data';
 import { useLang } from '../shared/i18n';
 import { CARD_GOOD_DPI, CARD_MIN_DPI } from '../../../backend/src/print/cardDesign.ts';
-import { CUP_CM, CUP_PHOTO, cupDx, cupDy, cupWidths, inkEdges, renderCup, type CupDesign, type CupFace, type CupSide } from '../../../backend/src/print/cupMock.ts';
+import { CUP_CM, CUP_MAX_DESIGNS, CUP_PHOTO, cupDx, cupDy, cupsText, cupWidths, inkEdges, renderCup, shareCups, type CupDesign, type CupFace, type CupSide } from '../../../backend/src/print/cupMock.ts';
 import { limitLabel, UPLOAD_MAX_MB } from './uploadArtwork';
 import { beginUpload, UploadBar, useUploads } from './uploads';
 import { HandHint, Stage, Tools } from './Studio';
@@ -13,9 +13,15 @@ import { Segmented } from './ui';
 
 type Pix = { data: Uint8ClampedArray; w: number; h: number };
 type Cut = { px: Pix; w: number; h: number };
-type Art = { vector: boolean; clear: boolean; cut: Cut };
-type Side = { file: File; uploadId: string; same?: boolean; asked?: boolean; error?: boolean; art?: Art; w: number; x: number; y: number; /** turned clockwise, degrees, and the size to keep while it turns: cm for one pixel */ rot: number; keep?: number };
-export type CupArt = { ready: boolean; error: string; file?: string; uploadId?: string; back?: { file: string; uploadId: string }; cup?: CupDesign };
+type Art = { vector: boolean; clear: boolean; cut: Cut; /** the cut-out design, for the small pictures */ pic: string };
+type Side = { file: File; uploadId: string; same?: boolean; error?: boolean; art?: Art; w: number; x: number; y: number; /** turned clockwise, degrees, and the size to keep while it turns: cm for one pixel */ rot: number; keep?: number };
+export type CupArt = { ready: boolean; error: string; file?: string; uploadId?: string; back?: { file: string; uploadId: string }; /** the files of design 2 and up */ more?: CupMore[]; cup?: CupDesign };
+export type CupMore = { file: string; uploadId: string; side: 'front' | 'back'; design: number };
+type Sides = Partial<Record<CupSide, Side>>;
+type Design = { id: number; sides: Sides; count: number };
+let nextId = 1;
+const blank = (sides: Sides = {}): Design => ({ id: nextId++, sides, count: 1 });
+const even = (list: Design[], pieces: number) => { const n = shareCups(pieces, list.map(() => 1)); return list.map((d, i) => ({ ...d, count: n[i] })); };
 type Reply = { vector: boolean; image: string; w: number; h: number; clear: boolean };
 
 const TYPES = ['png', 'jpg', 'jpeg', 'pdf', 'ai'], SIDES: CupSide[] = ['outside', 'inside'];
@@ -42,10 +48,14 @@ function turnCut(c: Cut, rot: number): Cut {
 const cutOf = (s: Side) => turnCut(s.art!.cut, s.rot), ratioOf = (s: Side) => cutOf(s).w / cutOf(s).h;
 const faceOf = (s: Side): CupFace => { const r2 = (n: number) => Math.round(n * 100) / 100; return { w: r2(s.w), h: Math.max(0.1, r2(s.w / ratioOf(s))), x: r2(s.x), y: r2(s.y), ...(s.rot ? { rot: s.rot } : {}), ...(s.same ? { same: true } : {}) }; };
 
-/** Printed cups: the customer's design on the shop's own cup, outside and inside, before it goes in the cart. The sizes approved here are the sizes that are printed. */
-export default function CupPreview({ onChange }: { onChange: (a: CupArt) => void }) {
+/** Printed cups: the customer's design on the shop's own cup, outside and inside, before it goes in the cart. The sizes approved here are the sizes that are printed.
+ * The cups (`pieces`) can be shared between several designs, each with its own files, place and number of cups. */
+export default function CupPreview({ pieces, onChange }: { pieces: number; onChange: (a: CupArt) => void }) {
   const { t } = useLang();
-  const [sides, setSides] = useState<Partial<Record<CupSide, Side>>>({});
+  const [designs, setDesigns] = useState<Design[]>(() => even([blank()], pieces));
+  const [cur, setCur] = useState(0);
+  const at = Math.min(cur, designs.length - 1), sides = designs[at].sides, many = designs.length > 1, most = Math.min(CUP_MAX_DESIGNS, pieces);
+  const setSides = (f: (s: Sides) => Sides) => setDesigns(ds => ds.map((d, i) => (i === at ? { ...d, sides: f(d.sides) } : d)));
   const [on, setOn] = useState<CupSide>('outside');
   const [ok, setOk] = useState(false);
   const [err, setErr] = useState('');
@@ -54,24 +64,49 @@ export default function CupPreview({ onChange }: { onChange: (a: CupArt) => void
   const get = useUploads(), side = sides[on], art = side?.art;
   useEffect(() => { let live = true; void loadPhoto().then(p => { if (live) setBase(p); }).catch(() => undefined); return () => { live = false; }; }, []);
 
-  const settle = useCallback((k: CupSide, id: string, p: Partial<Side>) => setSides(s => (s[k]?.uploadId === id ? { ...s, [k]: { ...s[k]!, ...p } } : s)), []);
+  // another number of sets: the cups are shared again, and the customer looks at the numbers once more
+  const was = useRef(pieces);
+  useEffect(() => { if (was.current === pieces) return; was.current = pieces; if (designs.length > 1) setOk(false); setDesigns(ds => { const n = shareCups(pieces, ds.map(d => d.count)); return ds.map((d, i) => ({ ...d, count: n[i] })); }); }, [pieces]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const settle = useCallback((k: CupSide, id: string, p: Partial<Side>) => setDesigns(ds => ds.map(d => (d.sides[k]?.uploadId === id ? { ...d, sides: { ...d.sides, [k]: { ...d.sides[k]!, ...p } } } : d))), []);
+  const show = (i: number) => { setErr(''); setOn('outside'); setCur(i); };
+  const addDesign = () => { if (designs.length >= most) return; setOk(false); setDesigns(ds => even([...ds, blank()], pieces)); show(designs.length); };
+  const removeDesign = (i: number) => { setOk(false); setDesigns(ds => { const left = ds.filter((_, k) => k !== i), n = shareCups(pieces, left.map(d => d.count)); return left.map((d, k) => ({ ...d, count: n[k] })); }); show(Math.max(0, i < at ? at - 1 : Math.min(at, designs.length - 2))); };
+  /** One cup more or less for a design; the cup comes from, or goes to, another one, so every cup always has a design. */
+  const move = (i: number, by: 1 | -1) => { setOk(false); setDesigns(ds => {
+    const others = ds.map((d, k) => ({ k, n: d.count })).filter(x => x.k !== i && (by < 0 || x.n > 1)), other = others.reduce<{ k: number; n: number } | null>((a, b) => (!a || (by > 0 ? b.n > a.n : b.n < a.n) ? b : a), null);
+    if (!other || ds[i].count + by < 1) return ds; return ds.map((d, k) => (k === i ? { ...d, count: d.count + by } : k === other.k ? { ...d, count: d.count - by } : d)); }); };
   const put = (k: CupSide, x: Side | undefined) => { setOk(false); setSides(s => { const n = { ...s, [k]: x }; if (k === 'outside' && s.inside?.same) delete n.inside; if (!x) delete n[k]; return n; }); };
   const fresh = (k: CupSide, a: Art) => ({ w: cupWidths(k, a.cut.w / a.cut.h).start, x: 0, y: 0, rot: 0, keep: undefined });
-  const choose = (f: File) => {
+  const fits = (f: File) => {
     const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
-    if (!TYPES.includes(ext)) { setErr(t('We can’t show this type on the cup. Use PNG, JPG or PDF, or choose “Upload it later”.', 'لا يمكن عرض هذا النوع على الفنجان. استخدم PNG أو JPG أو PDF، أو اختر «أرفعه لاحقاً».')); return; }
-    if (f.size > Math.min(60, UPLOAD_MAX_MB) * 1048576) { setErr(t(`The file is larger than ${UPLOAD_MAX_MB < 60 ? limitLabel() : '60 MB'}. Choose “Upload it later”.`, `الملف أكبر من ${UPLOAD_MAX_MB < 60 ? limitLabel() : '60 MB'}. اختر «أرفعه لاحقاً».`)); return; }
-    setErr(''); put(on, { file: f, uploadId: beginUpload(f), w: 3, x: 0, y: 0, rot: 0 });
+    if (!TYPES.includes(ext)) { setErr(t('We can’t show this type on the cup. Use PNG, JPG or PDF, or choose “Upload it later”.', 'لا يمكن عرض هذا النوع على الفنجان. استخدم PNG أو JPG أو PDF، أو اختر «أرفعه لاحقاً».')); return false; }
+    if (f.size > Math.min(60, UPLOAD_MAX_MB) * 1048576) { setErr(t(`The file is larger than ${UPLOAD_MAX_MB < 60 ? limitLabel() : '60 MB'}. Choose “Upload it later”.`, `الملف أكبر من ${UPLOAD_MAX_MB < 60 ? limitLabel() : '60 MB'}. اختر «أرفعه لاحقاً».`)); return false; }
+    return true;
+  };
+  const start = (f: File): Side => ({ file: f, uploadId: beginUpload(f), w: 3, x: 0, y: 0, rot: 0 });
+  /** Several files at once for the outside: the first is this design, each of the others becomes a design of its own. */
+  const choose = (list: File[]) => {
+    const files = list.slice(0, !side && on === 'outside' ? 1 + most - designs.length : 1); if (!files.length) return;
+    setErr(''); if (!files.every(fits)) return;
+    put(on, start(files[0]));
+    if (files.length > 1) { const extra = files.slice(1).map(f => blank({ outside: start(f) })); setDesigns(ds => even([...ds, ...extra], pieces)); }
+    if (!side && on === 'outside' && list.length > files.length) setErr(t(`Up to ${most} designs per order. The first ${files.length} files were taken.`, `حتى ${most} تصاميم في الطلب. أُخذت أول ${files.length} من الملفات.`));
   };
   // the server cuts the design out with the code that makes the print file, so what shows here is what is printed
+  const asked = useRef(new Set<string>());   // each file is asked for once, however many files finish at the same moment
   useEffect(() => {
-    for (const k of SIDES) {
-      const x = sides[k], u = x && get(x.uploadId); if (!x || x.art || x.asked || x.error || u?.status !== 'done' || !u.key) continue;
-      settle(k, x.uploadId, { asked: true });
-      void api.post<Reply>('/uploads/card-preview', { key: u.key, token: u.token, cup: true }).then(async r => {
-        const a: Art = { vector: r.vector, clear: r.clear, cut: { px: await pixels(r.image), w: r.w, h: r.h } };
+    for (const d of designs) for (const k of SIDES) {
+      const x = d.sides[k], u = x && get(x.uploadId); if (!x || x.art || x.error || u?.status !== 'done' || !u.key) continue;
+      if (asked.current.has(x.uploadId)) continue; asked.current.add(x.uploadId);
+      const ask = (left: number): Promise<void> => api.post<Reply>('/uploads/card-preview', { key: u.key, token: u.token, cup: true }).then(async r => {
+        const a: Art = { vector: r.vector, clear: r.clear, cut: { px: await pixels(r.image), w: r.w, h: r.h }, pic: r.image };
         settle(k, x.uploadId, { art: a, ...fresh(k, a) });
-      }).catch(() => settle(k, x.uploadId, { error: true }));
+      }).catch(async e => {
+        const refused = e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429;   // the file itself: no use asking again
+        if (refused || left < 1) { settle(k, x.uploadId, { error: true }); return; }
+        await new Promise(r => window.setTimeout(r, 6000)); return ask(left - 1);
+      });
+      void ask(3);
     }
   });
 
@@ -84,20 +119,32 @@ export default function CupPreview({ onChange }: { onChange: (a: CupArt) => void
     return () => { cancelAnimationFrame(frame.current); window.clearTimeout(rest); };
   }, [base, faces]);
 
-  const dpi = (s: Side) => (s.art!.vector ? null : Math.round(cutOf(s).w / (s.w / 2.54))), used = SIDES.filter(k => sides[k]), waiting = used.find(k => !sides[k]!.art), low = used.find(k => sides[k]!.art && (dpi(sides[k]!) ?? 999) < CARD_MIN_DPI), full = used.find(k => sides[k]!.art && !sides[k]!.art!.clear), can = used.length > 0 && !waiting && !low && !full;
-  const error = !used.length ? t('Upload your design, or choose “Upload it later”.', 'ارفع تصميمك، أو اختر «أرفعه لاحقاً».') : waiting ? (sides[waiting]!.error ? t('One file could not be opened. Replace it to continue.', 'تعذّر فتح أحد الملفات. استبدله للمتابعة.') : t('Wait for the design to show on the cup.', 'انتظر ظهور التصميم على الفنجان.'))
-    : full ? t('The background of a picture could not be taken out. Upload a PNG with a clear background.', 'تعذّر تفريغ خلفية إحدى الصور. ارفع PNG بخلفية شفافة.') : low ? t('A picture is too small for this size and would print blurry. Make it smaller or upload a larger file.', 'إحدى الصور صغيرة على هذا المقاس وستُطبع مشوشة. صغّر التصميم أو ارفع ملفاً أكبر.') : ok ? '' : t('Look at the cup, then tick the approval box.', 'راجع شكل الفنجان ثم ضع علامة الموافقة.');
+  const dpi = (s: Side) => (s.art!.vector ? null : Math.round(cutOf(s).w / (s.w / 2.54)));
+  /** What is still missing or wrong in one design; empty when it can be printed. */
+  const issue = (d: Design) => {
+    const x = d.sides, used = SIDES.filter(k => x[k]), waiting = used.find(k => !x[k]!.art);
+    return !used.length ? (many ? t('upload its file, or remove it.', 'ارفع ملفه أو احذفه.') : t('Upload your design, or choose “Upload it later”.', 'ارفع تصميمك، أو اختر «أرفعه لاحقاً».'))
+      : waiting ? (x[waiting]!.error ? t('One file could not be opened. Replace it to continue.', 'تعذّر فتح أحد الملفات. استبدله للمتابعة.') : t('Wait for the design to show on the cup.', 'انتظر ظهور التصميم على الفنجان.'))
+        : used.some(k => !x[k]!.art!.clear) ? t('The background of a picture could not be taken out. Upload a PNG with a clear background.', 'تعذّر تفريغ خلفية إحدى الصور. ارفع PNG بخلفية شفافة.')
+          : used.some(k => (dpi(x[k]!) ?? 999) < CARD_MIN_DPI) ? t('A picture is too small for this size and would print blurry. Make it smaller or upload a larger file.', 'إحدى الصور صغيرة على هذا المقاس وستُطبع مشوشة. صغّر التصميم أو ارفع ملفاً أكبر.') : '';
+  };
+  const label = (i: number) => t(`Design ${i + 1}`, `التصميم ${i + 1}`);
+  const issues = designs.map(issue), bad = issues.findIndex(Boolean), can = bad < 0, any = designs.some(d => SIDES.some(k => d.sides[k]));
+  const error = !can ? (many ? `${label(bad)}: ` : '') + issues[bad] : ok ? '' : t('Look at the cup, then tick the approval box.', 'راجع شكل الفنجان ثم ضع علامة الموافقة.');
   useEffect(() => {
-    const o = sides.outside, i = sides.inside, own = i && !i.same ? { file: i.file.name, uploadId: i.uploadId } : undefined;
-    onChange({ ready: can && ok, error, file: o?.file.name ?? own?.file, uploadId: o?.uploadId ?? own?.uploadId, ...(o && own ? { back: own } : {}),
-      ...(can && ok ? { cup: { ...(o?.art ? { outside: faceOf(o) } : {}), ...(i?.art ? { inside: faceOf(i) } : {}), approved: true as const } } : {}) });
-  }, [sides, ok, can, error]);   // eslint-disable-line react-hooks/exhaustive-deps
+    const files = designs.map(({ sides: x }) => { const o = x.outside, i = x.inside; return { front: o && { file: o.file.name, uploadId: o.uploadId }, back: i && !i.same ? { file: i.file.name, uploadId: i.uploadId } : undefined }; });
+    const part = ({ sides: { outside: o, inside: i } }: Design) => ({ ...(o?.art ? { outside: faceOf(o) } : {}), ...(i?.art ? { inside: faceOf(i) } : {}) });
+    const { front, back } = files[0], more = files.slice(1).flatMap((f, i) => (['front', 'back'] as const).flatMap(side => { const x = f[side]; return x ? [{ ...x, side, design: i + 2 }] : []; }));
+    onChange({ ready: can && ok, error, ...(front ?? back), ...(front && back ? { back } : {}), ...(more.length ? { more } : {}),
+      ...(can && ok ? { cup: { ...part(designs[0]), approved: true as const, ...(many ? { count: designs[0].count, more: designs.slice(1).map(d => ({ ...part(d), count: d.count })) } : {}) } } : {}) });
+  }, [designs, ok, can, error]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const patch = (p: Partial<Side>) => { setOk(false); setSides(s => {
     const x = s[on]; if (!x?.art) return s; const n = { ...x, ...p, ...(p.w != null ? { keep: undefined } : {}) }, c = (v: number, m: number) => Math.min(m, Math.max(-m, v));
     if (p.rot != null) { n.keep = p.keep ?? x.keep ?? x.w / cutOf(x).w; const r = cupWidths(on, ratioOf(n)); n.w = Math.min(r.max, Math.max(r.min, n.keep * cutOf(n).w)); if (p.keep != null) n.keep = n.w / cutOf(n).w; }   // the sticker keeps its size while it turns, as long as it still fits
     return { ...s, [on]: { ...n, x: c(n.x, cupDx(on, n.w)), y: c(n.y, cupDy(on, n.w / ratioOf(n))) } }; }); };
   const range = side && art ? cupWidths(on, ratioOf(side)) : null, face = side && art ? faceOf(side) : null, q = side && art ? dpi(side) : null, up = side && get(side.uploadId);
+  const amount = (n: number) => { const c = cupsText(n); return t(c.en, c.ar); };
   const slider = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, end: JSX.Element) => (
     <div className="cp-range"><div className="cp-range-h"><span>{label}</span>{end}</div><input type="range" dir="ltr" aria-label={label} min={min} max={Math.max(min + step, max)} step={step} value={value} disabled={max <= min} onChange={e => set(Number(e.target.value))} /></div>);
   const mid = (value: number, set: () => void, text: string, icon: JSX.Element) => <button type="button" className={`chip ${Math.abs(value) < 0.01 ? 'on' : ''}`} aria-pressed={Math.abs(value) < 0.01} onClick={set}>{icon}{text}</button>;
@@ -114,19 +161,28 @@ export default function CupPreview({ onChange }: { onChange: (a: CupArt) => void
   );
 
   return (
-    <div className="cp">
+    <><div className="cp">
+      {most > 1 && <div className="cp-designs" role="group" aria-label={t('Your designs', 'تصاميمك')}>
+        {designs.map((d, i) => { const pic = (d.sides.outside ?? d.sides.inside)?.art?.pic; return (
+          <button key={d.id} type="button" className={`cp-design ${i === at ? 'on' : ''}`} aria-pressed={i === at} onClick={() => show(i)}>
+            <span className="cp-pic">{pic ? <img src={pic} alt="" /> : <Upload size={16} aria-hidden />}</span>
+            <span><b>{label(i)}</b>{many && <small className="num">{amount(d.count)}</small>}</span>
+          </button>); })}
+        {designs.length < most && <button type="button" className="cp-design add" onClick={addDesign}><Plus size={18} aria-hidden /><b>{t('Add a design', 'أضف تصميماً')}</b></button>}
+      </div>}
       <Segmented label={t('Side of the cup', 'جهة الفنجان')} value={on} onChange={k => { setErr(''); setOn(k); }} options={[{ id: 'outside', label: t('Outside', 'من الخارج'), hint: sides.outside?.art ? '✓' : undefined }, { id: 'inside', label: t('Inside', 'من الداخل'), hint: sides.inside?.art ? '✓' : undefined }]} />
       <Stage design={side && art ? { zoom: side.keep ?? side.w / cutOf(side).w, rot: side.rot } : null} min={0} max={Infinity} onEdit={p => side && patch({ keep: p.zoom, rot: p.rot ?? side.rot })}>
         <div className="cp-stage cup"><canvas ref={canvas} width={1440} height={1160} className="cup-canvas" onPointerDown={press} onPointerMove={pull} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} role="img" aria-label={faces.length ? t('Your design on the cup', 'تصميمك على الفنجان') : t('A blank cup', 'فنجان بدون تصميم')} /></div>
       </Stage>
       {side && art && <HandHint />}
-      <input ref={input} type="file" hidden accept={TYPES.map(x => '.' + x).join(',')} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) choose(f); }} />
+      <input ref={input} type="file" hidden multiple={!side && on === 'outside' && designs.length < most} accept={TYPES.map(x => '.' + x).join(',')} onChange={e => { const f = [...(e.target.files ?? [])]; e.target.value = ''; choose(f); }} />
       {!side ? (
-        <div className={`drop ${err ? 'bad' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) choose(f); }}>
+        <div className={`drop ${err ? 'bad' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); choose([...e.dataTransfer.files]); }}>
           <Upload size={22} aria-hidden />
           <b>{on === 'outside' ? t('Upload the design for the outside of the cup', 'ارفع التصميم للفنجان من الخارج') : t('Upload a word or a small design for the inside (optional)', 'ارفع كلمة أو تصميماً صغيراً للداخل (اختياري)')}</b>
           <button type="button" className="btn ghost sm" onClick={() => input.current?.click()}>{t('Choose file', 'اختر الملف')}</button>
           <small className="muted">{t('PNG, JPG or PDF. Best: PNG with a clear background.', 'PNG أو JPG أو PDF. الأفضل: PNG بخلفية شفافة.')}</small>
+          {on === 'outside' && designs.length < most && <small className="muted">{t(`Different designs in the set? Choose up to ${1 + most - designs.length} files together.`, `تريد أكثر من تصميم في الطقم؟ اختر حتى ${1 + most - designs.length} ملفات معاً.`)}</small>}
           {on === 'inside' && sides.outside?.art && <button type="button" className="linkbtn" onClick={() => { const o = sides.outside!; put('inside', { ...o, same: true, ...fresh('inside', o.art!) }); }}><Copy size={15} />{t('Use the outside design inside too', 'استخدم تصميم الخارج في الداخل')}</button>}
         </div>
       ) : !art && file}
@@ -151,7 +207,19 @@ export default function CupPreview({ onChange }: { onChange: (a: CupArt) => void
         </ul>
         {on === 'outside' && !sides.inside && <button type="button" className="btn ghost sm" onClick={() => setOn('inside')}>{t('Add something inside the cup', 'أضف كتابة أو تصميماً في الداخل')}</button>}
       </>}
-      {used.length > 0 && <label className="check-row cp-ok"><input type="checkbox" checked={ok} disabled={!can} onChange={e => setOk(e.target.checked)} /><span>{t('This is the shape I want. Print all the cups in the set like this.', 'هذا هو الشكل المطلوب، وأوافق على طباعة كل فناجين الطقم بهذا الشكل.')}</span></label>}
     </div>
+    <div className="cp">{/* outside the first block, so the pinned cup never covers it */}
+      {many && <div className="cp-share" role="group" aria-label={t('Cups of each design', 'عدد الفناجين لكل تصميم')}>
+        <div className="cp-range-h"><b>{t('How many cups of each design?', 'كم فنجاناً لكل تصميم؟')}</b><span className="muted small num">{t(`Total ${pieces}`, `المجموع ${pieces}`)}</span></div>
+        {designs.map((d, i) => (
+          <div key={d.id} className="cp-share-r">
+            <button type="button" className="linkbtn" onClick={() => show(i)}>{label(i)}</button>
+            <div className="stepper-q" role="group" aria-label={label(i)}><button type="button" className="btn ghost sm" aria-label={t('Less', 'أقل')} disabled={d.count <= 1} onClick={() => move(i, -1)}><Minus size={16} aria-hidden /></button><b className="num" aria-live="polite">{d.count}</b><button type="button" className="btn ghost sm" aria-label={t('More', 'أكثر')} disabled={d.count >= pieces - designs.length + 1} onClick={() => move(i, 1)}><Plus size={16} aria-hidden /></button></div>
+            <button type="button" className="icon-btn" aria-label={t(`Remove design ${i + 1}`, `حذف التصميم ${i + 1}`)} onClick={() => removeDesign(i)}><Trash2 size={17} aria-hidden /></button>
+          </div>))}
+      </div>}
+      {any && <label className="check-row cp-ok"><input type="checkbox" checked={ok} disabled={!can} onChange={e => setOk(e.target.checked)} /><span>{many ? t(`I checked all ${designs.length} designs. Print the cups with these shapes and numbers.`, `راجعت كل التصاميم (${designs.length})، وأوافق على طباعة الفناجين بهذه الأشكال والأعداد.`) : t('This is the shape I want. Print all the cups in the set like this.', 'هذا هو الشكل المطلوب، وأوافق على طباعة كل فناجين الطقم بهذا الشكل.')}</span></label>}
+      {any && many && !can && <p className="muted small" role="status">{error}</p>}
+    </div></>
   );
 }

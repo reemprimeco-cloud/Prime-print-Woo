@@ -41,6 +41,7 @@ export async function jobPageHtml(pool: Pool, orderId: number, base: string): Pr
   const rows = items.map(it => {
     const own = files.filter(f => f.order_item_id === it.id);
     const art = own.find(f => f.kind === 'proof') ?? own.find(f => f.kind === 'artwork');   // tags and bookmarks show the finished proof
+    const more = art?.kind === 'proof' ? own.filter(f => f.kind === 'proof' && f !== art) : [];   // cups with several designs: every design's picture
     const spec = specText(it.spec), made = productionInfo(it.model, it.config, it.qty);
     return `<section class="it${art ? '' : ' noart'}">
       ${art ? `<a class="art" href="${base}/file/${art.id}"><img src="${base}/thumb/${art.id}" alt="" loading="lazy" onerror="this.parentNode.classList.add('none')"></a>` : ''}
@@ -49,6 +50,7 @@ export async function jobPageHtml(pool: Pool, orderId: number, base: string): Pr
         ${spec ? `<p class="spec">${esc(spec)}</p>` : ''}
         <p class="qty">Qty · الكمية <b>${it.qty.toLocaleString('en-US')}</b></p>
         ${made ? `<p class="make">${esc(made.text.en)}<br><span dir="rtl">${esc(made.text.ar)}</span></p>` : ''}
+        ${more.length ? `<div class="more">${more.map(f => `<a href="${base}/file/${f.id}"><img src="${base}/thumb/${f.id}" alt="" loading="lazy"></a>`).join('')}</div>` : ''}
         ${own.length ? `<ul class="files">${own.map(f => `<li><a href="${base}/file/${f.id}" download>⬇ ${esc(f.original_name)}</a><small>${esc(KIND[f.kind] ?? f.kind)}${f.bytes ? ` · ${size(f.bytes)}` : ''}</small></li>`).join('')}</ul>`
           : it.artwork_kind === 'none' ? '<p class="spec">Ready-made: no customer file needed · منتج جاهز لا يحتاج ملفاً من العميل</p>' : `<p class="warn">${it.artwork_kind === 'later' ? 'File not received yet — the customer will send it · الملف لم يصل بعد' : 'No file · لا يوجد ملف'}</p>`}
       </div>
@@ -69,6 +71,7 @@ h1{margin:0;font-size:28px;letter-spacing:.5px}header p{margin:6px 0 0;color:var
 .art img{width:100%;height:100%;object-fit:contain;display:block}.art.none{background:var(--soft)}.it.noart{grid-template-columns:1fr}.art.none img{display:none}
 h2{margin:0 0 4px;font-size:18px}h2 span{display:block;font-weight:500;color:var(--ink);font-size:15px}
 .spec{margin:0 0 6px;color:var(--ink)}.qty{margin:0 0 8px}.qty b{font-size:20px}.make{margin:0 0 8px;padding:8px 10px;border-radius:8px;background:#EAF1F6;font-weight:600;font-size:14px}
+.more{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}.more img{width:96px;height:78px;object-fit:contain;border:1px solid var(--line);border-radius:10px;display:block}
 .files{list-style:none;margin:0;padding:0;display:grid;gap:8px}.files a{display:block;padding:10px 12px;border-radius:10px;background:var(--navy);color:#fff;text-decoration:none;font-weight:600;overflow-wrap:anywhere}
 .files small{display:block;color:var(--ink);margin-top:3px;font-size:12px}.warn{margin:0;padding:8px 10px;border-radius:10px;background:#fdecec;color:#8a1c1c}
 footer{color:var(--ink);font-size:12px;text-align:center;padding:8px 0 24px}

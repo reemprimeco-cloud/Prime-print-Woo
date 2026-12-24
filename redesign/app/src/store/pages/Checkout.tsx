@@ -1,7 +1,7 @@
 import { PolicyLink } from './Policies';
 import Faq from '../Faq';
 import { cleanEmail } from '../../shared/email';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, Building2, Check, CheckCircle2, FileDown, FileText, FlaskConical, Lock, MapPin, MessageCircle, PenTool, Store, Tag, Trash2, Truck, Mail, Plus } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
@@ -11,7 +11,7 @@ import { plural } from '../../shared/plural';
 import { A, Arrow, Deema, Empty } from '../ui';
 import LocationPin, { type Pin } from '../LocationPin';
 import { haptic, linkOrderToPhone } from '../nativeApp';
-import { COUPONS, lineView, productById, useStore } from '../state';
+import { COUPONS, lineView, productById, useStore, type CartLine } from '../state';
 import { ApiError, api, connected } from '../../shared/api';
 import { track, trackingForOrder } from '../../shared/track';
 import { DEEMA_MIN, forgetPublicConfig, payOnline, publicConfig, type PublicConfig } from '../../shared/config';
@@ -78,9 +78,10 @@ export function CartPage() {
                     <div className="line-top"><h3><A to={`product/${p.slug}`}>{tx(p.name)}</A></h3><b className="num">{money(pr.total)}</b></div>
                     <p className="muted small">{pr.spec.map(x => tx(x)).join(' · ')} · <span className="num">{pr.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
                     <div className="line-f">
-                      {takesFile(p) ? <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span> : <span />}
+                      {takesFile(p) ? <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.more?.length ? t('Design 1: ', 'التصميم 1: ') : ''}{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span> : <span />}
                       {l.artwork.uploadId && <UploadBar id={l.artwork.uploadId} compact />}
                       {l.artwork.back && <><span className="art-chip upload"><FileText size={14} />{t('Back: ', 'الظهر: ')}<bdi>{l.artwork.back.file}</bdi></span><UploadBar id={l.artwork.back.uploadId} compact /></>}
+                      {l.artwork.more?.map(m => <Fragment key={`${m.design}${m.side}`}><span className="art-chip upload"><FileText size={14} />{t(`Design ${m.design}: `, `التصميم ${m.design}: `)}<bdi>{m.file}</bdi></span><UploadBar id={m.uploadId} compact /></Fragment>)}
                       {l.artwork.sides && <><span className="art-chip upload"><FileText size={14} />{t('Sides: ', 'الجوانب: ')}<bdi>{l.artwork.sides.file}</bdi></span><UploadBar id={l.artwork.sides.uploadId} compact /></>}
                       {l.artwork.base && <><span className="art-chip upload"><FileText size={14} />{t('Background: ', 'الخلفية: ')}<bdi>{l.artwork.base.file}</bdi></span><UploadBar id={l.artwork.base.uploadId} compact /></>}
                       <button type="button" className="linkbtn danger" onClick={() => remove(l.key)}><Trash2 size={15} />{t('Remove', 'حذف')}</button>
@@ -188,7 +189,7 @@ export function CheckoutPage() {
   const [step, setStep] = useState('');
   const reduce = useReducedMotion();
   const upload = useUploads();
-  const pending = cart.filter(l => l.artwork.kind === 'upload').flatMap(l => [l.artwork.uploadId, l.artwork.back?.uploadId, l.artwork.sides?.uploadId, l.artwork.base?.uploadId].filter((id): id is string => !!id).map(id => ({ l, id, u: upload(id) }))).filter(x => x.u && (x.u.status === 'uploading' || x.u.status === 'failed'));
+  const pending = cart.filter(l => l.artwork.kind === 'upload').flatMap(l => [l.artwork.uploadId, l.artwork.back?.uploadId, l.artwork.sides?.uploadId, l.artwork.base?.uploadId, l.artwork.top?.uploadId, ...(l.artwork.more ?? []).map(m => m.uploadId)].filter((id): id is string => !!id).map(id => ({ l, id, u: upload(id) }))).filter(x => x.u && (x.u.status === 'uploading' || x.u.status === 'failed'));
   const [waitNote, setWaitNote] = useState(false);
   const unsure = cart.filter(l => { const p = productById(l.productId); return !!p && needsBackground(l, p); });   // UV DTF without a confirmed background: no order until it is
   const [bgNote, setBgNote] = useState(false);
@@ -222,13 +223,13 @@ export function CheckoutPage() {
       // The design files chosen on the product pages go to the order now, before payment, so the shop's order email carries them.
       // The files were uploaded while shopping: attach each one to its order line. Files storage refused as too large go to "send later".
       const failed: string[] = [], later: string[] = [];
-      const toSend = cart.flatMap((l, i) => [{ l, i, u: getUpload(l.artwork.uploadId), part: '' as '' | 'back' | 'sides' | 'base' | 'top' }, ...(['base', 'back', 'sides', 'top'] as const).flatMap(part => { const f = l.artwork[part]; return f ? [{ l, i, u: getUpload(f.uploadId), part }] : []; })]).filter(x => x.u || x.l.artwork.reuse || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
+      const toSend = cart.flatMap((l, i) => [{ l, i, u: getUpload(l.artwork.uploadId), part: '' as '' | 'back' | 'sides' | 'base' | 'top', extra: undefined as NonNullable<CartLine['artwork']['more']>[number] | undefined }, ...(['base', 'back', 'sides', 'top'] as const).flatMap(part => { const f = l.artwork[part]; return f ? [{ l, i, u: getUpload(f.uploadId), part, extra: undefined }] : []; }), ...(l.artwork.more ?? []).map(m => ({ l, i, u: getUpload(m.uploadId), part: '' as const, extra: m }))]).filter(x => x.u || x.l.artwork.reuse || x.l.artwork.tooBig || (x.l.artwork.kind === 'designer' && x.l.artwork.designId));
       if (toSend.length) {
         try {
           const view = await api.get<{ order: { items: { id: number }[] } }>(`/orders/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`);
-          for (const { l, i, u, part } of toSend) {
-            const item = view.order.items[i], name = (part ? l.artwork[part]?.file : l.artwork.file) ?? u?.name ?? '';
-            const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = l.custom?.api?.design || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
+          for (const { l, i, u, part, extra } of toSend) {
+            const item = view.order.items[i], name = (extra ? extra.file : part ? l.artwork[part]?.file : l.artwork.file) ?? u?.name ?? '';
+            const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = extra ? { side: extra.side, design: extra.design } : l.custom?.api?.design || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
             if (!item) { failed.push(name); continue; }
             if (l.artwork.kind === 'designer' && l.artwork.designId) {   // Prime Designer: the approved print file goes to the order line
               setStep(t('Attaching your design to the order…', 'جارٍ إرفاق تصميمك بالطلب…'));

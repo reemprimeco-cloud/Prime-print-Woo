@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { safeName, type FileStore } from './storage.ts';
 import { pdfPagePng, PdfError } from './pdfRaster.ts';
 import { makeUvTiff, UV_MARGIN_MM, UV_SOURCE_EXT, uvCutout, UvTiffError } from './uvTiff.ts';
-import { cupWidths, inkEdges, renderCup, type CupDesign, type CupFace, type CupSide } from './print/cupMock.ts';
+import { cupDesigns, cupWidths, inkEdges, renderCup, type CupDesign, type CupFace, type CupSide } from './print/cupMock.ts';
 import { PRESS_ICC_B64 } from './data/pressIcc.ts';
 import { CUP_PHOTO_B64 } from './data/cupPhoto.ts';
 
@@ -34,11 +34,12 @@ async function turned(image: import('sharp').Sharp, rot: number) {
 }
 
 export type CupPrepResult = { status: 'made'; files: string[]; approved: boolean } | { status: 'skipped' | 'failed'; reason: string };
-type Art = { id: number; storage_key: string; original_name: string; expires_at: Date; meta: { side?: 'front' | 'back' } | null };
+type Art = { id: number; storage_key: string; original_name: string; expires_at: Date; meta: { side?: 'front' | 'back'; /** which design of the line; the first has no number */ design?: number } | null };
 
 /**
  * The UV print file of each sticker of one cup line, at the size that was approved, and the proof: the stickers on the cup. A file sent without the
- * product page goes outside at about 3 cm (a second one inside) and is marked "not approved". Safe to call again. Never throws.
+ * product page goes outside at about 3 cm (a second one inside) and is marked "not approved". A line with several designs gets the files and a proof
+ * for each, with its own number of cups. Safe to call again. Never throws.
  */
 export async function prepareCupFiles(pool: Pool, store: FileStore, itemId: number): Promise<CupPrepResult> {
   let first: Art | undefined;
@@ -52,30 +53,35 @@ export async function prepareCupFiles(pool: Pool, store: FileStore, itemId: numb
     if (!it?.cup) return { status: 'skipped', reason: 'Not a printed cup' };
     const arts = (await pool.query<Art>("SELECT id, storage_key, original_name, expires_at, meta FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' AND purged_at IS NULL ORDER BY id", [itemId])).rows;
     first = arts[0]; if (!first) return { status: 'skipped', reason: 'The artwork is no longer stored' };
-    const side = (s: 'front' | 'back') => arts.filter(a => a.meta?.side === s).at(-1), cup = it.config?.cup;
-    const faces: { side: CupSide; art: Art; face: CupFace | null }[] = []; let approved = false;
-    if (cup && (side('front') || side('back'))) {
-      const out = side('front'), ins = cup.inside?.same ? out : side('back');
-      if ((cup.outside && !out) || (cup.inside && !ins)) return await note('skipped', 'Waiting for the other design');
-      if (cup.outside) faces.push({ side: 'outside', art: out!, face: cup.outside }); if (cup.inside) faces.push({ side: 'inside', art: ins!, face: cup.inside });
-      approved = true;
-    } else { const last = arts.slice(-2); faces.push({ side: 'outside', art: last[0], face: null }); if (last[1]) faces.push({ side: 'inside', art: last[1], face: null }); }
-    first = faces[0].art;
-    const sharp = (await import('sharp')).default, base = safeName(`${it.number}_${it.id}_cup`), copies = it.qty * (it.cup.pieces ?? 1);
-    const files: { kind: string; name: string; mime: string; data: Buffer; source: number; meta: Record<string, unknown> }[] = [], shown: Parameters<typeof renderCup>[1] = [];
-    for (const f of faces) {
-      const raw = await store.read(f.art.storage_key, MAX_SOURCE_BYTES); if (!raw) throw new UvTiffError('MISSING', 'The artwork is missing or larger than 60 MB');
-      const p = await picture(raw, f.art.original_name), c = await uvCutout(p.png, { icc: icc(), max: f.face?.rot ? 2400 : undefined }), spun = f.face?.rot && c.clear ? await turned(c.image.clone(), f.face.rot) : null, ratio = spun ? spun.w / spun.h : c.w / c.h, w = f.face?.w ?? cupWidths(f.side, ratio).start, face = f.face ?? { w, h: w / ratio, x: 0, y: 0 };
-      const t = await makeUvTiff(spun?.png ?? p.png, { widthCm: face.w, heightCm: face.w / ratio * 1.02, icc: icc() });   // the width decides; the height follows the design
-      if (!c.clear) throw new UvTiffError('BACKGROUND', 'The background could not be taken out: ask for a PNG with a clear background');
-      const px = await (spun ? sharp(spun.png) : c.image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-      shown.push({ side: f.side, face: { ...face, h: face.w / ratio }, art: { data: px.data, w: px.info.width, h: px.info.height } });
-      files.push({ kind: 'uv_tiff', name: `${base}_${f.side}_${t.widthCm.toFixed(1)}x${t.heightCm.toFixed(1)}cm_x${copies}_UV_Transparent.tif`, mime: 'image/tiff', data: t.tiff, source: f.art.id,
-        meta: { face: f.side, copies, widthCm: Number(t.widthCm.toFixed(2)), heightCm: Number(t.heightCm.toFixed(2)), marginMm: UV_MARGIN_MM, sourceDpi: p.vector ? undefined : t.sourceDpi, lowResolution: !p.vector && t.sourceDpi < 150, hadTransparency: t.hadTransparency, backgroundRemoved: t.backgroundRemoved, background: false } });
+    const total = it.qty * (it.cup.pieces ?? 1), cup = it.config?.cup, approved = !!cup && arts.some(a => a.meta?.side);
+    type Face = { side: CupSide; art: Art; face: CupFace | null }; const parts: { n: number; copies: number; faces: Face[] }[] = [];
+    if (cup && approved) {
+      for (const [i, d] of cupDesigns(cup, total).entries()) {
+        const side = (s: 'front' | 'back') => arts.filter(a => a.meta?.side === s && (a.meta.design ?? 1) === i + 1).at(-1), out = side('front'), ins = d.inside?.same ? out : side('back'), faces: Face[] = [];
+        if ((d.outside && !out) || (d.inside && !ins)) return await note('skipped', 'Waiting for the other design');
+        if (d.outside) faces.push({ side: 'outside', art: out!, face: d.outside }); if (d.inside) faces.push({ side: 'inside', art: ins!, face: d.inside });
+        parts.push({ n: i + 1, copies: d.count, faces });
+      }
+    } else { const last = arts.slice(-2); parts.push({ n: 1, copies: total, faces: [{ side: 'outside', art: last[0], face: null }, ...(last[1] ? [{ side: 'inside' as const, art: last[1], face: null }] : [])] }); }
+    first = parts[0].faces[0].art;
+    const sharp = (await import('sharp')).default, files: { kind: string; name: string; mime: string; data: Buffer; source: number; meta: Record<string, unknown> }[] = [];
+    const photo = await sharp(Buffer.from(CUP_PHOTO_B64, 'base64')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    for (const { n, copies, faces } of parts) {
+      const many = parts.length > 1, base = safeName(`${it.number}_${it.id}_cup${many ? `_D${n}` : ''}`), which = many ? { design: n } : {}, shown: Parameters<typeof renderCup>[1] = [];
+      for (const f of faces) {
+        const raw = await store.read(f.art.storage_key, MAX_SOURCE_BYTES); if (!raw) throw new UvTiffError('MISSING', 'The artwork is missing or larger than 60 MB');
+        const p = await picture(raw, f.art.original_name), c = await uvCutout(p.png, { icc: icc(), max: f.face?.rot ? 2400 : undefined }), spun = f.face?.rot && c.clear ? await turned(c.image.clone(), f.face.rot) : null, ratio = spun ? spun.w / spun.h : c.w / c.h, w = f.face?.w ?? cupWidths(f.side, ratio).start, face = f.face ?? { w, h: w / ratio, x: 0, y: 0 };
+        const t = await makeUvTiff(spun?.png ?? p.png, { widthCm: face.w, heightCm: face.w / ratio * 1.02, icc: icc() });   // the width decides; the height follows the design
+        if (!c.clear) throw new UvTiffError('BACKGROUND', `${many ? `Design ${n}: the` : 'The'} background could not be taken out: ask for a PNG with a clear background`);
+        const px = await (spun ? sharp(spun.png) : c.image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+        shown.push({ side: f.side, face: { ...face, h: face.w / ratio }, art: { data: px.data, w: px.info.width, h: px.info.height } });
+        files.push({ kind: 'uv_tiff', name: `${base}_${f.side}_${t.widthCm.toFixed(1)}x${t.heightCm.toFixed(1)}cm_x${copies}_UV_Transparent.tif`, mime: 'image/tiff', data: t.tiff, source: f.art.id,
+          meta: { ...which, face: f.side, copies, widthCm: Number(t.widthCm.toFixed(2)), heightCm: Number(t.heightCm.toFixed(2)), marginMm: UV_MARGIN_MM, sourceDpi: p.vector ? undefined : t.sourceDpi, lowResolution: !p.vector && t.sourceDpi < 150, hadTransparency: t.hadTransparency, backgroundRemoved: t.backgroundRemoved, background: false } });
+      }
+      const out = Buffer.alloc(photo.data.length);
+      renderCup({ data: photo.data, w: photo.info.width, h: photo.info.height }, shown, out);
+      files.push({ kind: 'proof', name: `${base}_PROOF.png`, mime: 'image/png', data: await sharp(out, { raw: { width: photo.info.width, height: photo.info.height, channels: 4 } }).removeAlpha().png().toBuffer(), source: faces[0].art.id, meta: { ...which, approved, copies, laterFiles: approved && n === 1 ? arts.filter(a => !a.meta?.side).length : 0 } });
     }
-    const photo = await sharp(Buffer.from(CUP_PHOTO_B64, 'base64')).ensureAlpha().raw().toBuffer({ resolveWithObject: true }), out = Buffer.alloc(photo.data.length);
-    renderCup({ data: photo.data, w: photo.info.width, h: photo.info.height }, shown, out);
-    files.push({ kind: 'proof', name: `${base}_PROOF.png`, mime: 'image/png', data: await sharp(out, { raw: { width: photo.info.width, height: photo.info.height, channels: 4 } }).removeAlpha().png().toBuffer(), source: first.id, meta: { approved, copies, laterFiles: approved ? arts.filter(a => !a.meta?.side).length : 0 } });
     const keyed = files.map(x => ({ ...x, key: `orders/${it.order_id}/${it.id}/cup/${x.name}` }));
     await Promise.all(keyed.map(x => store.write(x.key, x.data, x.mime)));
     const old = (await pool.query<{ storage_key: string }>("DELETE FROM order_files WHERE order_item_id = $1 AND kind IN ('uv_tiff', 'proof') AND NOT (storage_key = ANY($2::text[])) RETURNING storage_key", [it.id, keyed.map(x => x.key)])).rows;
