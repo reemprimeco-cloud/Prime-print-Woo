@@ -40,6 +40,7 @@ function couponMsg(m: string, t: (en: string, ar: string) => string) {
 
 export function CartPage() {
   const { t, tx, lang } = useLang();
+  const upload = useUploads();
   const money = useMoney();
   const { cart, remove, subtotal: localSub, coupon, setCoupon, testCode, setTestCode, discount: localDisc } = useStore();
   const { subtotal, discount } = useDisplayTotals(cart, coupon, 'delivery', { subtotal: localSub, discount: localDisc, delivery: 0 });
@@ -77,10 +78,10 @@ export function CartPage() {
                     <div className="line-top"><h3><A to={`product/${p.slug}`}>{tx(p.name)}</A></h3><b className="num">{money(pr.total)}</b></div>
                     <p className="muted small">{pr.spec.map(x => tx(x)).join(' · ')} · <span className="num">{pr.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
                     <div className="line-f">
-                      {takesFile(p) && !readyDesign(p, l.sel as Record<string, string>) ? <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.artwork.more?.length ? t('Design 1: ', 'التصميم 1: ') : ''}{l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span> : <span />}
+                      {takesFile(p) && !readyDesign(p, l.sel as Record<string, string>) ? <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.custom?.api?.months ? t('12 pictures', '12 صورة') : l.artwork.more?.length ? t('Design 1: ', 'التصميم 1: ') : ''}{l.custom?.api?.months ? '' : l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span> : <span />}
                       {l.artwork.uploadId && <UploadBar id={l.artwork.uploadId} compact />}
                       {l.artwork.back && <><span className="art-chip upload"><FileText size={14} />{t('Back: ', 'الظهر: ')}<bdi>{l.artwork.back.file}</bdi></span><UploadBar id={l.artwork.back.uploadId} compact /></>}
-                      {l.artwork.more?.map(m => <Fragment key={`${m.design}${m.side}`}><span className="art-chip upload"><FileText size={14} />{t(`Design ${m.design}: `, `التصميم ${m.design}: `)}<bdi>{m.file}</bdi></span><UploadBar id={m.uploadId} compact /></Fragment>)}
+                      {l.artwork.more?.map(m => l.custom?.api?.months ? (['uploading', 'failed', 'toobig'].includes(upload(m.uploadId)?.status ?? '') && <UploadBar key={m.uploadId} id={m.uploadId} compact />) : <Fragment key={`${m.design}${m.side}`}><span className="art-chip upload"><FileText size={14} />{t(`Design ${m.design}: `, `التصميم ${m.design}: `)}<bdi>{m.file}</bdi></span><UploadBar id={m.uploadId} compact /></Fragment>)}
                       {l.artwork.sides && <><span className="art-chip upload"><FileText size={14} />{t('Sides: ', 'الجوانب: ')}<bdi>{l.artwork.sides.file}</bdi></span><UploadBar id={l.artwork.sides.uploadId} compact /></>}
                       {l.artwork.base && <><span className="art-chip upload"><FileText size={14} />{t('Background: ', 'الخلفية: ')}<bdi>{l.artwork.base.file}</bdi></span><UploadBar id={l.artwork.base.uploadId} compact /></>}
                       <button type="button" className="linkbtn danger" onClick={() => remove(l.key)}><Trash2 size={15} />{t('Remove', 'حذف')}</button>
@@ -264,7 +265,7 @@ export function CheckoutPage() {
         const at = (id: number, what: string) => `/orders/${encodeURIComponent(order.number)}/items/${id}/${what}?token=${encodeURIComponent(order.accessToken)}`;
         const send = async ({ l, i, u, part, extra }: (typeof toSend)[number]) => {
           const item = (order.items as { id: number }[] | undefined)?.[i], name = (extra ? extra.file : part ? l.artwork[part]?.file : l.artwork.file) ?? u?.name ?? '';
-          const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = extra ? { side: extra.side, design: extra.design } : l.custom?.api?.design || l.custom?.api?.stand || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
+          const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = extra ? { side: extra.side, design: extra.design } : l.custom?.api?.design || l.custom?.api?.stand || l.custom?.api?.months || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
           if (!item) { failed.push(name); return; }
           if (l.artwork.kind === 'designer' && l.artwork.designId) {   // Prime Designer: the approved print file goes to the order line
             try { await api.post(at(item.id, 'design'), { designId: l.artwork.designId, session: designerSession() }); }
@@ -280,7 +281,7 @@ export function CheckoutPage() {
           try { await api.post(at(item.id, 'files/attach'), { key: u.key, token: u.token, fileName: name, ...side }); } catch { failed.push(name); }
         };
         // products at the same time, the files of one product one after the other (their order matters)
-        await Promise.all(cart.map(async (_, i) => { for (const x of toSend.filter(x => x.i === i)) await send(x); }));
+        await Promise.all(cart.map(async (_, i) => { const mine = toSend.filter(x => x.i === i), lanes = cart[i].custom?.api?.months ? 4 : 1; await Promise.all(Array.from({ length: lanes }, async () => { for (let x = mine.shift(); x; x = mine.shift()) await send(x); })); }));   // a calendar's 12 pictures carry their number, so they can go together
       }
       placed(order.number, order.total, order.accessToken, !!order.test, failed, later);
       haptic('success');

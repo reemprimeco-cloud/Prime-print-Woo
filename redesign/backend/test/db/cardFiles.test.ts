@@ -254,3 +254,35 @@ test('the square box: one sheet a box, the print PDF, the cut EPS and the shop�
   const cube = await buy({ front: plan, top: plan, approved: true, turn: 1 }, ['front', 'top']); assert.deepEqual([cube.f.map(x => x.original_name.split('.').pop()), cube.f[0].meta!.approved, cube.f[0].meta!.sheet], [['pdf', 'eps', 'dxf', 'png'], true, '45 × 33']);
   await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9272");
 });
+test('a photo calendar: the shop\'s three sheets with each month\'s own picture, once all 12 are there', { skip }, async () => {
+  await pool!.query("INSERT INTO products (id, slug_en, name_en, name_ar, kind, status, allow_artwork, pricing_config) VALUES (9380, 'cal-test', 'Cal Test', 'رزنامة تجربة', 'simple', 'published', true, '{\"photoCal\":{\"design\":\"mini-2027\"}}') ON CONFLICT DO NOTHING");
+  await pool!.query('INSERT INTO price_tiers VALUES (9380, 1, 5) ON CONFLICT DO NOTHING');
+  const colours = ['#c82828', '#28a046', '#2846be', '#f0be28', '#787878', '#60c0e0', '#803080', '#c08040', '#103050', '#f0a0b0', '#30b0a0', '#904020'];
+  const start = async (months?: object) => {
+    const r = await app.request('/orders', json('POST', { contact: { email: 'cal@example.com', name: 'Cal', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9380, qty: 2, artwork: 'uploaded', ...(months ? { months } : {}) }], delivery: { method: 'pickup' } }));
+    assert.equal(r.status, 201, await r.clone().text()); const o = (await r.json() as { order: { number: string; accessToken: string; total: number; items: { id: number }[] } }).order, spec = (await (await app.request(`/orders/${o.number}?token=${o.accessToken}`)).json() as { order: { items: { spec: { value: { en: string } }[] }[] } }).order.items[0].spec;
+    return { ...o, spec, item: o.items[0].id, attach: async (body: Buffer, name: string, extra: object) => { const a = await app.request(`/orders/${o.number}/items/${o.items[0].id}/files/attach?token=${o.accessToken}`, json('POST', { ...await send(body, name), ...extra })); assert.equal(a.status, 200, await a.clone().text()); } };
+  };
+  const { pdfPagePng } = await import('../../src/pdfRaster.ts'), { calPlace, CAL } = await import('../../src/print/photoCal.ts');
+  /** The colour in the middle of a month's picture on the print file. */
+  const seen = async (key: string) => { const pdf = (await store.read(key, 1e8))!, pages = [] as { data: Buffer; w: number }[]; for (const page of [1, 2, 3]) { const r = await sharp((await pdfPagePng(pdf, 660, { page })).png).removeAlpha().raw().toBuffer({ resolveWithObject: true }); pages.push({ data: r.data, w: r.info.width }); }
+    return colours.map((_, i) => { const p = calPlace(i + 1), x = Math.round((p.x + CAL.frame.x + CAL.frame.w / 2) * 2), y = Math.round((p.y + CAL.frame.y + CAL.frame.h / 2) * 2), a = (y * pages[p.sheet].w + x) * 3; return [...pages[p.sheet].data.subarray(a, a + 3)]; }); };
+  const near = (got: number[], hex: string) => Math.max(...got.map((v, i) => Math.abs(v - parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)))) < 48;
+  // approved on the product page: picture d on month 13 - d; the first file is half red and half white and only its red half shows
+  const list = colours.map((_, i) => ({ d: 12 - i, r: 0, c: 12 - i === 1 ? [0, 0, 0.5, 1] : [0, 0, 1, 1] })), o = await start({ approved: true, list });
+  assert.deepEqual([o.total, o.spec.map(s => s.value.en)], [10, ['12.7 × 17.7 cm (5 × 7 in)', '12, one for each month']]);
+  for (const [i, c] of colours.entries()) {
+    if (i === 11) assert.deepEqual((await files(o.item)).length, 0);   // nothing is made before the last picture is there
+    const flat = sharp({ create: { width: i ? 1400 : 2800, height: 973, channels: 3, background: i ? c : '#ffffff' } }), pic = i ? flat : flat.composite([{ input: await sharp({ create: { width: 1400, height: 973, channels: 3, background: c } }).png().toBuffer(), left: 0, top: 0 }]);
+    await o.attach(await pic.jpeg({ quality: 95 }).toBuffer(), `p${i + 1}.jpg`, { side: 'front', ...(i ? { design: i + 1 } : {}) });
+  }
+  const made = await files(o.item); assert.deepEqual(made.map(x => [x.kind, x.meta!.approved, x.meta!.sheets, x.meta!.dpi]), [['print_pdf', true, 6, 309], ['proof', true, 6, 309]]);
+  const got = await seen(made[0].storage_key); got.forEach((g, i) => assert.ok(near(g, colours[11 - i]), `month ${i + 1}: ${g} is not ${colours[11 - i]}`));
+  assert.match((await store.read(made[0].storage_key, 1e8))!.toString('latin1'), /DeviceCMYK/);
+  // sent later as one PDF with a picture on each page: in order, and marked as not approved
+  const { PDFDocument, rgb } = await import('pdf-lib'), doc = await PDFDocument.create(); for (const c of colours) { const p = doc.addPage([300, 208]); p.drawRectangle({ x: 0, y: 0, width: 300, height: 208, color: rgb(...[1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16) / 255) as [number, number, number]) }); }
+  const late = await start(); await late.attach(Buffer.from(await doc.save()), 'all.pdf', {}); const after12 = await files(late.item);
+  assert.deepEqual(after12.map(x => [x.kind, x.meta!.approved]), [['print_pdf', false], ['proof', false]]); (await seen(after12[0].storage_key)).forEach((g, i) => assert.ok(near(g, colours[i]), `month ${i + 1}: ${g}`));
+  const short = await app.request('/orders', json('POST', { contact: { email: 'cal@example.com', name: 'Cal', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 9380, qty: 1, artwork: 'uploaded', months: { approved: true, list: list.slice(0, 11) } }], delivery: { method: 'pickup' } })); assert.equal(short.status, 400);
+  await pool!.query("UPDATE products SET status = 'draft' WHERE id = 9380");
+});

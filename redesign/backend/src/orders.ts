@@ -1,5 +1,6 @@
 import { cupSpec } from './print/cupMock.ts';
 import { standLine, standSize } from './print/stand.ts';
+import { calSpec } from './print/photoCal.ts';
 import type { Db } from './db/types.ts';
 import { loadCatalog } from './catalog.ts';
 import { applyQuotes } from './quotes.ts';
@@ -172,6 +173,7 @@ export async function specOf(db: Db, l: OrderLineInput) {
     const s = standSize(standLine(l.stand)), c = (v: number) => Math.round(v) / 10;
     spec.push({ group: { en: 'Finished size', ar: 'المقاس النهائي' }, value: { en: `${c(s.w)} × ${c(s.h)} cm`, ar: `${c(s.w)} × ${c(s.h)} سم` } }, { group: { en: 'Cut', ar: 'القص' }, value: l.stand.cut ? { en: 'Around the design', ar: 'على شكل التصميم' } : { en: 'Straight rectangle', ar: 'مستطيل' } });
   }
+  if (l.months) spec.push(...calSpec());
   if (l.cup) {
     const pieces = l.cup.more?.length ? Number((await db.query<{ n: string | null }>("SELECT pricing_config->'cup'->>'pieces' AS n FROM products WHERE id = $1", [l.productId])).rows[0]?.n) || 1 : 1;
     spec.push(...cupSpec(l.cup, l.qty * pieces));

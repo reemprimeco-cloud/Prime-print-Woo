@@ -1071,3 +1071,19 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 .contact.page { padding-block: 28px 56px; } .contact.page h1 { font-size: clamp(28px, 3.4vw, 42px); font-weight: 300; margin-bottom: 8px; } [dir=rtl] .contact.page h1 { font-weight: 500; }
 .about-go { padding-block: 8px 48px; }
 .pin-diff { color: var(--warn, #8a5a00); } .pin-diff .linkbtn { display: inline; }
+
+/* photo calendar: the page on its stand, the 12 months and the pictures */
+.pc-stage { position: relative; aspect-ratio: 1; border-radius: var(--r-lg); overflow: hidden; isolation: isolate; background: #e9dfd2; user-select: none; -webkit-user-select: none; }
+.pc-scene { position: absolute; inset: 0; width: 100%; height: 100%; } .pc-on { position: absolute; mix-blend-mode: multiply; }
+.pc-page { position: relative; display: block; width: 100%; aspect-ratio: 127 / 177.8; background: #fff; direction: ltr; } .pc-on .pc-page { height: 100%; aspect-ratio: auto; } .pc-page > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pc-frame { position: absolute; overflow: hidden; } .pc-frame > img { position: absolute; max-width: none; } .pc-frame.blank { background: rgba(16, 37, 74, .05); }
+.pc-grab { position: absolute; display: grid; place-items: center; } .pc-grab.on { touch-action: none; cursor: grab; } .pc-grab.on:active { cursor: grabbing; }
+.pc-add { display: grid; justify-items: center; align-content: center; gap: 6px; width: 100%; height: 100%; border: 1.5px dashed rgba(16, 37, 74, .4); border-radius: 6px; background: rgba(255, 255, 255, .35); color: var(--navy); font-size: 14px; font-weight: 600; }
+.pc-prev, .pc-next { position: absolute; top: 46%; background: rgba(255, 255, 255, .9); box-shadow: var(--sh-1); } .pc-prev { inset-inline-start: 10px; } .pc-next { inset-inline-end: 10px; }
+.pc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .pc-tools > small { flex-basis: 100%; } .pc-tools > small svg { vertical-align: -2px; margin-inline-end: 4px; } .pc-zoom { display: flex; align-items: center; gap: 8px; flex: 1 1 160px; font-size: 14px; } .pc-zoom input { flex: 1; min-width: 0; min-height: 36px; accent-color: var(--navy); }
+.pc-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; } .pc-bar > div { display: grid; gap: 2px; } .pc-bar .btn { flex: none; }
+.pc-count { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 14px; font-weight: 600; color: var(--navy); }
+.pc-months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; } .pc-months > button { padding: 0 0 4px; border: 0; background: none; display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); } .pc-months .pc-page { box-shadow: var(--sh-1); border-radius: 4px; overflow: hidden; outline: 2px solid transparent; outline-offset: 2px; } .pc-months .on .pc-page { outline-color: var(--navy); } .pc-months .on { color: var(--navy); font-weight: 700; } .pc-months .bad .pc-page { outline-color: var(--warn); }
+.pc-tray > div { display: grid; grid-auto-flow: column; grid-auto-columns: 92px; gap: 10px; overflow-x: auto; padding: 10px 2px 6px; scrollbar-width: thin; } .pc-tray button { padding: 0; border: 0; background: none; display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); } .pc-tray button img { width: 100%; aspect-ratio: 115 / 80; object-fit: cover; border-radius: 8px; outline: 2px solid transparent; outline-offset: 1px; } .pc-tray .on img { outline-color: var(--navy); } .pc-tray .free { color: var(--warn); font-weight: 600; }
+@media (max-width: 700px) { .pc-months { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pc-bar { flex-direction: column; align-items: stretch; } }
+.pc-tools .chip { display: inline-flex; align-items: center; gap: 6px; }

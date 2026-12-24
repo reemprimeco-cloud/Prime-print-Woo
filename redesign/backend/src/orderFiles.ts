@@ -4,7 +4,7 @@ import type { FileStore } from './storage.ts';
 /** Customers can add or replace artwork until printing starts. */
 export const UPLOAD_STAGES = ['new', 'artwork', 'proof'];
 export const ARTWORK_EXT = ['pdf', 'png', 'jpg', 'jpeg', 'svg', 'psd', 'ai', 'eps', 'tif', 'tiff', 'zip'];
-export const MAX_FILES_PER_ITEM = 10;
+export const MAX_FILES_PER_ITEM = 24;
 
 /** Customer files (and the print files made from them) are kept until the order is finished, then for two more weeks. */
 export const KEEP_DAYS_AFTER_DONE = 14;

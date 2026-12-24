@@ -25,7 +25,7 @@ cpSync(join(out, 'static/admin/admin.html'), join(out, 'static/admin/index.html'
 
 // API: one CommonJS file, everything bundled in
 // The PDF library reads its own data files at run time (font tables), so it is not bundled: it ships next to the function with its dependencies.
-const PDF_LIBS = ['pdfkit', 'sharp', 'pdfjs-dist', '@napi-rs/canvas'];   // pdfjs + canvas render Canva PDF layouts for POP boxes, also only on demand   // sharp (image library, native code) prepares UV print files; like pdfkit it is only ever loaded on demand
+const PDF_LIBS = ['pdfkit', 'pdf-lib', 'sharp', 'pdfjs-dist', '@napi-rs/canvas'];   // pdfjs + canvas render Canva PDF layouts for POP boxes, also only on demand   // sharp (image library, native code) prepares UV print files; like pdfkit it is only ever loaded on demand
 await esbuild.build({
   entryPoints: [join(here, 'src/vercel-entry.ts')], bundle: true, platform: 'node', target: 'node22', format: 'cjs',
   outfile: join(out, 'functions/api.func/index.js'), external: ['pg-native', ...PDF_LIBS], logLevel: 'info',

@@ -65,6 +65,7 @@ export type Product = {
   box?: 'bukhour' | 'bukhour-rect' | 'slide-10x14' | 'gergean-bag' | 'gergean-box';   // the sliding boxes: the design is shown on the open template and on the finished box
   /** door stands: `option` is the choice that says which design; `upload` its value for the customer's own; `ready` the pictures of ours */
   stand?: { option: string; upload: string; ready?: Record<string, string> };
+  photoCal?: boolean;   // photo calendar: 12 pictures, placed on the months on the product page
   cup?: { pieces: number };   // printed cups: the design is shown on the cup, outside and inside
   sheetList?: import('../../../backend/src/pricing/cardPrice.ts').SheetList;   // die-cut cards: price per sheet for any size
   card?: import('../../../backend/src/pricing/cardPrice.ts').CardConfig;   // tags and bookmarks: fixed size with its own price per sheet
