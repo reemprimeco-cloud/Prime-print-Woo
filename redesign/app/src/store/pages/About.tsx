@@ -9,24 +9,6 @@ import { ApiError, api, connected } from '../../shared/api';
 
 export default function AboutPage() {
   const { t } = useLang();
-  const [sent, setSent] = useState(false);
-  const [f, setF] = useState({ name: '', email: '', topic: 'quote', msg: '', website: '' });
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const opened = useRef(Date.now());
-  const ok = f.name.trim() && /^\S+@\S+\.\S+$/.test(f.email) && f.msg.trim().length > 4;
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!ok || busy) return;
-    if (!connected) { setSent(true); return; }
-    setBusy(true); setErr('');
-    try {
-      await api.post('/contact', { name: f.name, email: f.email, topic: f.topic, message: f.msg, website: f.website, elapsedMs: Date.now() - opened.current });
-      setSent(true);
-    } catch (x) {
-      setErr(x instanceof ApiError && x.status === 429 ? t('Too many messages. Try again in a minute.', 'رسائل كثيرة. حاول بعد دقيقة.') : t('Your message could not be sent. Please WhatsApp us instead.', 'تعذّر إرسال رسالتك. راسلنا على واتساب بدلاً من ذلك.'));
-    } finally { setBusy(false); }
-  };
   return (
     <div className="page">
       <section className="wrap about-hero">
@@ -46,36 +28,61 @@ export default function AboutPage() {
           [t('Local and fast', 'محلي وسريع'), t('Ships 48 hours after approval.', 'يُشحن خلال 48 ساعة من الموافقة.')],
         ].map(([h, p], i) => <Reveal key={h} delay={i * .06} className="value"><Check size={20} /><h3>{h}</h3><p className="muted">{p}</p></Reveal>)}
       </section>
-
-      <section className="wrap contact" id="contact">
-        <div className="contact-info">
-          <h2>{t('Talk to us', 'تواصل معنا')}</h2>
-          <p className="muted">{t('Quotes, artwork questions or a rush job. We reply the same working day.', 'عروض أسعار أو أسئلة عن الملفات أو طلب مستعجل. نرد في نفس يوم العمل.')}</p>
-          <ul className="contact-list">
-            <li><MessageCircle size={18} /><span><b>WhatsApp</b><a href={waUrl()} target="_blank" rel="noreferrer" dir="ltr">{SHOP_PHONE}</a></span></li>
-            <li><Phone size={18} /><span><b>{t('Phone', 'الهاتف')}</b><a href={`tel:${SHOP_PHONE.replace(/ /g, '')}`} dir="ltr">{SHOP_PHONE}</a></span></li>
-            <li><Mail size={18} /><span><b>{t('Email', 'الإيميل')}</b><a href={`mailto:${SHOP_EMAIL}`} dir="ltr">{SHOP_EMAIL}</a></span></li>
-            <li><Clock size={18} /><span><b>{t('Hours', 'ساعات العمل')}</b><span>{t('Saturday to Thursday, 9:00 am to 6:00 pm · Friday closed', 'السبت إلى الخميس، 9:00 صباحاً إلى 6:00 مساءً · الجمعة مغلق')}</span></span></li>
-            <li><Instagram size={18} /><span><b>Instagram</b><a href={INSTAGRAM_URL} target="_blank" rel="noreferrer" dir="ltr">@{SHOP_INSTAGRAM}</a></span></li>
-          </ul>
-        </div>
-        <form className="contact-form" onSubmit={e => { void submit(e); }} noValidate>
-          {sent ? (
-            <motion.div className="sent" initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }}><span className="tick sm"><Check size={22} /></span><h3>{t('Thanks, message received.', 'شكراً، وصلتنا رسالتك.')}</h3><p className="muted">{t('We will reply by email today.', 'سنرد عليك بالإيميل اليوم.')}</p></motion.div>
-          ) : (
-            <>
-              <div className="field"><label htmlFor="c-n">{t('Name', 'الاسم')}</label><input id="c-n" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
-              <div className="field"><label htmlFor="c-e">{t('Email', 'الإيميل')}</label><input id="c-e" type="email" dir="ltr" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></div>
-              <div className="field"><label htmlFor="c-t">{t('Topic', 'الموضوع')}</label><select id="c-t" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}><option value="quote">{t('Custom quote', 'عرض سعر خاص')}</option><option value="order">{t('An existing order', 'طلب حالي')}</option><option value="artwork">{t('Artwork help', 'مساعدة في الملف')}</option></select></div>
-              <div className="field"><label htmlFor="c-m">{t('Message', 'الرسالة')}</label><textarea id="c-m" rows={4} value={f.msg} onChange={e => setF({ ...f, msg: e.target.value })} /></div>
-              <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={e => setF({ ...f, website: e.target.value })} style={{ position: 'absolute', insetInlineStart: 0, width: 1, height: 1, padding: 0, border: 0, opacity: 0, clipPath: 'inset(50%)', pointerEvents: 'none' }} />
-              {err && <p className="field-err" role="alert">{err} <a href={waUrl()} target="_blank" rel="noreferrer">WhatsApp</a></p>}
-              <button type="submit" className="btn primary block" disabled={!ok || busy}>{busy ? t('Sending…', 'جارٍ الإرسال…') : t('Send message', 'إرسال')}</button>
-            </>
-          )}
-        </form>
-      </section>
+      <section className="wrap about-go"><A to="contact" className="btn primary">{t('Contact us', 'تواصل معنا')}</A></section>
     </div>
+  );
+}
+
+/** WhatsApp, phone, email, hours and the message form. */
+export function ContactPage() {
+  const { t } = useLang();
+  const [sent, setSent] = useState(false);
+  const [f, setF] = useState({ name: '', email: '', topic: 'quote', msg: '', website: '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const opened = useRef(Date.now());
+  const ok = f.name.trim() && /^\S+@\S+\.\S+$/.test(f.email) && f.msg.trim().length > 4;
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ok || busy) return;
+    if (!connected) { setSent(true); return; }
+    setBusy(true); setErr('');
+    try {
+      await api.post('/contact', { name: f.name, email: f.email, topic: f.topic, message: f.msg, website: f.website, elapsedMs: Date.now() - opened.current });
+      setSent(true);
+    } catch (x) {
+      setErr(x instanceof ApiError && x.status === 429 ? t('Too many messages. Try again in a minute.', 'رسائل كثيرة. حاول بعد دقيقة.') : t('Your message could not be sent. Please WhatsApp us instead.', 'تعذّر إرسال رسالتك. راسلنا على واتساب بدلاً من ذلك.'));
+    } finally { setBusy(false); }
+  };
+  return (
+    <section className="wrap page contact">
+      <div className="contact-info">
+        <h1>{t('Contact us', 'تواصل معنا')}</h1>
+        <p className="muted">{t('Quotes, artwork questions or a rush job. We reply the same working day.', 'عروض أسعار أو أسئلة عن الملفات أو طلب مستعجل. نرد في نفس يوم العمل.')}</p>
+        <ul className="contact-list">
+          <li><MessageCircle size={18} /><span><b>WhatsApp</b><a href={waUrl()} target="_blank" rel="noreferrer" dir="ltr">{SHOP_PHONE}</a></span></li>
+          <li><Phone size={18} /><span><b>{t('Phone', 'الهاتف')}</b><a href={`tel:${SHOP_PHONE.replace(/ /g, '')}`} dir="ltr">{SHOP_PHONE}</a></span></li>
+          <li><Mail size={18} /><span><b>{t('Email', 'الإيميل')}</b><a href={`mailto:${SHOP_EMAIL}`} dir="ltr">{SHOP_EMAIL}</a></span></li>
+          <li><Clock size={18} /><span><b>{t('Hours', 'ساعات العمل')}</b><span>{t('Saturday to Thursday, 9:00 am to 6:00 pm · Friday closed', 'السبت إلى الخميس، 9:00 صباحاً إلى 6:00 مساءً · الجمعة مغلق')}</span></span></li>
+          <li><Instagram size={18} /><span><b>Instagram</b><a href={INSTAGRAM_URL} target="_blank" rel="noreferrer" dir="ltr">@{SHOP_INSTAGRAM}</a></span></li>
+        </ul>
+      </div>
+      <form className="contact-form" onSubmit={e => { void submit(e); }} noValidate>
+        {sent ? (
+          <motion.div className="sent" initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }}><span className="tick sm"><Check size={22} /></span><h3>{t('Thanks, message received.', 'شكراً، وصلتنا رسالتك.')}</h3><p className="muted">{t('We will reply by email today.', 'سنرد عليك بالإيميل اليوم.')}</p></motion.div>
+        ) : (
+          <>
+            <div className="field"><label htmlFor="c-n">{t('Name', 'الاسم')}</label><input id="c-n" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
+            <div className="field"><label htmlFor="c-e">{t('Email', 'الإيميل')}</label><input id="c-e" type="email" dir="ltr" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></div>
+            <div className="field"><label htmlFor="c-t">{t('Topic', 'الموضوع')}</label><select id="c-t" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}><option value="quote">{t('Custom quote', 'عرض سعر خاص')}</option><option value="order">{t('An existing order', 'طلب حالي')}</option><option value="artwork">{t('Artwork help', 'مساعدة في الملف')}</option></select></div>
+            <div className="field"><label htmlFor="c-m">{t('Message', 'الرسالة')}</label><textarea id="c-m" rows={4} value={f.msg} onChange={e => setF({ ...f, msg: e.target.value })} /></div>
+            <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={e => setF({ ...f, website: e.target.value })} style={{ position: 'absolute', insetInlineStart: 0, width: 1, height: 1, padding: 0, border: 0, opacity: 0, clipPath: 'inset(50%)', pointerEvents: 'none' }} />
+            {err && <p className="field-err" role="alert">{err} <a href={waUrl()} target="_blank" rel="noreferrer">WhatsApp</a></p>}
+            <button type="submit" className="btn primary block" disabled={!ok || busy}>{busy ? t('Sending…', 'جارٍ الإرسال…') : t('Send message', 'إرسال')}</button>
+          </>
+        )}
+      </form>
+    </section>
   );
 }
 

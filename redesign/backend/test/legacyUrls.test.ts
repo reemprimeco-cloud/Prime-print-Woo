@@ -24,7 +24,7 @@ test('categories and pages', async () => {
   assert.equal(await legacyTarget('/product-category/stickers/', db), '/#/shop/stickers');
   assert.equal(await legacyTarget('/product-category/packaging/stickers/', db), '/#/shop/stickers');
   assert.equal(await legacyTarget('/product-category/gone/', db), '/#/shop');
-  assert.equal(await legacyTarget('/contact-us/', db), '/#/about');
+  assert.equal(await legacyTarget('/contact-us/', db), '/#/contact');
   assert.equal(await legacyTarget('/ar/cart/', db), '/#/cart');
   assert.equal(await legacyTarget('/something-else/', db), null);
 });

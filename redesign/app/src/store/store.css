@@ -1067,9 +1067,7 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 @media (max-width: 700px) { .cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
 .shop-all { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 22px; } .shop-all .search { flex: 1 1 260px; max-width: 420px; }
 
-/* common questions, in the footer of every page */
-.ftr-faq { padding-block: 34px 26px; border-bottom: 1px solid rgba(255,255,255,.14); } .ftr-faq h4 { margin: 0 0 8px; }
-.ftr-faq > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; align-items: start; }
-.ftr-faq details { border-top: 1px solid rgba(255,255,255,.14); } .ftr-faq summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; font-size: 15px; color: #fff; } .ftr-faq summary::-webkit-details-marker { display: none; }
-.ftr-faq summary svg { flex: none; transition: transform .2s; } .ftr-faq details[open] summary svg { transform: rotate(180deg); } .ftr-faq details p { margin: 0 0 14px; font-size: 14px; line-height: 1.75; }
-@media (max-width: 760px) { .ftr-faq > div { grid-template-columns: minmax(0, 1fr); } }
+/* the common questions as their own page */
+.faq.full { margin: 0; } .faq.full details:last-of-type { border-bottom: 1px solid rgba(16, 37, 74, .1); } .faq.full summary { min-height: 60px; font-size: 17px; color: var(--navy); } .faq.full details p { margin-bottom: 18px; font-size: 16px; line-height: 1.8; max-width: 62ch; } .faq.full > p { margin-top: 22px; font-size: 15px; }
+.contact.page { padding-block: 28px 56px; } .contact.page h1 { font-size: clamp(28px, 3.4vw, 42px); font-weight: 300; margin-bottom: 8px; } [dir=rtl] .contact.page h1 { font-weight: 500; }
+.about-go { padding-block: 8px 48px; }

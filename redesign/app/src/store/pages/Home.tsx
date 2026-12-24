@@ -104,7 +104,7 @@ export default function HomePage() {
       <section className="sec wrap">
         <Reveal className="cta">
           <div><h2>{t('Printing for a big event or a launch?', 'تطبع لفعالية كبيرة أو افتتاح؟')}</h2><p className="muted">{t('Send us the brief and we will quote within the day.', 'أرسل لنا التفاصيل ونرد عليك بعرض سعر في نفس اليوم.')}</p></div>
-          <div className="btns"><a className="btn primary" href={waUrl()} target="_blank" rel="noreferrer">{t('Chat on WhatsApp', 'تواصل عبر واتساب')}</a><A to="about" className="btn ghost">{t('Contact', 'تواصل معنا')}</A></div>
+          <div className="btns"><a className="btn primary" href={waUrl()} target="_blank" rel="noreferrer">{t('Chat on WhatsApp', 'تواصل عبر واتساب')}</a><A to="contact" className="btn ghost">{t('Contact', 'تواصل معنا')}</A></div>
         </Reveal>
       </section>
     </>

@@ -9,7 +9,7 @@ import type { ReportRange } from './reports.ts';
  * changes every day and cannot be turned back into an IP, so "visitors" means unique visitors per day.
  * Tokens, order numbers and anything else in the address are never stored.
  */
-export const PAGES = ['home', 'shop', 'product', 'cart', 'checkout', 'order-received', 'payment', 'track', 'downloads', 'account', 'about', 'designer', 'other'] as const;
+export const PAGES = ['home', 'shop', 'product', 'cart', 'checkout', 'order-received', 'payment', 'track', 'downloads', 'account', 'about', 'contact', 'faq', 'designer', 'other'] as const;
 export type Page = typeof PAGES[number];
 const SLUG = /^[a-z0-9][a-z0-9-]{0,119}$/;
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|headless|lighthouse|pingdom|uptime|curl|wget|python|node-fetch|axios/i;

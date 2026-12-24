@@ -302,7 +302,7 @@ const PAGE_L: Record<string, L> = {
   home: { en: 'Home', ar: 'الرئيسية' }, shop: { en: 'Shop', ar: 'المتجر' }, product: { en: 'Product', ar: 'منتج' }, cart: { en: 'Cart', ar: 'السلة' },
   checkout: { en: 'Checkout', ar: 'الدفع' }, 'order-received': { en: 'Order placed', ar: 'تم الطلب' }, payment: { en: 'Payment result', ar: 'نتيجة الدفع' },
   track: { en: 'Order tracking', ar: 'تتبّع الطلب' }, downloads: { en: 'Downloads', ar: 'التحميلات' }, account: { en: 'Account', ar: 'الحساب' },
-  about: { en: 'About', ar: 'من نحن' }, designer: { en: 'Designer', ar: 'المصمّم' }, other: { en: 'Other', ar: 'أخرى' },
+  contact: { en: 'Contact', ar: 'تواصل معنا' }, faq: { en: 'FAQ', ar: 'الأسئلة الشائعة' }, about: { en: 'About', ar: 'من نحن' }, designer: { en: 'Designer', ar: 'المصمّم' }, other: { en: 'Other', ar: 'أخرى' },
 };
 const DEVICE_L: Record<string, L> = { phone: { en: 'Phone', ar: 'جوال' }, tablet: { en: 'Tablet', ar: 'تابلت' }, desktop: { en: 'Computer', ar: 'كمبيوتر' } };
 

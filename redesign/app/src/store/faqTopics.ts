@@ -2,7 +2,7 @@ import { useLang, useMoney } from '../shared/i18n';
 import { DEEMA_MIN } from '../shared/config';
 
 export type Topic = 'ready' | 'file' | 'proof' | 'pay' | 'cancel' | 'quote';
-/** The common questions with their short answers: in the footer of every page, and at checkout (which has no footer). */
+/** The common questions with their short answers: on their own page (linked in the footer), and at checkout. */
 export function useFaq(): Record<Topic, [question: string, answer: string]> {
   const { t } = useLang();
   const money = useMoney();
