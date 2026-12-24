@@ -15,7 +15,8 @@ let version = 0;
 const emit = () => { version++; subs.forEach(f => f()); };
 const set = (id: string, patch: Partial<Upload>) => { const u = ups.get(id); if (u) { ups.set(id, { ...u, ...patch }); emit(); } };
 
-function send(id: string) {
+/** A dropped connection is tried again by itself, twice, before the customer is asked. */
+function send(id: string, left = 2) {
   const u = ups.get(id); if (!u) return;
   set(id, { status: 'uploading', progress: 0, error: undefined });
   void (async () => {
@@ -35,6 +36,8 @@ function send(id: string) {
       set(id, { status: 'done', progress: 100, key: plan.key, token: plan.token });
     } catch (e) {
       const big = (e as { status?: number }).status === 413 || /EntityTooLarge|too ?large/i.test(e instanceof Error ? e.message : '');
+      const code = (e as { status?: number }).status;
+      if (!big && left > 0 && (code == null || code === 403 || code === 408 || code === 429 || code >= 500)) { await new Promise(r => window.setTimeout(r, (3 - left) * 1500)); if (ups.get(id)) send(id, left - 1); return; }
       set(id, big ? { status: 'toobig' } : { status: 'failed', error: e instanceof ApiError ? e.message : undefined });
     }
   })();
