@@ -1071,3 +1071,4 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 .faq.full { margin: 0; } .faq.full details:last-of-type { border-bottom: 1px solid rgba(16, 37, 74, .1); } .faq.full summary { min-height: 60px; font-size: 17px; color: var(--navy); } .faq.full details p { margin-bottom: 18px; font-size: 16px; line-height: 1.8; max-width: 62ch; } .faq.full > p { margin-top: 22px; font-size: 15px; }
 .contact.page { padding-block: 28px 56px; } .contact.page h1 { font-size: clamp(28px, 3.4vw, 42px); font-weight: 300; margin-bottom: 8px; } [dir=rtl] .contact.page h1 { font-weight: 500; }
 .about-go { padding-block: 8px 48px; }
+.pin-diff { color: var(--warn, #8a5a00); } .pin-diff .linkbtn { display: inline; }

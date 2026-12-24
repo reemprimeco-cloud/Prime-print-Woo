@@ -160,30 +160,44 @@ export function CheckoutPage() {
     gov: '', area: '', block: '', street: '', avenue: '', house: '', floor: '', apt: '', notes: '',
     remember: true, company: false, companyName: '', crn: '', pay: '', terms: false, ...kept?.f,
   });
-  /** The pin fills the address. It only writes into fields that are empty or that an earlier pin filled, never over what the customer typed. */
+  /** The pin fills the address. What the customer typed is never overwritten by itself: when it disagrees with the map, a button offers the map's address. */
   const [moreAddr, setMoreAddr] = useState(false);
-  const [pinNote, setPinNote] = useState<'' | 'busy' | 'ok' | 'none'>('');
-  const auto = useRef<Partial<Record<'gov' | 'area' | 'block' | 'street' | 'house', string>>>({}), pinTimer = useRef(0);
-  useEffect(() => () => window.clearTimeout(pinTimer.current), []);
+  const [pinNote, setPinNote] = useState<'' | 'busy' | 'street' | 'ok' | 'near' | 'none'>('');
+  type Found = Partial<Record<'gov' | 'area' | 'block' | 'street' | 'house', string>>;
+  const auto = useRef<Found>({}), pinTimer = useRef(0), pinRun = useRef(0);
+  const [fromMap, setFromMap] = useState<Found>({});
+  useEffect(() => () => { window.clearTimeout(pinTimer.current); pinRun.current++; }, []);
+  const fill = (found: Found) => {
+    const before = auto.current; auto.current = found; setFromMap(found);
+    setF(x => {
+      const free = (k: keyof Found) => !x[k] || x[k] === before[k], n = { ...x };
+      if (free('gov') && free('area') && found.gov) { n.gov = found.gov; n.area = found.area ?? ''; }
+      for (const k of ['block', 'street', 'house'] as const) if (free(k)) n[k] = found[k] ?? '';
+      return n;
+    });
+  };
   const pinned = (p: Pin | undefined) => {
-    window.clearTimeout(pinTimer.current); setPinNote('');
+    window.clearTimeout(pinTimer.current); setPinNote(''); const run = ++pinRun.current;
+    if (!p) setFromMap({});
     if (!p || !connected) return;
+    type Guess = { governorateId?: number; areaId?: number; block?: string; street?: string; house?: string };
+    const ask = (more = '') => api.get<{ address: Guess }>(`/geo/reverse?lat=${p.lat}&lng=${p.lng}&lang=${lang}${more}`).then(r => r.address, () => ({} as Guess));
     pinTimer.current = window.setTimeout(async () => {
       setPinNote('busy');
-      const a = await api.get<{ address: { areaId?: number; block?: string; street?: string; house?: string } }>(`/geo/reverse?lat=${p.lat}&lng=${p.lng}`).then(r => r.address, () => ({} as { areaId?: number; block?: string; street?: string; house?: string }));
-      const g = a.areaId ? governorates[Math.floor(a.areaId / 100) - 1] : undefined, area = g?.areas[(a.areaId! % 100) - 1];
-      const found: typeof auto.current = { ...(g && area ? { gov: g.id, area: area.en } : {}), ...(a.block ? { block: a.block } : {}), ...(a.street ? { street: a.street } : {}), ...(a.house ? { house: a.house } : {}) };
-      const before = auto.current; auto.current = found;
-      setF(x => {
-        const free = (k: keyof typeof found) => !x[k] || x[k] === before[k], n = { ...x };
-        const place = free('gov') && free('area');
-        for (const k of ['gov', 'area'] as const) if (place && found.area) n[k] = found[k]!;
-        for (const k of ['block', 'street', 'house'] as const) if (free(k)) n[k] = found[k] ?? '';
-        return n;
-      });
-      setPinNote(Object.keys(found).length ? 'ok' : 'none');
+      const a = await ask(); if (run !== pinRun.current) return;
+      const g = governorates[(a.areaId ? Math.floor(a.areaId / 100) : a.governorateId ?? 0) - 1], area = a.areaId ? g?.areas[(a.areaId % 100) - 1] : undefined;
+      const found: Found = { ...(g ? { gov: g.id } : {}), ...(area ? { area: area.en } : {}), ...(a.block ? { block: a.block } : {}), ...(a.street ? { street: a.street } : {}), ...(a.house ? { house: a.house } : {}) };
+      fill(found);
+      if (!g || a.street) { setPinNote(Object.keys(found).length ? 'ok' : 'none'); return; }
+      setPinNote('street');   // this road has no name on the map: look for the nearest one that has
+      const near = await ask('&near=street'); if (run !== pinRun.current) return;
+      if (near.street) fill({ ...found, street: near.street });
+      setPinNote(near.street ? 'near' : 'ok');
     }, 500);
   };
+  const takeMap = () => { auto.current = fromMap; setF(x => ({ ...x, gov: fromMap.gov ?? x.gov, area: fromMap.area ?? '', block: fromMap.block ?? '', street: fromMap.street ?? '', house: fromMap.house ?? '' })); };
+  const differs = !!fromMap.gov && !!f.gov && (fromMap.gov !== f.gov || (!!fromMap.area && !!f.area && fromMap.area !== f.area));
+  const mapArea = governorates.find(g => g.id === fromMap.gov), mapName = mapArea ? tx(mapArea.areas.find(x => x.en === fromMap.area) ?? mapArea.name) : '';
   const [errors, setErrors] = useState<Errors>({});
   const [submitted, setSubmitted] = useState(false);
   const [payFail, setPayFail] = useState(false);
@@ -399,7 +413,15 @@ export function CheckoutPage() {
                   {useSaved === 'new' && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} style={{ overflow: 'hidden' }}>
                       <LocationPin value={f.pin} onChange={p => { setF(x => ({ ...x, pin: p })); pinned(p); }} />
-                      {pinNote && <p className={`small ${pinNote === 'ok' ? 'ok-t' : 'muted'}`} role="status">{pinNote === 'busy' ? t('Reading the address from the pin…', 'نقرأ العنوان من الموقع…') : pinNote === 'ok' ? t('We filled in what the map knows. Check it and complete the rest.', 'عبّأنا ما تعرفه الخريطة. راجعه وأكمل الباقي.') : t('The map does not know this address. Please fill it in below.', 'الخريطة لا تعرف هذا العنوان. يرجى تعبئته أدناه.')}</p>}
+                      {pinNote && <p className={`small ${pinNote === 'ok' || pinNote === 'near' ? 'ok-t' : 'muted'}`} role="status">{{
+                        busy: t('Reading the address from the pin…', 'نقرأ العنوان من الموقع…'),
+                        street: t('Area filled in. Looking for the street…', 'تمت تعبئة المنطقة. نبحث عن الشارع…'),
+                        ok: t('We filled in what the map knows. Check it and complete the rest.', 'عبّأنا ما تعرفه الخريطة. راجعه وأكمل الباقي.'),
+                        near: t('We filled in the address with the nearest street on the map. Check it and correct it if needed.', 'عبّأنا العنوان بأقرب شارع مكتوب على الخريطة. راجعه وعدّله إذا لزم.'),
+                        none: t('The map does not know this address. Please fill it in below.', 'الخريطة لا تعرف هذا العنوان. يرجى تعبئته أدناه.'),
+                      }[pinNote]}</p>}
+                      {differs && <p className="small pin-diff" role="status">{t(`Your pin is in ${mapName}, not the area written below.`, `الموقع على الخريطة في ${mapName}، وليس في المنطقة المكتوبة أدناه.`)} <button type="button" className="linkbtn" onClick={takeMap}>{t('Use the map’s address', 'استخدم عنوان الخريطة')}</button></p>}
+                      <p className="small muted addr-must">{t('All of these are required. You can edit anything the map filled in.', 'كل الخانات التالية إلزامية، ويمكنك تعديل ما عبّأته الخريطة.')}</p>
                       <div className="fgrid addr">
                         <Field id="f-gov" label={t('Governorate', 'المحافظة')} error={errors.gov}>
                           <select id="f-gov" value={f.gov} onChange={e => { set('gov', e.target.value); set('area', ''); }} aria-invalid={!!errors.gov}>

@@ -4,7 +4,7 @@ import { createSealer } from '../secrets.ts';
 import { isPhotoSize, photoCopy, safePhotoKey } from '../photo.ts';
 import { consentUrl, newTrip, openTrip, redeemCode, sealTrip, type GoogleKeys } from '../auth/google.ts';
 import { answerQuote, applyQuotes, createQuote, customerQuotes, declineQuote, quoteByToken, staffQuotes } from '../quotes.ts';
-import { reverseGeocode } from '../geo.ts';
+import { nearestStreet, reverseGeocode } from '../geo.ts';
 import { quoteMail, staffQuoteMail, type Mail } from '../mail/templates.ts';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -120,7 +120,7 @@ const line = z.object({
   quote: z.string().max(60).optional(),
 }).strict();
 const address = z.object({
-  governorateId: z.number().int(), areaId: z.number().int(), block: z.string().max(20), street: z.string().max(100), avenue: z.string().max(50).optional(), house: z.string().max(30).optional(),
+  governorateId: z.number().int(), areaId: z.number().int(), block: z.string().trim().min(1).max(20), street: z.string().trim().min(1).max(100), avenue: z.string().max(50).optional(), house: z.string().max(30).optional(),
   building: z.string().max(30).optional(), floor: z.string().max(20).optional(), apartment: z.string().max(20).optional(), notes: z.string().max(300).optional(), recipient: z.string().max(100), phone,
   // the pin the customer dropped on the map (inside Kuwait)
   lat: z.number().min(28.4).max(30.2).optional(), lng: z.number().min(46.4).max(48.8).optional(),
@@ -784,8 +784,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   /** The delivery pin as address fields. Nothing about the customer is sent to the map service, only the point. */
   app.get('/geo/reverse', async c => {
     if (limited(c, 'geo', 20)) return tooMany(c);
-    const b = z.object({ lat: z.coerce.number().min(28.4).max(30.2), lng: z.coerce.number().min(46.4).max(48.8) }).parse({ lat: c.req.query('lat'), lng: c.req.query('lng') });
-    try { return c.json({ address: await reverseGeocode(pool, b.lat, b.lng) }); } catch (e) { console.error('map lookup failed', e instanceof Error ? e.message : e); return c.json({ address: {} }); }
+    const b = z.object({ lat: z.coerce.number().min(28.4).max(30.2), lng: z.coerce.number().min(46.4).max(48.8), lang: z.enum(['ar', 'en']).default('ar'), near: z.literal('street').optional() }).parse(c.req.query());
+    try { return c.json({ address: b.near ? await nearestStreet(b.lat, b.lng, b.lang) : await reverseGeocode(pool, b.lat, b.lng, b.lang) }); } catch (e) { console.error('map lookup failed', e instanceof Error ? e.message : e); return c.json({ address: {} }); }
   });
 
   // ───────────── staff ─────────────
