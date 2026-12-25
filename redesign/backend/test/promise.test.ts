@@ -17,5 +17,7 @@ test('the clock starts at the later of the payment and the file; no file, no pay
   assert.equal(iso(promisedAt(o)), '2026-12-22T10:00');
   assert.equal(iso(promisedAt({ ...o, lastFileAt: kw('2026-12-19T10:00') })), '2026-12-22T10:00');
   assert.equal(iso(promisedAt({ ...o, lastFileAt: kw('2026-12-21T12:00') })), '2026-12-23T12:00');
+  assert.equal(iso(promisedAt({ ...o, readyOn: '2027-01-03' })), '2027-01-03T18:00');                          // a pre-order
+  assert.equal(iso(promisedAt({ ...o, readyOn: '2027-01-03', paidAt: kw('2027-01-02T20:00') })), '2027-01-04T20:00');   // ordered at the end of it
   assert.equal(promisedAt({ ...o, waitingForFile: true }), null); assert.equal(promisedAt({ ...o, paidAt: null }), null); assert.equal(promisedAt({ ...o, digital: true }), null);
 });

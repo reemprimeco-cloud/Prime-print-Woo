@@ -458,7 +458,7 @@ export function ProductEditor({ id }: { id: string }) {
           await api.post(`/staff/products/${made.id}/texts`, { name: saved.name, short: saved.short, description: { en: saved.desc?.en ?? '', ar: saved.desc?.ar ?? '' } });
           const cat = categories.some(c => c.id === saved.cat) ? saved.cat : null;
           const r = await api.post<{ prices: 'saved' | 'calculator' | 'unchanged' }>(`/staff/products/${made.id}/details`, {
-            ...(!isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), designer: !!saved.designer, upload: saved.upload !== false, later: saved.later !== false, ...(kind === 'simple' ? { allowArtwork: !!saved.allowArtwork } : {}), proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [], sale: saved.sale && saved.sale.value > 0 ? saved.sale : null,
+            ...(!isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), readyOn: saved.readyOn || null, designer: !!saved.designer, upload: saved.upload !== false, later: saved.later !== false, ...(kind === 'simple' ? { allowArtwork: !!saved.allowArtwork } : {}), proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [], sale: saved.sale && saved.sale.value > 0 ? saved.sale : null,
             tiers: saved.tiers.filter(x => x[0] >= 1).map(x => [Math.round(x[0]), Math.max(0, +x[1] || 0)]),
           });
           // choices (attributes): table-priced variable products. Generated ids are not sent, so the server names them from the English label.
@@ -537,6 +537,7 @@ export function ProductEditor({ id }: { id: string }) {
                   <div className="form">
                     <Field label={t('Category', 'الفئة')}><select className="inp" value={p.cat} onChange={e => up({ cat: e.target.value })}>{categories.map(c => <option key={c.id} value={c.id}>{tx(c.name)}</option>)}</select></Field>
                     {kind !== 'digital' && (<Field label={t('Ready in (working days after proof)', 'الجاهزية (أيام عمل بعد البروفة)')}><input className="inp num" type="number" min={1} value={p.turnaround} onChange={e => up({ turnaround: +e.target.value })} /></Field>)}
+                    {kind !== 'digital' && <Field label={t('Pre-order: ready on', 'طلب مسبق: جاهز بتاريخ')} hint={t('Optional. Until this day, customers see this date and orders count down to it. Leave it empty for the usual working days.', 'اختياري. حتى هذا اليوم يشاهد العملاء هذا التاريخ وتُحسب الطلبات عليه. اتركه فارغاً لأيام العمل المعتادة.')}><input className="inp num" type="date" value={p.readyOn ?? ''} onChange={e => up({ readyOn: e.target.value || undefined })} /></Field>}
                   </div>
                   {existing && (
                     <div className="form one">

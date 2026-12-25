@@ -16,7 +16,9 @@ export function afterWorkingHours(start: Date, hours = PROMISE_HOURS): Date {
 }
 
 /** The due time, or null when there is no promise yet (not paid, waiting for a file) or none at all (downloads). */
-export function promisedAt(o: { digital: boolean; paidAt: Date | null; waitingForFile: boolean; lastFileAt: Date | null }): Date | null {
+export function promisedAt(o: { /** the latest "ready on" day of a pre-order in it, as YYYY-MM-DD */ readyOn?: string | null; digital: boolean; paidAt: Date | null; waitingForFile: boolean; lastFileAt: Date | null }): Date | null {
   if (o.digital || !o.paidAt || o.waitingForFile) return null;
-  return afterWorkingHours(o.lastFileAt && o.lastFileAt > o.paidAt ? o.lastFileAt : o.paidAt);
+  const usual = afterWorkingHours(o.lastFileAt && o.lastFileAt > o.paidAt ? o.lastFileAt : o.paidAt);
+  const ready = o.readyOn ? new Date(`${o.readyOn}T18:00:00+03:00`) : null;   // the end of that working day; orders after it get the usual 48 hours
+  return ready && ready > usual ? ready : usual;
 }

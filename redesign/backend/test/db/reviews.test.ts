@@ -136,3 +136,17 @@ test('the owner corrects a name, phone or address on one order; the board shows 
   const e = (await pool!.query("SELECT address_snapshot ? 'location' AS pin, (SELECT string_agg(note, '|' ORDER BY id) FROM order_events WHERE order_id = o.id AND kind = 'contact_edited') AS log, total FROM orders o WHERE id = $1", [a.orderId])).rows[0];
   assert.equal(e.pin, false); assert.equal(e.log, 'Customer details corrected: name, phone, address|Customer details corrected: address'); assert.equal(Number(e.total), a.total);
 });
+
+test('a pre-order counts down to its ready day; the owner sets and clears it without touching the other settings', { skip }, async () => {
+  const { staffBoard } = await import('../../src/staffViews.ts');
+  const o = await completed(); await pool!.query("UPDATE payments SET paid_at = '2026-12-22T07:00Z' WHERE order_id = $1", [o.orderId]);
+  await pool!.query("UPDATE order_items SET artwork_kind = 'uploaded' WHERE order_id = $1", [o.orderId]);
+  const cfg = async () => (await pool!.query('SELECT pricing_config FROM products WHERE id = 1')).rows[0].pricing_config, was = await cfg();
+  const set = (readyOn: unknown) => asReviews('/staff/products/1/details', json('POST', { readyOn }, { cookie }));
+  const due = async () => (await staffBoard(pool!, 300)).orders.find(x => x.id === o.orderId)!.promisedAt!.toISOString();
+  assert.equal(await due(), '2026-12-24T07:00:00.000Z');
+  assert.equal((await set('2027-01-03')).status, 200); assert.equal(await due(), '2027-01-03T15:00:00.000Z'); assert.deepEqual(await cfg(), { ...was, readyOn: '2027-01-03' });
+  assert.equal((await asReviews('/products')).body.products.find((p: { id: number }) => p.id === 1).readyOn, '2027-01-03');
+  assert.equal((await set('2027-02-31')).status, 400);
+  assert.equal((await set(null)).status, 200); assert.deepEqual(await cfg(), was);
+});

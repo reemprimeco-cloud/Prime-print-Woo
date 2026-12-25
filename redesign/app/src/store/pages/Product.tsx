@@ -180,6 +180,8 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
 
   // the ways to give the design that this product offers (back office › Customer design)
   const modes = ([p.upload !== false && 'upload', p.designer && 'designer', p.later !== false && 'later'].filter(Boolean)) as CartLine['artwork']['kind'][];
+  // a pre-order says its day for as long as that is later than the usual working days
+  const readyDay = p.readyOn && Date.parse(`${p.readyOn}T18:00:00+03:00`) > Date.now() + p.turnaround * 86400_000 ? new Date(`${p.readyOn}T12:00:00Z`).toLocaleDateString(lang === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long' }) : '';
   const ready = readyDesign(p, sel as Record<string, string>);   // one of our own designs was chosen
   const noFile = ready || (single && !p.allowArtwork) || !!p.readyMade || !modes.length;   // ready-made designs are bought as they are
   // the size the designer works at: the sticker / die-cut calculator's width, height (cm) and shape
@@ -254,7 +256,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           {saleNote}
           <p className="lead muted">{tx(p.short)}</p>
           <ul className="pdp-meta">
-            {kind !== 'digital' && <li><Clock size={16} />{p.proof ? t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`)  : noFile ? t(`Ready within ${p.turnaround} working days`, `جاهز خلال ${p.turnaround} أيام عمل`) : t(`Ready ${p.turnaround} working days after we check your file`, `جاهز خلال ${p.turnaround} أيام عمل من مراجعة ملفك`)}</li>}
+            {kind !== 'digital' && <li><Clock size={16} />{readyDay ? t(`Pre-order: ready by ${readyDay}`, `طلب مسبق: جاهز بتاريخ ${readyDay}`) : p.proof ? t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`)  : noFile ? t(`Ready within ${p.turnaround} working days`, `جاهز خلال ${p.turnaround} أيام عمل`) : t(`Ready ${p.turnaround} working days after we check your file`, `جاهز خلال ${p.turnaround} أيام عمل من مراجعة ملفك`)}</li>}
             {kind === 'digital' ? <li><FileDown size={16} />{t('Download right after payment', 'تحميل مباشرة بعد الدفع')}</li> : <li><Truck size={16} />{t('Delivery anywhere in Kuwait, or pick up', 'توصيل لكل مناطق الكويت، أو استلام من المحل')}</li>}
           </ul>
 
