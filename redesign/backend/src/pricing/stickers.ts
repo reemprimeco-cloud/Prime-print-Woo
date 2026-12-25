@@ -1,5 +1,5 @@
 import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
-import { isSetSize, nestSet, nestPp, PAPER_SHEET, PP_RATES, stepTotal, UV_ROLL, type SheetSteps } from './geometry.ts';
+import { curveTotal, isSetSize, nestSet, nestPp, PAPER_SHEET, PP_RATES, stepTotal, UV_ROLL, type SetSize, type SheetSteps, type UnitCurve } from './geometry.ts';
 
 /**
  * Ported from the live theme's inc/paper-sticker-calculator.php, inc/pp-sticker-calculator.php and
@@ -25,9 +25,12 @@ export const PAPER_STICKER: PaperStickerConfig = {
 export type PpStickerConfig = {
   /** one small sheet, 91.4 × 40 cm, and one large, 91.4 × 120 cm */ pricePerSheet: number; pricePerBig: number; lamination: number; laminationBig: number;
   bulkQty: number; bulkPct: number; largeOrderQty: number;
+  /** ready sheets sold at a price each instead of by the cutter sheet, and the least an order of them costs */ setUnit: Partial<Record<SetSize, UnitCurve>>; setMin: number;
 };
 export const PP_STICKER: PpStickerConfig = {
-  pricePerSheet: PP_RATES.small, pricePerBig: PP_RATES.big, lamination: 0.5, laminationBig: 0.7, bulkQty: PP_RATES.bulkQty, bulkPct: PP_RATES.bulkPct, largeOrderQty: 1000,
+  pricePerSheet: PP_RATES.small, pricePerBig: PP_RATES.big, lamination: 0.5, laminationBig: 0.7, bulkQty: PP_RATES.bulkQty, bulkPct: PP_RATES.bulkPct,
+  setUnit: { A5: [[1, 0.5], [100, 0.35], [500, 0.25]] }, setMin: 5,   // Reem, December 2026
+  largeOrderQty: 1000,
 };
 export type UvDtfConfig = {
   rollW: number; filmPerCm: number; inkPerCm: number; shippingPerCm: number; fixedPerCm: number;
@@ -74,7 +77,7 @@ export function pricePaperSticker(p: CatalogProduct, input: LineInput): PricedLi
 export function pricePpSticker(p: CatalogProduct, input: LineInput): PricedLine {
   const c = cfg(p, PP_STICKER), i = inputs(input, 'pp_sticker'), n = nestPp(i.w, i.h, i.qty, { small: c.pricePerSheet, big: c.pricePerBig, bulkQty: c.bulkQty, bulkPct: c.bulkPct });
   if (!n.pp) throw new PricingError('BAD_SIZE', 'That size is bigger than our largest sheet (80 × 109 cm to print). Try a smaller sticker, or ask for a custom quote.', 'size');
-  const { big, small, base, discount } = n.pp, pieces = n.slots, sheets = big + small;
+  const set = input.sticker?.set, curve = set && c.setUnit[set], { big, small } = n.pp, base = curve ? curveTotal(curve, i.qty, c.setMin) : n.pp.base, discount = curve ? 0 : n.pp.discount, pieces = n.slots, sheets = big + small;
   const lamination = i.lamination ? big * c.laminationBig + small * c.lamination : 0;
   const total = kwd(base - discount + lamination);
   // Above the reference's "large order" size the live site shows a notice, not a block: same here.

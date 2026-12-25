@@ -123,6 +123,14 @@ export function nestSet(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf', size: 
   return better ? { ...side, rotated: true } : { ...up, rotated: false };
 }
 
+/** A price for each ready sheet that falls with the quantity: [from this many, KWD each], in a straight line from one point to the next and level after the last. */
+export type UnitCurve = readonly (readonly [number, number])[];
+export function curveTotal(c: UnitCurve, qty: number, least: number): number {
+  let i = 0; while (i < c.length - 1 && qty >= c[i + 1][0]) i++;
+  const [q0, p0] = c[i], next = c[i + 1], each = next ? p0 + (next[1] - p0) * (Math.max(q0, qty) - q0) / (next[0] - q0) : p0;
+  return Math.max(least, Math.round(each * qty * 20) / 20);   // to the nearest 50 fils
+}
+
 /** A price that falls with every printing sheet: the first costs `first`, each one after it `step` less, down to `min`, where it stays. */
 export type SheetSteps = { first: number; step: number; min: number };
 export const nthSheet = (s: SheetSteps, n: number) => Math.round(Math.max(s.min, s.first - s.step * (n - 1)) * 1000) / 1000;

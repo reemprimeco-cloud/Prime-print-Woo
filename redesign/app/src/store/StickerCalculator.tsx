@@ -4,7 +4,7 @@ import { AlertCircle, Layers, Ruler } from 'lucide-react';
 import { img } from '../shared/data';
 import { useLang, useMoney } from '../shared/i18n';
 import { isSetSize, nestSet, PP_BIG, PP_SHEET, nestSticker, SET_SIZES, setSize, type Nesting, type SetLay, type SetSize } from '../../../backend/src/pricing/geometry.ts';
-import { DIECUT_MIN_QTY, nextSheet, PAPER_STEPS, previewPrice, sameTotal, type CalcModel } from './previewPricing';
+import { DIECUT_MIN_QTY, nextSheet, PAPER_STEPS, previewPrice, sameTotal, setCurve, type CalcModel } from './previewPricing';
 import type { SheetList } from '../../../backend/src/pricing/cardPrice.ts';
 import { Num } from './BagCalculator';
 import Visual from './Visual';
@@ -143,6 +143,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
 
   const steps = !!set_ && model === 'paper_sticker';   // each extra printing sheet costs less than the one before
   const d = res.ok ? res.d : {};
+  const each = model === 'pp_sticker' && !!set_ && !!setCurve(set_);   // a price for each sheet, falling with the quantity
   const next = nextSheet(Number(d.sheets) || 1, i.extra);
   const perSheet = d.sheetPrice !== undefined ? Number(d.sheetPrice) : Number(d.baseCost) / Number(d.sheets);
   const rows: StickerResult['rows'] = res.ok ? (uv ? [
@@ -158,6 +159,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
     { l: t('Minimum order applies', 'يُطبَّق الحد الأدنى للطلب'), v: money(5) },
   ] : [
     // lamination has no price of its own on the page: it is part of the amount for the sheets
+    d.each ? { l: `${i.qty.toLocaleString('en-US')} × ${set_}`, v: money(res.total) } :
     d.big !== undefined ? { l: [Number(d.big) > 0 && t(`${d.big} large sheet(s)`, `${d.big} شيت كبير`), Number(d.small) > 0 && t(`${d.small} small sheet(s)`, `${d.small} شيت صغير`)].filter(Boolean).join(' + '), v: money(res.total + Number(d.discount ?? 0)) } :
     steps || i.extra ? { l: set_ ? t(`${d.sheets} printing sheet(s)`, `${d.sheets} شيت طباعة`) : t(`${d.sheets} sheet(s)`, `${d.sheets} شيت`), v: money(res.total + Number(d.discount ?? 0)) } :
     { l: t(set_ ? `${d.sheets} printing sheet(s) × ${money(perSheet)}` : `${d.sheets} sheet(s) × ${money(perSheet)}`, set_ ? `${d.sheets} شيت طباعة × ${money(perSheet)}` : `${d.sheets} شيت × ${money(perSheet)}`), v: money(Number(d.sheetSum ?? d.baseCost)) },
@@ -176,7 +178,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
     ? t(`${nest.cols} across, ${nest.rows} rows, ${nest.sheetH} cm of film on a ${nest.sheetW} cm roll`, `${nest.cols} بالعرض، ${nest.rows} صفوف، ${nest.sheetH} سم من الفيلم على رول ${nest.sheetW} سم`)
     : t(`${nest.slots} per sheet on a ${nest.sheetW} by ${nest.sheetH} cm sheet`, `${nest.slots} في الشيت الواحد على شيت ${nest.sheetW} × ${nest.sheetH} سم`);
   const one = set_ ? fill(set_, 1) : 0;
-  const qtyChips = set_ ? [1, 2, 5, 10].map(n => n * one) : uv ? [1, 10, 50, 100, 500] : die ? [50, 100, 250, 500, 1000] : [50, 100, 500, 1000];
+  const qtyChips = each ? [10, 25, 50, 100, 500] : set_ ? [1, 2, 5, 10].map(n => n * one) : uv ? [1, 10, 50, 100, 500] : die ? [50, 100, 250, 500, 1000] : [50, 100, 500, 1000];
   const step = set_ || uv ? 1 : 10;
   const orig = { w: lastGood.w, h: lastGood.h };
 
@@ -244,6 +246,9 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
         {steps && res.ok && <p className="hint">{next.price > next.min
           ? t(`Print more, pay less: the next printing sheet is ${money(next.price)}, and each one after it costs ${money(PAPER_STEPS.step)} less, down to ${money(next.min)}.`, `كلما زاد العدد قلّ السعر: شيت الطباعة التالي بـ ${money(next.price)}، وكل شيت بعده أقل بـ ${money(PAPER_STEPS.step)} حتى يصل إلى ${money(next.min)}.`)
           : t(`Every extra printing sheet is now ${money(next.min)}.`, `كل شيت طباعة إضافي الآن بـ ${money(next.min)} فقط.`)}</p>}
+        {each && <p className="hint">{(c => { const last = c[c.length - 1], mid = c.find(x => x[0] > i.qty); return mid
+          ? t(`The more you print, the less each costs: ${money(mid[1])} each from ${mid[0]}${mid === last ? '' : `, and ${money(last[1])} each from ${last[0]}`}.`, `كلما زاد العدد قلّ سعر الحبة: ${money(mid[1])} للحبة عند ${mid[0]}${mid === last ? '' : `، و${money(last[1])} للحبة عند ${last[0]}`}.`)
+          : t(`Lowest price: ${money(last[1])} each.`, `أقل سعر: ${money(last[1])} للحبة.`); })(setCurve(set_ as SetSize)!)}</p>}
         {!die && !(set_ && uv) && (
           <label className="check-row">
             <input type="checkbox" checked={i.extra} onChange={e => set({ extra: e.target.checked })} />
@@ -264,7 +269,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
             : set_ ? <>{t(`One printing sheet fits ${nest.slots} × ${set_}`, `شيت الطباعة يتسع لـ ${nest.slots} × ${set_}`)} · <b className="num">{nest.sheets}</b> {t(nest.sheets === 1 ? 'printing sheet' : 'printing sheets', 'شيت طباعة')} <span className="muted">({nest.sheetW} × {nest.sheetH} {t('cm', 'سم')})</span></>
             : <><b className="num">{nest.slots}</b> {t('per sheet', 'في الشيت')} · <b className="num">{nest.sheets}</b> {nest.sheets === 1 ? t('sheet', 'شيت') : t('sheets', 'شيتات')} <span className="muted">({t(`usable area ${nest.sheetW} × ${nest.sheetH} cm`, `منطقة الطباعة ${nest.sheetW} × ${nest.sheetH} سم`)})</span></>}
         </p>
-        {!!nest.pp?.big && <small className="muted">{t('We moved you to the large sheet: it costs less for this size and quantity.', 'نقلناك إلى الشيت الكبير لأنه أوفر لهذا المقاس وهذه الكمية.')}</small>}
+        {!!nest.pp?.big && !each && <small className="muted">{t('We moved you to the large sheet: it costs less for this size and quantity.', 'نقلناك إلى الشيت الكبير لأنه أوفر لهذا المقاس وهذه الكمية.')}</small>}
         {nest.rotated && !set_ && <small className="muted">{t('Turned 90° because more of them fit on the sheet.', 'مُدارة 90° ليتسع الشيت لعدد أكبر.')}</small>}
         {nest.kind === 'sheet' && nest.sheets > 1 && <small className="muted">{t('Showing the first sheet. The rest are laid out the same way.', 'نعرض الشيت الأول، وباقي الشيتات بنفس التوزيع.')}</small>}
         {nest.kind === 'roll' && nest.sheetH > nest.sheetW * 3 && <small className="muted">{t('Showing the start of the roll.', 'نعرض بداية الرول.')}</small>}

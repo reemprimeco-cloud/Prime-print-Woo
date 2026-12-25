@@ -5,7 +5,7 @@
  */
 import { SELL } from './previewPricing.generated.ts';
 import { priceSheets, type SheetList } from '../../../backend/src/pricing/cardPrice.ts';
-import { diecutFit, nestSet, nestSticker, nthSheet, stepTotal, type SetLay, type SetSize } from '../../../backend/src/pricing/geometry.ts';
+import { curveTotal, diecutFit, nestSet, nestSticker, nthSheet, stepTotal, type SetLay, type SetSize, type UnitCurve } from '../../../backend/src/pricing/geometry.ts';
 
 export type CalcModel = 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards';
 export type CalcInput = { w: number; h: number; qty: number; extra?: boolean; sides?: 'single' | 'double'; lamination?: '' | 'matt' | 'gloss'; list?: SheetList; /** each piece is a ready sheet with a group of stickers */ set?: SetSize; /** UV DTF sheets: standing or lying, when chosen */ lay?: SetLay };
@@ -13,6 +13,8 @@ export type CalcOut = { ok: true; total: number; unit: number; d: Record<string,
 
 const kwd = (n: number) => Math.round(n * 1000) / 1000;
 export const DIECUT_MIN_QTY = SELL.diecut.minQty;
+/** PP sheets sold at a price each (A5). */
+export const setCurve = (size: SetSize) => (SELL.pp.setUnit as Partial<Record<SetSize, UnitCurve>>)[size];
 /** Ready paper sheets: the price of each printing sheet falls (see stepTotal). */
 export const PAPER_STEPS = SELL.paper.setSteps;
 /** What the next printing sheet costs, and the lowest it gets, with lamination in it when chosen. */
@@ -20,6 +22,7 @@ export const nextSheet = (sheets: number, lamination: boolean) => { const l = la
 
 export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
   const set = i.set && model !== 'diecut_cards' && Number.isInteger(i.qty) && i.qty >= 1 ? nestSet(model, i.set, i.qty, i.lay) : null;
+  const curve = model === 'pp_sticker' && i.set ? setCurve(i.set) : undefined;
   if (set) { const n = set; i = { w: n.w, h: n.h, qty: i.qty, extra: model !== 'uv_dtf' && i.extra }; }
   if (!(Number.isFinite(i.w) && i.w >= 0.1 && Number.isFinite(i.h) && i.h >= 0.1)) return { ok: false, code: 'SIZE' };
   if (!(Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 1_000_000)) return { ok: false, code: 'QTY' };
@@ -56,16 +59,16 @@ export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
     const total = kwd(Math.max(raw, SELL.paper.minOrder));
     return { ok: true, total, unit: total / i.qty, d: { minApplied: raw < SELL.paper.minOrder, sheets: n.sheets, sheetPrice: set ? kwd(sum / n.sheets) : price, sheetSum: kwd(sum), lamination: kwd(lam) } };
   }
-  const { big, small, base, discount } = n.pp!;
+  const { big, small } = n.pp!, base = curve ? curveTotal(curve, i.qty, SELL.pp.setMin) : n.pp!.base, discount = curve ? 0 : n.pp!.discount;
   const lam = i.extra ? big * SELL.pp.laminationBig + small * SELL.pp.lamination : 0;
   const total = kwd(base - discount + lam);
-  return { ok: true, total, unit: total / i.qty, d: { sheets: n.sheets, big, small, baseCost: kwd(base), discount: kwd(discount), lamination: kwd(lam), large: i.qty > SELL.pp.largeOrderQty } };
+  return { ok: true, total, unit: total / i.qty, d: { sheets: n.sheets, ...(curve ? { each: true } : { big, small }), baseCost: kwd(base), discount: kwd(discount), lamination: kwd(lam), large: i.qty > SELL.pp.largeOrderQty } };
 }
 
 /** The most sheets that cost the same as `qty` of them (the free places on the printing sheet, or the film already paid for). */
 export function sameTotal(model: CalcModel, i: CalcInput): number {
   const first = previewPrice(model, i); if (!first.ok) return i.qty;
-  if (model === 'paper_sticker' || model === 'pp_sticker') return (i.set ? nestSet(model, i.set, i.qty) : nestSticker(model, i.w, i.h, i.qty)).room ?? i.qty;   // the free places on the sheets
+  if (model === 'paper_sticker' || (model === 'pp_sticker' && !(i.set && setCurve(i.set)))) return (i.set ? nestSet(model, i.set, i.qty) : nestSticker(model, i.w, i.h, i.qty)).room ?? i.qty;   // the free places on the sheets
   let q = i.qty;
   for (let k = 0; k < 60; k++) { const n = previewPrice(model, { ...i, qty: q + 1 }); if (!n.ok || Math.abs(n.total - first.total) > .0005) break; q++; }
   return q;
