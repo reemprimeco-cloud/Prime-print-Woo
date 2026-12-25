@@ -45,7 +45,7 @@ export function AreaChart({ values, labels, money = true, height = 220, label }:
   const step = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor(iw / 64))));   // as many date labels as fit, about 64 px apart
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    let px = (e.clientX - r.left - pad.l) / iw;
+    let px = ((e.clientX - r.left) * (w / (r.width || w)) - pad.l) / iw;   // the page may be drawn smaller (see the end of admin.css)
     if (rtl) px = 1 - px;
     setHover(Math.max(0, Math.min(values.length - 1, Math.round(px * (values.length - 1)))));
   };

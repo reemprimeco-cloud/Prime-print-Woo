@@ -732,3 +732,14 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .prf { display: flex; gap: 16px; align-items: flex-start; } .prf img { width: 150px; max-height: 190px; object-fit: contain; border-radius: 10px; border: 1px solid var(--line, #d9e0e8); background: #fff; flex: none; } .prf > div { display: grid; gap: 6px; min-width: 0; } .prf p { margin: 0; } @media (max-width: 480px) { .prf { flex-direction: column; } .prf img { width: 100%; } }
 .qt-list { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-items: start; } .qt { display: grid; gap: 14px; } .qt p { margin: 0; } .qt-p { display: flex; gap: 14px; } .qt-p img { width: 60px; height: 60px; object-fit: cover; border-radius: 10px; flex: none; }
 .qt-m { white-space: pre-wrap; padding: 10px 14px; border-radius: 10px; background: rgba(120, 140, 170, .12); } .qt-c { display: flex; flex-wrap: wrap; gap: 6px 18px; } .qt-t b { font-size: 20px; } .qt-a { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* On a computer the back office is drawn at 90%, so more fits on the screen. Phones, tablets and printing keep the full size.
+   Heights and widths tied to the window are divided by the same number, so the sidebar and pages still fill it. */
+@media screen and (min-width: 1001px) and (pointer: fine) {
+  :root { --z: .9; }
+  body { zoom: var(--z); }
+  .shell, .login { min-height: calc(100vh / var(--z)); }
+  .side { height: calc(100dvh / var(--z)); }
+  .modal { top: calc(6vh / var(--z)); max-height: calc(88vh / var(--z)); }
+  .content { max-width: calc(1480px / var(--z)); }
+}
