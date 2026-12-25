@@ -16,7 +16,8 @@ export const DIECUT_MIN_QTY = SELL.diecut.minQty;
 export const EXTRA_PRICE = { paper_sticker: SELL.paper.lamination, pp_sticker: SELL.pp.lamination, uv_dtf: 0, diecut_cards: 0.05 } as const;
 
 export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
-  if (i.set && model !== 'diecut_cards' && Number.isInteger(i.qty) && i.qty >= 1) { const n = nestSet(model, i.set, i.qty); i = { w: n.w, h: n.h, qty: i.qty, extra: model !== 'uv_dtf' && i.extra }; }
+  const set = i.set && model !== 'diecut_cards' && Number.isInteger(i.qty) && i.qty >= 1 ? nestSet(model, i.set, i.qty) : null;
+  if (set) { const n = set; i = { w: n.w, h: n.h, qty: i.qty, extra: model !== 'uv_dtf' && i.extra }; }
   if (!(Number.isFinite(i.w) && i.w >= 0.1 && Number.isFinite(i.h) && i.h >= 0.1)) return { ok: false, code: 'SIZE' };
   if (!(Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 1_000_000)) return { ok: false, code: 'QTY' };
   if (model === 'uv_dtf') {
@@ -42,7 +43,7 @@ export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
     const total = kwd(Math.max(raw, SELL.diecut.minPrice));
     return { ok: true, total, unit: total / i.qty, d: { sheets, minApplied: raw < SELL.diecut.minPrice } };
   }
-  const n = nestSticker(model, i.w, i.h, i.qty);
+  const n = set ?? nestSticker(model, i.w, i.h, i.qty);
   if (!n.fits) return { ok: false, code: 'TOO_BIG' };
   if (model === 'paper_sticker') {
     const price = SELL.paper.tiers.find(t => n.sheets >= t.min && n.sheets <= t.max)?.price ?? SELL.paper.above;

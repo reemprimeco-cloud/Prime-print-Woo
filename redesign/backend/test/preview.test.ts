@@ -29,7 +29,7 @@ test('sticker sheets (A4, A5, A6): the browser and the server agree; as many as 
     assert.ok(o.ok); assert.equal((o as { total: number }).total, s.total, `${model} ${set} ${qty}`);
   }
   const per = (m: 'paper_sticker' | 'pp_sticker') => (['A4', 'A5', 'A6'] as const).map(s => nestSet(m, s, 1).slots);
-  assert.deepEqual(per('paper_sticker'), [2, 4, 8]); assert.deepEqual(per('pp_sticker'), [3, 6, 14]);
+  assert.deepEqual(per('paper_sticker'), [3, 6, 12]); assert.deepEqual(per('pp_sticker'), [3, 6, 14]);
   assert.equal(pricePpSticker(p, { productId: 1, qty: 6, sticker: { w: 0, h: 0, set: 'A5' } } as never).total, 5); assert.equal(pricePpSticker(p, { productId: 1, qty: 7, sticker: { w: 0, h: 0, set: 'A5' } } as never).total, 10);
   assert.throws(() => pricePpSticker(p, { productId: 1, qty: 1, sticker: { w: 1, h: 1, set: 'A0' } } as never));
 });

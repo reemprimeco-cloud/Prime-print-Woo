@@ -3,7 +3,7 @@
  * same layout as the price and the customer's preview, so it also covers orders placed before this existed. For staff only; no costs.
  */
 import { bleedFor, cardLayout } from './print/cardLayout.ts';
-import { DIECUT_SHEET, PAPER_SHEET, PP_SHEET, UV_ROLL, isSetSize, nestSet, nestSticker } from './pricing/geometry.ts';
+import { DIECUT_SHEET, PAPER_SET_SHEET, PAPER_SHEET, PP_SHEET, UV_ROLL, isSetSize, nestSet, nestSticker } from './pricing/geometry.ts';
 
 type Two = { en: string; ar: string };
 export type ProductionInfo = {
@@ -33,7 +33,7 @@ export function productionInfo(model: string | null, config: unknown, qty: numbe
   }
   const set = c.sticker?.set, n = isSetSize(set) ? nestSet(model as 'uv_dtf', set, qty) : nestSticker(model as 'uv_dtf', w, h, qty);
   if (!n.fits) return null;
-  const material = MATERIAL[model]!;
+  const material = isSetSize(set) && model === 'paper_sticker' ? { en: `Paper sticker sheets, ${PAPER_SET_SHEET.fullW} × ${PAPER_SET_SHEET.fullH} cm`, ar: `شيتات ملصق ورقي ${PAPER_SET_SHEET.fullW} × ${PAPER_SET_SHEET.fullH} سم` } : MATERIAL[model]!;
   if (n.kind === 'roll') return { kind: 'film', filmCm: n.sheetH, sheets: 0, across: n.cols, rows: n.rows, perSheet: 0, material,
     text: { en: `Film length ${n.sheetH} cm · ${n.cols} across × ${n.rows} rows on the ${n.sheetW} cm roll`, ar: `طول الفيلم ${n.sheetH} سم · ${n.cols} بالعرض × ${n.rows} صفوف على رول ${n.sheetW} سم` } };
   return { kind: 'sheet', filmCm: 0, sheets: n.sheets, across: n.cols, rows: n.rows, perSheet: n.slots, material,

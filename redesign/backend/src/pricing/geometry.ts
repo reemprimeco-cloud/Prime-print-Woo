@@ -6,6 +6,8 @@
 import { bleedFor, cardLayout } from '../print/cardLayout.ts';
 
 export const PAPER_SHEET = { w: 26, h: 62, spacing: 0.2 };   // usable printing area, cm
+/** Paper stickers ordered as ready sheets (A4, A5, A6) use the whole 33 × 70 cm sheet, with 1 cm kept free on every side (Reem, December 2026). Single pieces keep the area above. */
+export const PAPER_SET_SHEET = { w: 31, h: 68, fullW: 33, fullH: 70 };
 export const PP_SHEET = { w: 82, h: 32, spacing: 0.2 };
 export const UV_ROLL = { w: 60, spacing: 0.5 };               // roll width, cm
 export const DIECUT_SHEET = { w: 31, h: 46, gap: 0.3, fullW: 33, fullH: 48 };   // printable area of the 33 × 48 sheet (1 cm margin), cm
@@ -69,7 +71,13 @@ export const isSetSize = (v: unknown): v is SetSize => v === 'A4' || v === 'A5' 
 
 /** How the customer's sheets sit on the printing sheet or the roll: standing or lying, whichever needs fewer printing sheets (or less film) for this quantity. */
 export function nestSet(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf', size: SetSize, qty: number): Nesting {
-  const s = SET_SIZES[size], up = nestSticker(model, s.w, s.h, qty), side = nestSticker(model, s.h, s.w, qty);
+  const s = SET_SIZES[size], k = PAPER_SET_SHEET, q = Math.max(1, Math.floor(qty) || 1);
+  const lay = (w: number, h: number): Nesting => {
+    if (model !== 'paper_sticker') return nestSticker(model, w, h, q);
+    const cols = Math.floor(k.w / (w + PAPER_SHEET.spacing)), rows = Math.floor(k.h / (h + PAPER_SHEET.spacing)), slots = cols * rows;
+    return { kind: 'sheet', fits: slots >= 1, w, h, spacing: PAPER_SHEET.spacing, qty: q, sheetW: k.fullW, sheetH: k.fullH, cols, rows, slots, sheets: slots ? Math.ceil(q / slots) : 0 };
+  };
+  const up = lay(s.w, s.h), side = lay(s.h, s.w);
   if (!side.fits) return { ...up, rotated: false };
   if (!up.fits) return { ...side, rotated: true };
   const better = up.kind === 'roll' ? side.sheetH < up.sheetH : side.slots > up.slots;

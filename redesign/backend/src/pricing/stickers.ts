@@ -39,15 +39,15 @@ export const UV_DTF: UvDtfConfig = {
 const MAX_QTY = 1_000_000;   // server-side sanity limit, not part of the live formulas
 
 function inputs(input: LineInput, model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf') {
-  let s = input.sticker;
+  let s = input.sticker, slots: number | undefined;
   if (!s) throw new PricingError('BAD_SIZE', 'Size is required', 'sticker');
   if (s.set !== undefined) {   // a sheet with a group of stickers: priced as one piece of that size, laid the way that fits most. Cutting is part of it.
     if (!isSetSize(s.set)) throw new PricingError('BAD_SIZE', 'Choose the sheet size', 'size');
-    const n = nestSet(model, s.set, input.qty); s = { w: n.w, h: n.h, lamination: s.lamination };
+    const n = nestSet(model, s.set, input.qty); slots = n.slots; s = { w: n.w, h: n.h, lamination: s.lamination };
   }
   if (!(Number.isFinite(s.w) && s.w >= 0.1) || !(Number.isFinite(s.h) && s.h >= 0.1)) throw new PricingError('BAD_SIZE', 'Enter a width and height of at least 0.1 cm', 'size');
   if (!Number.isInteger(input.qty) || input.qty < 1 || input.qty > MAX_QTY) throw new PricingError('BAD_QTY', 'Enter how many pieces you need', 'qty');
-  return { w: s.w, h: s.h, qty: input.qty, lamination: !!s.lamination, cutting: !!s.cutting, shape: s.shape };
+  return { w: s.w, h: s.h, qty: input.qty, lamination: !!s.lamination, cutting: !!s.cutting, shape: s.shape, slots };
 }
 const cfg = <T>(p: CatalogProduct, base: T): T => ({ ...base, ...(p.pricingConfig as Partial<T>) });
 
@@ -57,7 +57,7 @@ const perSheet = (w: number, h: number, sw: number, sh: number, sp: number) =>
 
 export function pricePaperSticker(p: CatalogProduct, input: LineInput): PricedLine {
   const c = cfg(p, PAPER_STICKER), i = inputs(input, 'paper_sticker');
-  const pieces = perSheet(i.w, i.h, c.sheetW, c.sheetH, c.spacing);
+  const pieces = i.slots ?? perSheet(i.w, i.h, c.sheetW, c.sheetH, c.spacing);
   if (pieces < 1) throw new PricingError('BAD_SIZE', `That size is bigger than the printing area (${c.sheetW} × ${c.sheetH} cm). Try a smaller sticker, or ask for a custom quote.`, 'size');
   const sheets = Math.ceil(i.qty / pieces);
   const sheetPrice = c.tiers.find(t => sheets >= t.min && sheets <= t.max)?.price ?? c.tierAbove;
@@ -70,7 +70,7 @@ export function pricePaperSticker(p: CatalogProduct, input: LineInput): PricedLi
 
 export function pricePpSticker(p: CatalogProduct, input: LineInput): PricedLine {
   const c = cfg(p, PP_STICKER), i = inputs(input, 'pp_sticker');
-  const pieces = perSheet(i.w, i.h, c.sheetW, c.sheetH, c.spacing);
+  const pieces = i.slots ?? perSheet(i.w, i.h, c.sheetW, c.sheetH, c.spacing);
   if (pieces < 1) throw new PricingError('BAD_SIZE', `That size is bigger than the printing area (${c.sheetW} × ${c.sheetH} cm). Try a smaller sticker, or ask for a custom quote.`, 'size');
   const sheets = Math.ceil(i.qty / pieces);
   const base = sheets * c.pricePerSheet;
