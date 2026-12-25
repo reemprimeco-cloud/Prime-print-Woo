@@ -33,27 +33,11 @@ export const SELL = {
     }
   },
   "pp": {
-    "laminationBig": 0.7,
-    "setUnit": {
-      "A5": [
-        [
-          1,
-          0.5
-        ],
-        [
-          100,
-          0.35
-        ],
-        [
-          500,
-          0.25
-        ]
-      ]
-    },
-    "setMin": 5,
-    "bulkQty": 10,
-    "bulkPct": 0.1,
-    "lamination": 0.5,
+    "lamination": 0.32,
+    "laminationBig": 0.96,
+    "setLamination": 0.256,
+    "setLaminationBig": 0.768,
+    "minOrder": 5,
     "largeOrderQty": 1000
   },
   "uv": {

@@ -1,5 +1,5 @@
 import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
-import { curveTotal, isSetSize, nestSet, nestPp, PAPER_SHEET, PP_RATES, stepTotal, UV_ROLL, type SetSize, type SheetSteps, type UnitCurve } from './geometry.ts';
+import { isSetSize, nestSet, nestPp, PAPER_SHEET, PP_RATES, PP_SET_RATES, stepTotal, UV_ROLL, type SheetSteps } from './geometry.ts';
 
 /**
  * Ported from the live theme's inc/paper-sticker-calculator.php, inc/pp-sticker-calculator.php and
@@ -23,15 +23,15 @@ export const PAPER_STICKER: PaperStickerConfig = {
   setSteps: { first: 5, step: 0.5, min: 1 },   // ready sheets (A4, A5, A6): 5 for the first printing sheet, half a dinar less for each one after it, down to 1 (Reem, December 2026)
 };
 export type PpStickerConfig = {
-  /** one small sheet, 91.4 × 40 cm, and one large, 91.4 × 120 cm */ pricePerSheet: number; pricePerBig: number; lamination: number; laminationBig: number;
-  bulkQty: number; bulkPct: number; largeOrderQty: number;
-  /** ready sheets sold at a price each instead of by the cutter sheet, and the least an order of them costs */ setUnit: Partial<Record<SetSize, UnitCurve>>; setMin: number;
+  /** lamination of one small and one large cutter sheet, for single stickers and for ready sheets */ lamination: number; laminationBig: number; setLamination: number; setLaminationBig: number;
+  /** the least an order costs */ minOrder: number; largeOrderQty: number;
 };
-export const PP_STICKER: PpStickerConfig = {
-  pricePerSheet: PP_RATES.small, pricePerBig: PP_RATES.big, lamination: 0.5, laminationBig: 0.7, bulkQty: PP_RATES.bulkQty, bulkPct: PP_RATES.bulkPct,
-  setUnit: { A5: [[1, 0.5], [100, 0.35], [500, 0.25]] }, setMin: 5,   // Reem, December 2026
-  largeOrderQty: 1000,
-};
+export const PP_STICKER: PpStickerConfig = { lamination: 0.32, laminationBig: 0.96, setLamination: 0.256, setLaminationBig: 0.768, minOrder: 5, largeOrderQty: 1000 };
+/** The shop's TX-3100 calculator (KWD): PP and lamination by the metre of roll, ink by the cutter sheet, two minutes of cutting. Costs: never sent to the browser. */
+export const PP_COST = { materialPerM: 0.53, laminationPerM: 0.32, inkPerSheet: 0.65, cutMinutes: 2, cutPerHour: 465 / (26 * 8), markup: { piece: 1.5, set: 1 } };
+export const ppSell = (kind: 'piece' | 'set', metres: number, k = PP_COST) => ({
+  sheet: (metres * k.materialPerM + k.inkPerSheet + k.cutMinutes * k.cutPerHour / 60) * (1 + k.markup[kind]), lamination: metres * k.laminationPerM * (1 + k.markup[kind]),
+});
 export type UvDtfConfig = {
   rollW: number; filmPerCm: number; inkPerCm: number; shippingPerCm: number; fixedPerCm: number;
   margin: number; minOrder: number; spacing: number; cuttingPerPiece: number;
@@ -75,13 +75,13 @@ export function pricePaperSticker(p: CatalogProduct, input: LineInput): PricedLi
 }
 
 export function pricePpSticker(p: CatalogProduct, input: LineInput): PricedLine {
-  const c = cfg(p, PP_STICKER), i = inputs(input, 'pp_sticker'), n = nestPp(i.w, i.h, i.qty, { small: c.pricePerSheet, big: c.pricePerBig, bulkQty: c.bulkQty, bulkPct: c.bulkPct });
+  const c = cfg(p, PP_STICKER), i = inputs(input, 'pp_sticker'), set = !!input.sticker?.set, n = nestPp(i.w, i.h, i.qty, set ? PP_SET_RATES : PP_RATES);
   if (!n.pp) throw new PricingError('BAD_SIZE', 'That size is bigger than our largest sheet (80 × 109 cm to print). Try a smaller sticker, or ask for a custom quote.', 'size');
-  const set = input.sticker?.set, curve = set && c.setUnit[set], { big, small } = n.pp, base = curve ? curveTotal(curve, i.qty, c.setMin) : n.pp.base, discount = curve ? 0 : n.pp.discount, pieces = n.slots, sheets = big + small;
-  const lamination = i.lamination ? big * c.laminationBig + small * c.lamination : 0;
-  const total = kwd(base - discount + lamination);
+  const { big, small, base } = n.pp, pieces = n.slots, sheets = big + small;
+  const lamination = !i.lamination ? 0 : set ? big * c.setLaminationBig + small * c.setLamination : big * c.laminationBig + small * c.lamination, raw = base + lamination;
+  const total = Math.max(c.minOrder, kwd(Math.round(raw * 100) / 100));   // to 10 fils, like the calculator
   // Above the reference's "large order" size the live site shows a notice, not a block: same here.
-  return { productId: p.id, qty: i.qty, total, unit: total / i.qty, lines: [], detail: { piecesPerSheet: pieces, sheets, bigSheets: big, smallSheets: small, baseCost: kwd(base), discount: kwd(discount), laminationCost: kwd(lamination), largeOrder: i.qty > c.largeOrderQty, shape: i.shape } };
+  return { productId: p.id, qty: i.qty, total, unit: total / i.qty, lines: [], detail: { piecesPerSheet: pieces, sheets, bigSheets: big, smallSheets: small, baseCost: kwd(base), laminationCost: kwd(lamination), minApplied: raw < c.minOrder, largeOrder: i.qty > c.largeOrderQty, shape: i.shape } };
 }
 
 export function priceUvDtf(p: CatalogProduct, input: LineInput): PricedLine {

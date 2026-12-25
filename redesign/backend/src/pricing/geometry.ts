@@ -10,17 +10,21 @@ export const PAPER_SHEET = { w: 26, h: 62, spacing: 0.2 };   // usable printing 
 export const PAPER_SET_SHEET = { w: 31, h: 68, fullW: 33, fullH: 70 };
 export const PP_SHEET = { w: 82, h: 32, spacing: 0.2, label: '91.4 × 40' };
 export const PP_BIG = { w: 80.5, h: 109.1, spacing: 0.2, label: '91.4 × 120' };   // the large cutter sheet, inside its marks
-/** Selling prices of one PP sheet, KWD (Reem, December 2026): the small one 5, the large one 7, and 10% off from ten sheets of a kind. */
-export const PP_RATES = { small: 5, big: 7, bulkQty: 10, bulkPct: 0.1 };
+/**
+ * What one PP cutter sheet sells for, KWD, from the shop's TX-3100 calculator (Reem, December 2026): single stickers with 150% markup, ready sheets
+ * (A4, A5, A6) with 100%. Worked out from the costs in stickers.ts; a test keeps them equal.
+ */
+export const PP_RATES = { small: 2.341, big: 3.401 };
+export const PP_SET_RATES = { small: 1.873, big: 2.721 };
 export type PpRates = typeof PP_RATES;
 /** The cheapest way to print `qty` pieces: one small sheet when they fit on it, else large sheets, with one small sheet for the rest when that costs less. More pieces never cost less. */
-export function ppPlan(perSmall: number, perBig: number, qty: number, r: PpRates = PP_RATES): { big: number; small: number; base: number; discount: number } | null {
+export function ppPlan(perSmall: number, perBig: number, qty: number, r: PpRates = PP_RATES): { big: number; small: number; base: number } | null {
   if (perSmall < 1 && perBig < 1) return null;
-  const cost = (big: number, small: number) => { const off = (n: number, p: number) => (n >= r.bulkQty ? n * p * r.bulkPct : 0); return { big, small, base: big * r.big + small * r.small, discount: off(big, r.big) + off(small, r.small) }; };
+  const cost = (big: number, small: number) => ({ big, small, base: big * r.big + small * r.small });
   if (perBig < 1) return cost(0, Math.ceil(qty / perSmall));
   const all = Math.ceil(qty / perBig), ways = [cost(all, 0)];
   if (perSmall >= 1 && qty - (all - 1) * perBig <= perSmall) ways.push(cost(all - 1, 1));
-  return ways.sort((a, b) => (a.base - a.discount) - (b.base - b.discount) || a.big - b.big)[0];
+  return ways.sort((a, b) => a.base - b.base || a.big - b.big)[0];
 }
 export const UV_ROLL = { w: 60, spacing: 0.5, printW: 59 };   // roll width, cm; printW: what may be printed of it (1 cm safe margin), used for ready sheets
 export const DIECUT_SHEET = { w: 31, h: 46, gap: 0.3, fullW: 33, fullH: 48 };   // printable area of the 33 × 48 sheet (1 cm margin), cm
@@ -40,7 +44,7 @@ export type Nesting = {
   slots: number;      // cols × rows
   sheets: number;     // sheets needed (always 1 for a roll)
   /** how many pieces these sheets hold: up to so many cost the same */ room?: number;
-  /** PP: which sheets. The picture shows the large one when there is any. */ pp?: { big: number; small: number; perBig: number; perSmall: number; base: number; discount: number };
+  /** PP: which sheets. The picture shows the large one when there is any. */ pp?: { big: number; small: number; perBig: number; perSmall: number; base: number };
   rotated?: boolean;  // die-cut: the pieces are turned 90° because that fits more on the sheet (w and h above are already swapped)
 };
 
@@ -106,7 +110,7 @@ export type SetLay = 'up' | 'side';   // standing or lying along the roll, when 
 /** How the customer's sheets sit on the printing sheet or the roll: standing or lying, whichever needs fewer printing sheets (or less film) for this quantity. */
 export function nestSet(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf', size: SetSize, qty: number, turn?: SetLay): Nesting {
   const s = setSize(model, size), k = PAPER_SET_SHEET, q = Math.max(1, Math.floor(qty) || 1);
-  if (model === 'pp_sticker') return nestPp(s.w, s.h, q);
+  if (model === 'pp_sticker') return nestPp(s.w, s.h, q, PP_SET_RATES);
   const lay = (w: number, h: number): Nesting => {
     if (model === 'uv_dtf') {
       const sp = UV_ROLL.spacing, cols = Math.floor((UV_ROLL.printW + sp) / (w + sp) + 1e-9), rows = Math.ceil(q / cols);
@@ -121,14 +125,6 @@ export function nestSet(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf', size: 
   if (!up.fits) return { ...side, rotated: true };
   const better = up.kind === 'roll' ? side.sheetH < up.sheetH : side.slots > up.slots;
   return better ? { ...side, rotated: true } : { ...up, rotated: false };
-}
-
-/** A price for each ready sheet that falls with the quantity: [from this many, KWD each], in a straight line from one point to the next and level after the last. */
-export type UnitCurve = readonly (readonly [number, number])[];
-export function curveTotal(c: UnitCurve, qty: number, least: number): number {
-  let i = 0; while (i < c.length - 1 && qty >= c[i + 1][0]) i++;
-  const [q0, p0] = c[i], next = c[i + 1], each = next ? p0 + (next[1] - p0) * (Math.max(q0, qty) - q0) / (next[0] - q0) : p0;
-  return Math.max(least, Math.round(each * qty * 20) / 20);   // to the nearest 50 fils
 }
 
 /** A price that falls with every printing sheet: the first costs `first`, each one after it `step` less, down to `min`, where it stays. */

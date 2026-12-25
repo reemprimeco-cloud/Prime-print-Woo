@@ -31,12 +31,12 @@ test('paper stickers match the old calculator (size × quantity × lamination), 
   assert.deepEqual([at(1), at(50, true), at(85), at(85, true)], [5, 5, 6, 6.1]);   // one sheet: the minimum; two sheets: the sheet price
   assert.ok(r.priced > 250 && r.refused > 0, JSON.stringify(r));
 });
-test('PP stickers: one small sheet costs what it did; a bigger order goes on the large sheet (7 KWD) and never costs more than before, and more pieces never cost less', () => {
+test('PP stickers: one small sheet is the minimum order; a bigger order goes on the large sheet and never costs more than before, and more pieces never cost less', () => {
   const at = (w: number, h: number, qty: number, lamination = false) => priceLine(prod('pp_sticker'), { productId: 1, qty, sticker: { w, h, lamination } }); let same = 0, less = 0;
-  for (const x of gold.pp as Row[]) if (x.r.pieces_per_sheet >= 1) { const t = at(x.w, x.h, x.qty, !!x.lam).total, old = Number(x.r.total); assert.ok(t <= old, `${x.w}x${x.h} ${x.qty}: ${t} > ${old}`); if (x.r.sheets === 1) assert.equal(t, old); if (t === old) same++; else less++; }
-  assert.ok(same > 100 && less > 50, `${same} ${less}`);
+  for (const x of gold.pp as Row[]) if (x.r.pieces_per_sheet >= 1) { const t = at(x.w, x.h, x.qty, !!x.lam).total, old = Number(x.r.total); assert.ok(t <= old, `${x.w}x${x.h} ${x.qty}: ${t} > ${old}`); if (x.r.sheets === 1) assert.equal(t, 5); if (t === old) same++; else less++; }
+  assert.ok(same > 50 && less > 50, `${same} ${less}`);
   for (const [w, h] of [[10, 10], [25, 25], [21, 29.7], [60, 90]]) for (const lam of [false, true]) { let last = 0; for (let q = 1; q < 700; q++) { const t = at(w, h, q, lam).total; if (!lam) assert.ok(t >= last, `${w}x${h} ${q}`); last = t; } }
-  assert.deepEqual([at(25, 25, 3), at(25, 25, 4), at(25, 25, 99), at(25, 25, 100), at(60, 90, 1)].map(l => [l.total, l.detail!.bigSheets, l.detail!.smallSheets]), [[5, 0, 1], [7, 1, 0], [61, 8, 1], [63, 9, 0], [7, 1, 0]]);
+  assert.deepEqual([at(25, 25, 3), at(25, 25, 4), at(25, 25, 99), at(25, 25, 100), at(60, 90, 1)].map(l => [l.total, l.detail!.bigSheets, l.detail!.smallSheets]), [[5, 0, 1], [5, 1, 0], [29.55, 8, 1], [30.61, 9, 0], [5, 1, 0]]);
   assert.throws(() => at(90, 120, 1));
 });
 test('UV DTF matches the live calculator, with and without cutting', () => {

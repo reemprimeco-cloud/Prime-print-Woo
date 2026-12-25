@@ -30,10 +30,12 @@ test('sticker sheets (A4, A5, A6): the browser and the server agree; as many as 
   }
   const per = (m: 'paper_sticker' | 'pp_sticker') => (['A4', 'A5', 'A6'] as const).map(s => nestSet(m, s, 1).slots);
   assert.deepEqual(per('paper_sticker'), [3, 6, 12]); assert.deepEqual(per('pp_sticker'), [3, 6, 14]);
-  // A5 on PP has a price each: 0.500 falling to 0.350 at 100 and 0.250 from 500, an order never under 5, and more never costs less
-  const a5 = (qty: number) => pricePpSticker(p, { productId: 1, qty, sticker: { w: 0, h: 0, set: 'A5' } } as never).total;
-  assert.deepEqual([1, 10, 100, 300, 500, 1000].map(a5), [5, 5, 35, 90, 125, 250]); for (let q = 2; q < 1200; q++) assert.ok(a5(q) >= a5(q - 1), String(q));
-  assert.equal(pricePpSticker(p, { productId: 1, qty: 10, sticker: { w: 0, h: 0, set: 'A4' } } as never).total, 7);
+  // ready PP sheets: the shop's calculator with 100% markup (single stickers 150%), by the cutter sheet, an order never under 5
+  const { ppSell, PP_STICKER } = await import('../src/pricing/stickers.ts'), { PP_RATES, PP_SET_RATES } = await import('../src/pricing/geometry.ts'), r3 = (v: number) => Math.round(v * 1000) / 1000, L = PP_STICKER;
+  for (const [kind, rate, lam] of [['set', PP_SET_RATES, [L.setLamination, L.setLaminationBig]], ['piece', PP_RATES, [L.lamination, L.laminationBig]]] as const) { const a = ppSell(kind, 0.4), b = ppSell(kind, 1.2); assert.deepEqual([r3(a.sheet), r3(b.sheet), r3(a.lamination), r3(b.lamination)], [rate.small, rate.big, ...lam]); }
+  const pp = (set: string, qty: number, lamination = false) => pricePpSticker(p, { productId: 1, qty, sticker: { w: 0, h: 0, set, lamination } } as never).total;
+  assert.deepEqual([pp('A4', 25), pp('A4', 100), pp('A4', 500), pp('A5', 25), pp('A5', 100), pp('A5', 500), pp('A6', 100), pp('A6', 500), pp('A6', 100, true)], [8.16, 27.21, 136.05, 5, 10.88, 54.42, 5.44, 27.21, 6.98]);
+  for (const s of ['A4', 'A5', 'A6']) for (let q = 2; q < 900; q++) assert.ok(pp(s, q) >= pp(s, q - 1), `${s} ${q}`);
   // ready paper sheets: 5 for the first printing sheet, half a dinar less for each one after it, and 1 from the ninth on
   const paper = (sheets: number) => pricePaperSticker(p, { productId: 1, qty: sheets * 3, sticker: { w: 0, h: 0, set: 'A4' } } as never).total;
   assert.deepEqual([1, 2, 3, 4, 5, 8, 9, 10, 20].map(paper), [5, 9.5, 13.5, 17, 20, 26, 27, 28, 38]);

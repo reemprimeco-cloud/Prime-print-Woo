@@ -1,5 +1,5 @@
 /** Where the customer's ready sheets sit on the shop's own cutter sheets. Millimetres. Pure: the production text and the print files count the same. */
-import { nestSticker, ppGrids, ppPlan, SET_SIZES, type SetSize } from '../pricing/geometry.ts';
+import { nestSticker, ppGrids, ppPlan, PP_SET_RATES, SET_SIZES, type SetSize } from '../pricing/geometry.ts';
 
 export type CutterSheet = 'pp40' | 'pp120' | 'paper';
 export const SHEET_GAP = 4;   // mm between two customer sheets
@@ -19,7 +19,7 @@ export function fitCutter(sheet: CutterSheet, size: SetSize): Omit<CutterJob, 'c
 /** The sheets the customer paid for. Paper: 33 × 70. PP: large sheets, small ones, or both, as the price was worked out. */
 export function cutterJobs(model: 'paper_sticker' | 'pp_sticker', size: SetSize, qty: number): CutterJob[] {
   if (model === 'paper_sticker') { const f = fitCutter('paper', size); return [{ ...f, copies: Math.ceil(qty / f.per) }]; }
-  const s = fitCutter('pp40', size), b = fitCutter('pp120', size), p = ppPlan(s.per, b.per, qty)!;
+  const s = fitCutter('pp40', size), b = fitCutter('pp120', size), p = ppPlan(s.per, b.per, qty, PP_SET_RATES)!;
   return [...(p.big ? [{ ...b, copies: p.big }] : []), ...(p.small ? [{ ...s, copies: p.small }] : [])];
 }
 
