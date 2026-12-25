@@ -1134,3 +1134,5 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 @media (min-width: 1500px) { .pdp.bench { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 340px; gap: 24px 40px; } }
 /* what one pack holds and costs, under the quantity */
 .pack-line { margin: 10px 0 0; font-weight: 600; }
+/* the online design on the product page */
+.ds-pic { display: block; max-width: 100%; max-height: 260px; margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLang } from '../shared/i18n';
 
 /**
@@ -19,9 +19,9 @@ export type DesignSize = { template: 'sticker' | 'uvdtf'; wMm: number; hMm: numb
 export type DesignDone = { id: number; proofUrl: string; size: string };
 export const sizeKey = (s: DesignSize) => `${s.template}:${s.wMm}x${s.hMm}:${s.shape}`;
 
-export function DesignerModal({ productId, size, designId, order, onReady, onClose }: {
+export function DesignerModal({ productId, size, designId, order, onReady, onDraft, onClose }: {
   productId: number; size: DesignSize; designId?: number; order: { title: string; chips: string[]; total: string; note: string };
-  onReady: (d: DesignDone) => void; onClose: () => void;
+  onReady: (d: DesignDone) => void; /** saved but not approved yet */ onDraft: (d: DesignDone) => void; onClose: () => void;
 }) {
   const { t, lang } = useLang();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -34,6 +34,7 @@ export function DesignerModal({ productId, size, designId, order, onReady, onClo
       const m = e.data as { source?: string; type?: string; designId?: number; proofUrl?: string };
       if (m?.source !== 'binder-editor') return;
       if (m.type === 'design-ready' && Number.isInteger(m.designId)) onReady({ id: m.designId!, proofUrl: String(m.proofUrl ?? ''), size: sizeKey(size) });
+      if (m.type === 'draft' && Number.isInteger(m.designId)) onDraft({ id: m.designId!, proofUrl: '', size: sizeKey(size) });
       if (m.type === 'close') onClose();
     };
     addEventListener('message', on);
@@ -47,4 +48,18 @@ export function DesignerModal({ productId, size, designId, order, onReady, onClo
       <iframe ref={frame} src={`/designer/index.html?${q.toString()}`} title={t('Prime Designer', 'مصمم برايم')} allow="clipboard-write" />
     </div>
   );
+}
+
+/** The design as it will print, drawn by the print service. `turn` changes each time the customer comes back from the editor. Nothing shows if it cannot be drawn. */
+export function DesignPicture({ id, turn }: { id: number; turn: number }) {
+  const { t } = useLang();
+  const [url, setUrl] = useState<string | null | undefined>(undefined);   // undefined while it is drawn, null when there is none
+  useEffect(() => {
+    let off = false; setUrl(undefined);
+    fetch(`/designer-api/design/${id}/preview`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-binder-session': designerSession() }, body: '{}' })
+      .then(r => (r.ok ? r.json() : null)).then((j: { preview_url?: string } | null) => { if (!off) setUrl(j?.preview_url ?? null); }).catch(() => { if (!off) setUrl(null); });
+    return () => { off = true; };
+  }, [id, turn]);
+  if (url === null) return null;
+  return url ? <img className="ds-pic" src={url} alt={t('Your design', 'تصميمك')} onError={() => setUrl(null)} /> : <p className="muted small" role="status">{t('Drawing your design…', 'نجهّز صورة تصميمك…')}</p>;
 }

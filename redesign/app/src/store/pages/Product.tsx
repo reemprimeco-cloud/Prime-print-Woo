@@ -7,7 +7,7 @@ import { track } from '../../shared/track';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
 import { haptic } from '../nativeApp';
-import { DesignerModal, sizeKey, type DesignDone, type DesignSize } from '../designerHost';
+import { DesignerModal, DesignPicture, sizeKey, type DesignDone, type DesignSize } from '../designerHost';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload, Tag } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
 import { betterRun, byPiece, categories, defaultSelection, readyDesign, img, priceOf, products, type OptionValue, type Selection, fromPrice, onSale } from '../../shared/data';
@@ -102,10 +102,11 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const { add, showToast } = useStore();
   const p = products.find(x => x.slug === slug) ?? products.find(x => x.oldSlugs?.includes(slug)) ?? (slug === 'paper-bags' ? products.find(x => x.bag) : undefined) ?? products[0];
   const [sel, setSel] = useState<Selection>(() => defaultSelection(p));
-  useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setBigFile(null); setErr(''); setDesign(null); setDesigning(false); setLastPick(null); }, [p.id]);
+  useEffect(() => { setSel(defaultSelection(p)); setArt('upload'); setFile(null); setBigFile(null); setErr(''); setDesign(null); setDraft(null); setDesigning(false); setLastPick(null); }, [p.id]);
   // an earlier link of a renamed product (for example last year's agenda): show the current link in the address bar
   useEffect(() => { if (p.slug !== slug && p.oldSlugs?.includes(slug)) history.replaceState(history.state, '', `#/product/${p.slug}`); }, [p.slug, slug]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [design, setDesign] = useState<DesignDone | null>(null);   // Prime Designer: the approved design
+  const [draft, setDraft] = useState<DesignDone | null>(null), [turn, setTurn] = useState(0);   // saved in the editor but not approved; reopened where it was left
   const [designing, setDesigning] = useState(false);
   useEffect(() => { track('ViewContent', { content_ids: [String(p.id)], content_name: p.name.en, content_type: 'product', currency: 'KWD', value: fromPrice(p) }); }, [p.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [openOpt, setOpenOpt] = useState<string | null>(null);
@@ -193,6 +194,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   // the size the designer works at: the sticker / die-cut calculator's width, height (cm) and shape
   const dz = (st?.api?.sticker ?? st?.api?.diecut) as { w?: number; h?: number; shape?: string } | undefined;
   const designSize: DesignSize | null = dz && Number(dz.w) > 0 && Number(dz.h) > 0 ? { template: 'sticker', wMm: Math.round(Number(dz.w) * 100) / 10, hMm: Math.round(Number(dz.h) * 100) / 10, shape: String(dz.shape ?? 'rectangle') } : null;
+  const waiting = !!draft && !!designSize && draft.size === sizeKey(designSize) && !(design && design.size === draft.size);   // designed, still to be approved
   const designOk = !!design && !!designSize && design.size === sizeKey(designSize);   // a new size needs a new design
   const dc = st?.api?.diecut as { w?: number; h?: number; shape?: string; sides?: string; hole?: boolean } | undefined;
   const onePiece = (p.calc === 'paper_sticker' || p.calc === 'pp_sticker') && !setOf && !!dz && !!st?.valid;   // paper and PP stickers by the piece: shown on their shape with the cut line
@@ -213,6 +215,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
     }
     if (calc && st && !st.valid) { setErr(st.error); return; }
     if (isBag && bag && !bag.valid) { setErr(t('Check the bag size: it is outside the limits.', 'راجع مقاس الكيس، فهو خارج الحدود المسموحة.')); return; }
+    if (!canAdd && art === 'designer' && waiting) { setErr(''); setDesigning(true); return; }   // the button says "Approve your design"
     if (!canAdd) {
       setErr(onSheet ? sheetArt?.error ?? '' : onStand ? standArt?.error ?? '' : onCard || onBox ? cardArt?.error ?? '' : art === 'designer' ? t('Design it and approve it first, then add it to the cart.', 'صمّمه واعتمده أولاً، ثم أضفه إلى السلة.') : t('Upload your file first, or choose “Design it online” or “Send it later”.', 'ارفع ملفك أولاً، أو اختر «صمّمه أونلاين» أو «أرسله لاحقاً».'));
       window.setTimeout(() => document.getElementById(studio && art === 'upload' ? 'studio-err' : 'artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 60);
@@ -446,19 +449,20 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
                   <motion.div key="ds" className={`info-card ${designOk ? 'ok' : ''}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     {designOk ? <Check size={20} /> : <PenTool size={20} />}
                     <div>
-                      <b>{designOk ? t('Design approved', 'تم اعتماد التصميم') : design ? t('The size changed: design it again', 'تغيّر المقاس: صمّمه من جديد') : t('Design it, approve it, then add it to the cart', 'صمّمه، اعتمده، ثم أضفه إلى السلة')}</b>
-                      <p className="muted small">{designOk ? t('The print file is ready. Add it to the cart, or open the design to change it.', 'ملف الطباعة جاهز. أضفه إلى السلة، أو افتح التصميم لتعديله.') : designSize ? t('Prime Designer opens at your size; when you approve, we prepare the print-ready file.', 'يفتح مصمم برايم بالمقاس الذي اخترته؛ وعند الاعتماد نجهّز ملف الطباعة.') : t('Choose the size first.', 'اختر المقاس أولاً.')}</p>
+                      <b>{designOk ? t('Design approved', 'تم اعتماد التصميم') : waiting ? t('Saved, not approved yet', 'التصميم محفوظ ولم يُعتمد بعد') : design ? t('The size changed: design it again', 'تغيّر المقاس: صمّمه من جديد') : t('Design it, approve it, then add it to the cart', 'صمّمه، اعتمده، ثم أضفه إلى السلة')}</b>
+                      <p className="muted small">{designOk ? t('The print file is ready. You can add it to the cart.', 'ملف الطباعة جاهز، ويمكنك إضافته إلى السلة.') : waiting ? t('Open it and press “Approve design”. Then you can add it to the cart.', 'افتحه واضغط «اعتماد التصميم»، ثم أضفه إلى السلة.') : designSize ? t('Prime Designer opens at your size; when you approve, we prepare the print-ready file.', 'يفتح مصمم برايم بالمقاس الذي اخترته؛ وعند الاعتماد نجهّز ملف الطباعة.') : t('Choose the size first.', 'اختر المقاس أولاً.')}</p>
+                      {(designOk || waiting) && !designing && <DesignPicture id={designOk ? design!.id : draft!.id} turn={turn} />}
                       <div className="ds-acts">
-                        <button type="button" className={designOk ? 'btn ghost sm' : 'btn primary sm'} disabled={!designSize} onClick={() => { setErr(''); setDesigning(true); }}><PenTool size={15} />{designOk ? t('Open the design', 'افتح التصميم') : t('Start designing', 'ابدأ التصميم')}</button>
+                        <button type="button" className={designOk ? 'btn ghost sm' : 'btn primary sm'} disabled={!designSize} onClick={() => { setErr(''); if (designOk) { setDesign(null); setDraft(null); } setDesigning(true); }}><PenTool size={15} />{designOk ? t('Start a new design', 'ابدأ تصميماً جديداً') : waiting ? t('Continue and approve', 'أكمل واعتمد') : t('Start designing', 'ابدأ التصميم')}</button>
                         {designOk && design?.proofUrl && <a className="link small" href={design.proofUrl} target="_blank" rel="noreferrer">{t('See the proof', 'شاهد البروفة')}</a>}
                       </div>
                     </div>
                   </motion.div>
                 )}
-                {designing && designSize && <DesignerModal productId={p.id} size={designSize} designId={designOk ? design?.id : undefined}
+                {designing && designSize && <DesignerModal productId={p.id} size={designSize} designId={waiting ? draft?.id : undefined}
                   order={{ title: tx(p.name), chips: (st?.spec ?? []).slice(0, 6), total: money(price.total), note: '' }}
-                  onReady={d => { setDesign(d); setDesigning(false); haptic('success'); showToast(t('Design approved. You can add it to the cart.', 'تم اعتماد التصميم. يمكنك إضافته إلى السلة.')); }}
-                  onClose={() => setDesigning(false)} />}
+                  onDraft={setDraft} onReady={d => { setDesign(d); setDraft(null); setDesigning(false); setTurn(n => n + 1); haptic('success'); showToast(t('Design approved. You can add it to the cart.', 'تم اعتماد التصميم. يمكنك إضافته إلى السلة.')); }}
+                  onClose={() => { setDesigning(false); setTurn(n => n + 1); }} />}
                 {art === 'later' && bigFile && (
                   <motion.div key="big" className="info-card warn" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     <Clock size={20} /><div><b>{t(`${bigFile.name} is ${sizeLabel(bigFile.size)}, above the ${limitLabel()} upload limit`, `حجم ${bigFile.name} ${sizeLabel(bigFile.size)}، أكبر من حد الرفع ${limitLabel()}`)}</b><p className="muted small">{t('No problem: add to cart and order as usual. After ordering you can send it by email with your order number.', 'لا مشكلة: أضفه للسلة واطلب كالمعتاد. بعد الطلب تظهر لك أزرار لإرساله بالإيميل أو واتساب مع رقم الطلب.')}</p></div>
@@ -511,7 +515,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             {quoteMode
               ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary block lg">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
               : <>
-                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design and approve first', 'صمّم واعتمد أولاً') : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add your 12 pictures', 'أضف صورك الـ12')) : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
+                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? (waiting ? t('Approve your design', 'اعتمد تصميمك') : t('Design and approve first', 'صمّم واعتمد أولاً')) : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add your 12 pictures', 'أضف صورك الـ12')) : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
               </>}
             {bigJob && <QuoteButton p={p} line={quoteLine} spec={specTxt}>{t('Ask for a quote first', 'اطلب عرض سعر أولاً')}</QuoteButton>}
             {!quoteMode && kind !== 'digital' && price.total < DEEMA_MIN && <p className="xsmall muted">{deemaHint}</p>}
@@ -533,7 +537,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
         <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <>{price.total < price.was && <s className="num was">{money(price.was, { bare: true })}</s>}<Price value={price.total} className="bb-price" /></>}{!!packOf(p) && <small className="muted">{qtyText(lang, p, price.qty)}</small>}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         {quoteMode
           ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
-          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add pictures', 'أضف الصور')) : t('Upload file', 'ارفع الملف')}</button>}
+          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? (waiting ? t('Approve design', 'اعتمد التصميم') : t('Design first', 'صمّم أولاً')) : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add pictures', 'أضف الصور')) : t('Upload file', 'ارفع الملف')}</button>}
       </div>
 
       <section className="sec">
