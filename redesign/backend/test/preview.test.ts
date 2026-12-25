@@ -31,5 +31,8 @@ test('sticker sheets (A4, A5, A6): the browser and the server agree; as many as 
   const per = (m: 'paper_sticker' | 'pp_sticker') => (['A4', 'A5', 'A6'] as const).map(s => nestSet(m, s, 1).slots);
   assert.deepEqual(per('paper_sticker'), [3, 6, 12]); assert.deepEqual(per('pp_sticker'), [3, 6, 14]);
   assert.equal(pricePpSticker(p, { productId: 1, qty: 6, sticker: { w: 0, h: 0, set: 'A5' } } as never).total, 5); assert.equal(pricePpSticker(p, { productId: 1, qty: 7, sticker: { w: 0, h: 0, set: 'A5' } } as never).total, 10);
+  // ready paper sheets: 5 for the first printing sheet, half a dinar less for each one after it, and 1 from the ninth on
+  const paper = (sheets: number) => pricePaperSticker(p, { productId: 1, qty: sheets * 3, sticker: { w: 0, h: 0, set: 'A4' } } as never).total;
+  assert.deepEqual([1, 2, 3, 4, 5, 8, 9, 10, 20].map(paper), [5, 9.5, 13.5, 17, 20, 26, 27, 28, 38]);
   assert.throws(() => pricePpSticker(p, { productId: 1, qty: 1, sticker: { w: 1, h: 1, set: 'A0' } } as never));
 });

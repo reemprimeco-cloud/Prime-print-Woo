@@ -5,7 +5,7 @@
  */
 import { SELL } from './previewPricing.generated.ts';
 import { priceSheets, type SheetList } from '../../../backend/src/pricing/cardPrice.ts';
-import { diecutFit, nestSet, nestSticker, type SetSize } from '../../../backend/src/pricing/geometry.ts';
+import { diecutFit, nestSet, nestSticker, stepTotal, type SetSize } from '../../../backend/src/pricing/geometry.ts';
 
 export type CalcModel = 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards';
 export type CalcInput = { w: number; h: number; qty: number; extra?: boolean; sides?: 'single' | 'double'; lamination?: '' | 'matt' | 'gloss'; list?: SheetList; /** each piece is a ready sheet with a group of stickers */ set?: SetSize };
@@ -13,6 +13,8 @@ export type CalcOut = { ok: true; total: number; unit: number; d: Record<string,
 
 const kwd = (n: number) => Math.round(n * 1000) / 1000;
 export const DIECUT_MIN_QTY = SELL.diecut.minQty;
+/** Ready paper sheets: the price of each printing sheet falls (see stepTotal). */
+export const PAPER_STEPS = SELL.paper.setSteps;
 export const EXTRA_PRICE = { paper_sticker: SELL.paper.lamination, pp_sticker: SELL.pp.lamination, uv_dtf: 0, diecut_cards: 0.05 } as const;
 
 export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
@@ -48,9 +50,10 @@ export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
   if (model === 'paper_sticker') {
     const price = SELL.paper.tiers.find(t => n.sheets >= t.min && n.sheets <= t.max)?.price ?? SELL.paper.above;
     const lam = i.extra ? n.sheets * SELL.paper.lamination : 0;
-    const raw = n.sheets * price + lam;
+    const sum = set ? stepTotal(SELL.paper.setSteps, n.sheets) : n.sheets * price;
+    const raw = sum + lam;
     const total = kwd(Math.max(raw, SELL.paper.minOrder));
-    return { ok: true, total, unit: total / i.qty, d: { minApplied: raw < SELL.paper.minOrder, sheets: n.sheets, sheetPrice: price, sheetSum: kwd(n.sheets * price), lamination: kwd(lam) } };
+    return { ok: true, total, unit: total / i.qty, d: { minApplied: raw < SELL.paper.minOrder, sheets: n.sheets, sheetPrice: set ? kwd(sum / n.sheets) : price, sheetSum: kwd(sum), lamination: kwd(lam) } };
   }
   const base = n.sheets * SELL.pp.perSheet;
   const disc = n.sheets >= SELL.pp.bulkQty ? base * SELL.pp.bulkPct : 0;

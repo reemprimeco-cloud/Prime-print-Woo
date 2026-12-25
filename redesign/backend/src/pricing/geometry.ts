@@ -83,3 +83,11 @@ export function nestSet(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf', size: 
   const better = up.kind === 'roll' ? side.sheetH < up.sheetH : side.slots > up.slots;
   return better ? { ...side, rotated: true } : { ...up, rotated: false };
 }
+
+/** A price that falls with every printing sheet: the first costs `first`, each one after it `step` less, down to `min`, where it stays. */
+export type SheetSteps = { first: number; step: number; min: number };
+export const nthSheet = (s: SheetSteps, n: number) => Math.round(Math.max(s.min, s.first - s.step * (n - 1)) * 1000) / 1000;
+export function stepTotal(s: SheetSteps, sheets: number): number {
+  const falling = Math.min(sheets, Math.max(0, Math.ceil((s.first - s.min) / s.step)));   // the sheets that cost more than the lowest price
+  return Math.round((falling * s.first - s.step * falling * (falling - 1) / 2 + (sheets - falling) * s.min) * 1000) / 1000;
+}

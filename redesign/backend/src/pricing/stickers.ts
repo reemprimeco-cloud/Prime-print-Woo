@@ -1,5 +1,5 @@
 import { PricingError, kwd, type CatalogProduct, type LineInput, type PricedLine } from './types.ts';
-import { isSetSize, nestSet, PAPER_SHEET, PP_SHEET, UV_ROLL } from './geometry.ts';
+import { isSetSize, nestSet, PAPER_SHEET, PP_SHEET, stepTotal, UV_ROLL, type SheetSteps } from './geometry.ts';
 
 /**
  * Ported from the live theme's inc/paper-sticker-calculator.php, inc/pp-sticker-calculator.php and
@@ -14,11 +14,13 @@ import { isSetSize, nestSet, PAPER_SHEET, PP_SHEET, UV_ROLL } from './geometry.t
 export type PaperStickerConfig = {
   sheetW: number; sheetH: number; spacing: number; lamination: number; minOrder: number;
   tiers: { min: number; max: number; price: number }[]; tierAbove: number;
+  setSteps: SheetSteps;
 };
 export const PAPER_STICKER: PaperStickerConfig = {
   sheetW: PAPER_SHEET.w, sheetH: PAPER_SHEET.h, spacing: PAPER_SHEET.spacing, lamination: 0.05, minOrder: 5,   // Reem, December 2026: one order is never below 5 KWD (the old site had no minimum)
   tiers: [{ min: 1, max: 5, price: 3 }, { min: 6, max: 10, price: 2 }, { min: 11, max: 20, price: 1.5 }, { min: 21, max: 50, price: 1 }],
   tierAbove: 0.8,
+  setSteps: { first: 5, step: 0.5, min: 1 },   // ready sheets (A4, A5, A6): 5 for the first printing sheet, half a dinar less for each one after it, down to 1 (Reem, December 2026)
 };
 export type PpStickerConfig = {
   sheetW: number; sheetH: number; spacing: number; pricePerSheet: number; lamination: number;
@@ -60,8 +62,9 @@ export function pricePaperSticker(p: CatalogProduct, input: LineInput): PricedLi
   const pieces = i.slots ?? perSheet(i.w, i.h, c.sheetW, c.sheetH, c.spacing);
   if (pieces < 1) throw new PricingError('BAD_SIZE', `That size is bigger than the printing area (${c.sheetW} × ${c.sheetH} cm). Try a smaller sticker, or ask for a custom quote.`, 'size');
   const sheets = Math.ceil(i.qty / pieces);
-  const sheetPrice = c.tiers.find(t => sheets >= t.min && sheets <= t.max)?.price ?? c.tierAbove;
-  const sheetCost = sheets * sheetPrice;
+  const tier = c.tiers.find(t => sheets >= t.min && sheets <= t.max)?.price ?? c.tierAbove;
+  const sheetCost = i.slots ? stepTotal(c.setSteps, sheets) : sheets * tier;
+  const sheetPrice = i.slots ? kwd(sheetCost / sheets) : tier;   // for ready sheets: the average
   const lamination = i.lamination ? sheets * c.lamination : 0;
   const raw = sheetCost + lamination;
   const total = kwd(Math.max(raw, c.minOrder));

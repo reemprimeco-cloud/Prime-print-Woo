@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Layers, Ruler } from 'lucide-react';
 import { img } from '../shared/data';
 import { useLang, useMoney } from '../shared/i18n';
-import { isSetSize, nestSet, nestSticker, SET_SIZES, type Nesting, type SetSize } from '../../../backend/src/pricing/geometry.ts';
-import { DIECUT_MIN_QTY, EXTRA_PRICE, previewPrice, sameTotal, type CalcModel } from './previewPricing';
+import { isSetSize, nestSet, nestSticker, nthSheet, SET_SIZES, type Nesting, type SetSize } from '../../../backend/src/pricing/geometry.ts';
+import { DIECUT_MIN_QTY, EXTRA_PRICE, PAPER_STEPS, previewPrice, sameTotal, type CalcModel } from './previewPricing';
 import type { SheetList } from '../../../backend/src/pricing/cardPrice.ts';
 import { Num } from './BagCalculator';
 import { Segmented } from './ui';
@@ -136,6 +136,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
   const shapeList = die ? DIE_SHAPES : SHAPES;
   const shapeEn = shapeList.find(s => s.id === i.shape)?.en ?? '';
 
+  const steps = !!set_ && model === 'paper_sticker';   // each extra printing sheet costs less than the one before
   const d = res.ok ? res.d : {};
   const perSheet = d.sheetPrice !== undefined ? Number(d.sheetPrice) : Number(d.baseCost) / Number(d.sheets);
   const rows: StickerResult['rows'] = res.ok ? (uv ? [
@@ -150,6 +151,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
     { l: set_ ? t(`${d.sheets} printing sheet(s)`, `${d.sheets} شيت طباعة`) : t(`${d.sheets} sheet(s)`, `${d.sheets} شيت`), v: money(res.total) },
     { l: t('Minimum order applies', 'يُطبَّق الحد الأدنى للطلب'), v: money(5) },
   ] : [
+    steps ? { l: t(`${d.sheets} printing sheet(s)`, `${d.sheets} شيت طباعة`), v: money(Number(d.sheetSum)) } :
     { l: t(set_ ? `${d.sheets} printing sheet(s) × ${money(perSheet)}` : `${d.sheets} sheet(s) × ${money(perSheet)}`, set_ ? `${d.sheets} شيت طباعة × ${money(perSheet)}` : `${d.sheets} شيت × ${money(perSheet)}`), v: money(Number(d.sheetSum ?? d.baseCost)) },
     ...(Number(d.discount) > 0 ? [{ l: t('Bulk discount', 'خصم الكمية'), v: `−${money(Number(d.discount))}` }] : []),
     ...(i.extra && !d.minApplied ? [{ l: t('Lamination', 'التغليف'), v: money(Number(d.lamination)) }] : []),
@@ -222,6 +224,9 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
           <div className="qchips">{qtyChips.map(q => <button key={q} type="button" className={i.qty === q ? 'chip on' : 'chip'} onClick={() => set({ qty: q })}><span className="num">{q}</span></button>)}</div>
         </div>
         {set_ && free > i.qty && <button type="button" className="linkbtn set-free" onClick={() => set({ qty: free })}>{t(`You pay the same for ${free}: make it ${free}`, `السعر نفسه حتى ${free}: زِد العدد إلى ${free}`)}</button>}
+        {steps && res.ok && <p className="hint">{nthSheet(PAPER_STEPS, Number(d.sheets) + 1) > PAPER_STEPS.min
+          ? t(`Print more, pay less: the next printing sheet is ${money(nthSheet(PAPER_STEPS, Number(d.sheets) + 1))}, and each one after it costs ${money(PAPER_STEPS.step)} less, down to ${money(PAPER_STEPS.min)}.`, `كلما زاد العدد قلّ السعر: شيت الطباعة التالي بـ ${money(nthSheet(PAPER_STEPS, Number(d.sheets) + 1))}، وكل شيت بعده أقل بـ ${money(PAPER_STEPS.step)} حتى يصل إلى ${money(PAPER_STEPS.min)}.`)
+          : t(`Every extra printing sheet is now ${money(PAPER_STEPS.min)}.`, `كل شيت طباعة إضافي الآن بـ ${money(PAPER_STEPS.min)} فقط.`)}</p>}
         {!die && !(set_ && uv) && (
           <label className="check-row">
             <input type="checkbox" checked={i.extra} onChange={e => set({ extra: e.target.checked })} />
