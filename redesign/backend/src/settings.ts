@@ -86,6 +86,9 @@ PROVIDERS.push({ id: 'designer', name: 'Prime Designer print service', usedBy: '
     { key: 'url', label: { en: 'Service address', ar: 'عنوان الخدمة' }, placeholder: 'https://nas-name.tail1234.ts.net' },
     { key: 'secret', label: { en: 'Shared secret (BINDER_SECRET)', ar: 'السر المشترك (BINDER_SECRET)' }, secret: true },
   ] });
+PROVIDERS.push({ id: 'claude', name: 'Claude (Arabic translation)', usedBy: 'website',
+  purpose: { en: 'Powers “Translate to Arabic” in the product editor. In platform.claude.com > API keys, create a key and paste it here. It is a paid account of its own, charged by use, and separate from a Claude subscription.', ar: 'يشغّل زر «ترجم للعربية» في صفحة تعديل المنتج. من platform.claude.com > API keys أنشئي مفتاحاً والصقيه هنا. حساب مدفوع مستقل حسب الاستخدام، ومنفصل عن اشتراك Claude.' },
+  fields: [{ key: 'api_key', label: { en: 'API key (starts with sk-ant)', ar: 'مفتاح API (يبدأ بـ sk-ant)' }, secret: true, placeholder: 'sk-ant-…' }] });
 export const providerDef = (id: string) => PROVIDERS.find(p => p.id === id);
 
 const TTL_MS = 30_000;

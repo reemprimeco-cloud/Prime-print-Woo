@@ -1,3 +1,4 @@
+import { claudeAsk, translateProduct, TranslateError } from '../translate.ts';
 import { APP_BUNDLE_ID } from '../apns.ts';
 import { appleConsentUrl, appleKeys, appleRevoke, appleToken, readAppleToken, testApple } from '../auth/apple.ts';
 import { createSealer } from '../secrets.ts';
@@ -88,6 +89,7 @@ export type AppConfig = {
   background?: (work: Promise<unknown>) => boolean;
   cronSecret?: string;            // lets the scheduler call /internal/purge-files
   photoStore?: PhotoStore;        // public bucket for product photos (copied from the old site)
+  /** tests only: answers instead of Claude */ translateAsk?: import('../translate.ts').Ask;
   mail?: { flush(): Promise<unknown>; resendOrder?(number: string, who: 'customer' | 'owners' | 'both'): Promise<unknown>; send?(to: string, mail: import('../mail/templates.ts').Mail): Promise<string> };   // sends queued order emails (Resend)
   appleFetch?: Parameters<typeof appleToken>[4];
   googleFetch?: Parameters<typeof redeemCode>[4];   // tests stand in for Google
@@ -1350,13 +1352,24 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.post('/staff/products/:id/texts', async c => {
     const actor = await needProducts(c);
     const text = (max: number) => z.string().max(max).transform(v => v.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim());
-    const b = z.object({ name: z.object({ en: text(200).pipe(z.string().min(1)), ar: text(200) }), short: z.object({ en: text(600), ar: text(600) }), description: z.object({ en: text(8000), ar: text(8000) }) }).strict().parse(await c.req.json());
+    const b = z.object({ name: z.object({ en: text(200).pipe(z.string().min(1)), ar: text(200) }), short: z.object({ en: text(600), ar: text(600) }), description: z.object({ en: text(8000), ar: text(8000) }), arStatus: z.enum(['auto', 'reviewed', 'edited']).optional() }).strict().parse(await c.req.json());
     const id = Number(c.req.param('id'));
-    const r = await pool.query("UPDATE products SET name_en = $2, name_ar = NULLIF($3, ''), short_en = NULLIF($4, ''), short_ar = NULLIF($5, ''), description_en = NULLIF($6, ''), description_ar = NULLIF($7, '') WHERE id = $1 AND status <> 'archived'",
-      [id, b.name.en, b.name.ar, b.short.en, b.short.ar, b.description.en, b.description.ar]);
+    const r = await pool.query("UPDATE products SET name_en = $2, name_ar = NULLIF($3, ''), short_en = NULLIF($4, ''), short_ar = NULLIF($5, ''), description_en = NULLIF($6, ''), description_ar = NULLIF($7, ''), ar_status = coalesce($8::ar_status, ar_status) WHERE id = $1 AND status <> 'archived'",
+      [id, b.name.en, b.name.ar, b.short.en, b.short.ar, b.description.en, b.description.ar, b.arStatus ?? null]);
     if (!r.rowCount) throw new FlowError('NOT_FOUND', 'Product not found');
     await audit(actor.id, 'product.texts', String(id), { name: b.name.en });
     return c.json({ ok: true });
+  });
+  /** Arabic for the product being edited (name, texts, choice names). Only returned to the editor; it is saved with the product. */
+  app.post('/staff/translate', async c => {
+    const actor = await needProducts(c);
+    const b = z.object({ name: z.string().max(200), short: z.string().max(600), description: z.string().max(8000), labels: z.array(z.string().max(120)).max(200) }).strict().parse(await c.req.json());
+    if (limited(c, 'translate', 12)) return tooMany(c);
+    const key = await config.settings?.get('claude', 'api_key');
+    const ask = config.translateAsk ?? (key ? claudeAsk(key) : null);
+    if (!ask) return c.json({ error: 'NOT_SET', message: 'Automatic translation is not set up' }, 503);
+    try { const out = await translateProduct(b, ask); await audit(actor.id, 'product.translate', '0', { name: b.name }); return c.json(out); }
+    catch (e) { if (e instanceof TranslateError) return c.json({ error: e.code, message: e.message }, 502); throw e; }
   });
   /** The product's choices (size, paper, finish…), like WooCommerce attributes and variations. A choice can carry its own price per quantity
    *  (each agenda size its own price) and its own specs. Replaces the product's choice groups; text and file add-ons stay. Table-priced products only. */

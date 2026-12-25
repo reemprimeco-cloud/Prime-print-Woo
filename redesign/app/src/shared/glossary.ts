@@ -86,6 +86,8 @@ export const GLOSSARY: Record<string, string> = {
   'Perfect bound': 'تجليد حراري',
   'Glued top': 'لصق علوي',
   'pcs': 'قطعة',
+  // colours and common choices
+  'Color': 'اللون', 'Design': 'التصميم', 'Design Color': 'لون التصميم', 'Black': 'أسود', 'White': 'أبيض', 'Red': 'أحمر', 'Green': 'أخضر', 'Blue': 'أزرق', 'Navy Blue': 'كحلي', 'Beige': 'بيج', 'Pink': 'وردي', 'Yellow': 'أصفر', 'Brown': 'بني', 'Grey': 'رمادي', 'Gold': 'ذهبي', 'Silver': 'فضي',
 };
 
 /** Exact glossary lookup; unknown terms fall back to English so nothing is

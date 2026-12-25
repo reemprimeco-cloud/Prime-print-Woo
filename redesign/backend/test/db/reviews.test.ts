@@ -137,6 +137,18 @@ test('the owner corrects a name, phone or address on one order; the board shows 
   assert.equal(e.pin, false); assert.equal(e.log, 'Customer details corrected: name, phone, address|Customer details corrected: address'); assert.equal(Number(e.total), a.total);
 });
 
+test('product Arabic: a missing one is shown as missing, the review state is saved, and translating needs the key and the owner', { skip }, async () => {
+  const read = async () => (await pool!.query('SELECT name_en, name_ar, short_en, short_ar, description_en, description_ar, ar_status FROM products WHERE id = 1')).rows[0], was = await read();
+  const save = (nameAr: string, arStatus?: string) => asReviews('/staff/products/1/texts', json('POST', { name: { en: was.name_en, ar: nameAr }, short: { en: '', ar: '' }, description: { en: '', ar: '' }, ...(arStatus ? { arStatus } : {}) }, { cookie }));
+  assert.equal((await save('', 'reviewed')).status, 200); assert.equal((await read()).name_ar, null); assert.equal((await read()).ar_status, 'reviewed');
+  assert.equal((await asReviews('/staff/products', { headers: { cookie } })).body.products.find((p: { id: number }) => p.id === 1).name.ar, '');   // the editor must not take the English for Arabic
+  assert.equal((await save('بطاقات')).status, 200); assert.equal((await read()).ar_status, 'reviewed'); assert.equal((await save('x', 'bogus')).status, 400);
+  const body = { name: 'Box', short: '', description: '', labels: [] };
+  assert.equal((await asReviews('/staff/translate', json('POST', body))).status, 401);
+  const r = await asReviews('/staff/translate', json('POST', body, { cookie })); assert.equal(r.status, 503); assert.equal(r.body.error, 'NOT_SET');
+  await pool!.query('UPDATE products SET name_ar = $1, short_en = $2, short_ar = $3, description_en = $4, description_ar = $5, ar_status = $6 WHERE id = 1', [was.name_ar, was.short_en, was.short_ar, was.description_en, was.description_ar, was.ar_status]);
+});
+
 test('the owner sets how many pieces are in a pack; the store gets it and other settings stay', { skip }, async () => {
   const cfg = async () => (await pool!.query('SELECT pricing_config FROM products WHERE id = 1')).rows[0].pricing_config, was = await cfg();
   const set = (pack: unknown) => asReviews('/staff/products/1/details', json('POST', { pack }, { cookie }));

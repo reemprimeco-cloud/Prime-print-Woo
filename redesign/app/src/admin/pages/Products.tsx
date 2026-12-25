@@ -1,35 +1,16 @@
 import NumberInput from '../../shared/NumberInput';
 import SaleCard from '../SaleCard';
 import DigitalFile from '../DigitalFile';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, ArrowUp, Check, Info, LayoutGrid, List as ListIcon, Copy, ImagePlus, Languages, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { GLOSSARY, glossaryAr } from '../../shared/glossary';
-import { categories, defaultSelection, img, onSale, priceOf, products as seed, type OptionGroup, type OptionValue, type Product, type ProductKind, type Selection } from '../../shared/data';
+import { glossaryAr } from '../../shared/glossary';
+import { categories, defaultSelection, img, onSale, priceOf, type OptionGroup, type OptionValue, type Product, type ProductKind, type Selection } from '../../shared/data';
 import { Download, FileDown, Layers, Tag } from 'lucide-react';
 import { go } from '../../shared/router';
 import { api, ApiError } from '../../shared/api';
 import { A, Card, ConfirmModal, Field, Modal, PageHead, Pill, Tabs, Toggle, useAdmin, type BulkSet } from '../ui';
-
-/* ---------- glossary-only fallback (used when Claude is not reachable) ----------
-   Production: on save, the server sends the English text plus GLOSSARY to a
-   machine-translation model and stores the Arabic on the product (the theme's
-   existing _prime_ar_* meta). Here: exact catalogue/glossary matches, otherwise
-   term-by-term glossary with unknown words flagged for review. */
-const KNOWN: Record<string, string> = Object.fromEntries(seed.flatMap(p => [[p.name.en, p.name.ar], [p.short.en, p.short.ar]]));
-function translate(en: string): { ar: string; unknown: string[] } {
-  const s = en.trim();
-  if (!s) return { ar: '', unknown: [] };
-  if (KNOWN[s]) return { ar: KNOWN[s], unknown: [] };
-  if (GLOSSARY[s]) return { ar: GLOSSARY[s], unknown: [] };
-  const unknown: string[] = [];
-  const terms = Object.keys(GLOSSARY).sort((a, b) => b.length - a.length);
-  let out = s;
-  terms.forEach(term => { out = out.replace(new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), GLOSSARY[term]); });
-  (out.match(/[A-Za-z][A-Za-z'-]{2,}/g) ?? []).forEach(w => { if (!unknown.includes(w)) unknown.push(w); });
-  return { ar: out, unknown };
-}
 
 /** Private · Draft · Publish: one control on every product. Private and draft both keep the product out of the store; private is for finished products you hide for a while, such as seasonal ones. */
 /** Trash button with an in-page confirmation. Connected store, owner only. */
@@ -220,106 +201,68 @@ function blankProduct(): Product {
   return { id: Date.now(), slug: 'new', cat: 'stationery', status: 'draft', stock: 'in', sold: 0, arStatus: 'auto', name: { en: '', ar: '' }, short: { en: '', ar: '' }, images: ['digital-download.jpg'], tiers: [[100, 5], [250, 9], [500, 15]], options: [PRESETS[1]], turnaround: 2, designer: true };
 }
 
-type SampleFn = { json: (input: string, opts?: { modelTier?: 'quick' | 'default' | 'complex'; cache?: boolean }) => Promise<unknown> };
-declare global { interface Window { claude?: { use: (name: string) => Promise<unknown> } } }
-const BRANDS = /^(Prime|Deema|KNET|UPayments|Apple|Pay|Visa|Mastercard|PDF|CMYK|UV|DTF|A[3-6])$/i;
+type ArTexts = { name: string; short: string; description: string };
+/** Arabic is missing, or it is only the English copied over. */
+const noArabic = (en: string, ar: string) => !!en.trim() && (!ar.trim() || (ar.trim() === en.trim() && /[A-Za-z]{3,}/.test(en)));
 
-/** Real translation through the page's `sample` capability (the viewer's
- *  Claude). The glossary is passed as required terminology; exact catalogue
- *  matches skip the call. Falls back to the glossary-only preview when the
- *  capability is not available in this view. */
-async function translateWithClaude(en: { name: string; short: string }): Promise<{ name: string; short: string; unsure: string[] } | null> {
-  const sample = (await window.claude?.use('sample').catch(() => null)) as SampleFn | null;
-  if (!sample) return null;
-  const prompt = [
-    'Translate this product copy for a print shop in Kuwait from English into natural, clear Modern Standard Arabic (not stiff, not overly formal). It will appear on the Arabic storefront.',
-    'Rules:',
-    '- When an English term from the glossary appears, use its Arabic exactly as given.',
-    '- Keep numbers and sizes as Western digits; write cm as سم and gsm as غم.',
-    '- Keep brand names in Latin letters (Prime, Deema, KNET, Apple Pay).',
-    '- No English words may remain except those brand names.',
-    '- Return only JSON: {"name": string, "short": string, "unsure": string[]} where "unsure" lists any English words or phrases whose Arabic you are not certain of (empty if none).',
-    `Glossary (English → Arabic): ${JSON.stringify(GLOSSARY)}`,
-    `Product name: ${JSON.stringify(en.name)}`,
-    `Short description: ${JSON.stringify(en.short)}`,
-  ].join('\n');
-  const out = await sample.json(prompt, { modelTier: 'default' }) as { name?: unknown; short?: unknown; unsure?: unknown };
-  const name = typeof out?.name === 'string' ? out.name : '';
-  const short = typeof out?.short === 'string' ? out.short : '';
-  const unsure = Array.isArray(out?.unsure) ? out.unsure.filter((x): x is string => typeof x === 'string').slice(0, 8) : [];
-  // Safety net: flag any Latin word left behind that is not a brand.
-  const left = `${name} ${short}`.match(/[A-Za-z][A-Za-z'-]+/g)?.filter(w => !BRANDS.test(w)) ?? [];
-  return { name, short, unsure: [...new Set([...unsure, ...left])] };
-}
-
-function ArabicPanel({ en, ar, status, onChange }: { en: { name: string; short: string }; ar: { name: string; short: string }; status: Product['arStatus']; onChange: (ar: { name: string; short: string }, status: Product['arStatus']) => void }) {
+/** The Arabic of the whole page: name, texts and the names of the choices. The server translates; nothing is saved until the product is. */
+function ArabicPanel({ en, ar, options, status, onChange, onOptions }: { en: ArTexts; ar: ArTexts; options: OptionGroup[]; status: Product['arStatus']; onChange: (ar: ArTexts, status: Product['arStatus']) => void; onOptions: (o: OptionGroup[]) => void }) {
   const { t } = useLang();
-  const [busy, setBusy] = useState(false);
-  const [edit, setEdit] = useState(false);
-  const [unsure, setUnsure] = useState<string[]>([]);
-  const [mode, setMode] = useState<'ai' | 'glossary' | 'catalogue' | null>(null);
-  const [err, setErr] = useState('');
-  const [source, setSource] = useState(`${en.name}|${en.short}`);
-  const stale = `${en.name}|${en.short}` !== source && status !== 'edited';
-  const empty = !en.name.trim() && !en.short.trim();
+  const [busy, setBusy] = useState(false), [ask, setAsk] = useState(false);
+  const [err, setErr] = useState<{ text: string; setup?: boolean } | null>(null);
+  const [source, setSource] = useState(JSON.stringify(en));
+  const latest = useRef(options); latest.current = options;
+  const empty = !en.name.trim() && !en.short.trim() && !en.description.trim();
+  const labels = [...new Set(options.flatMap(g => [g.label, ...g.values.map(v => v.label)]).map(s => s.trim()).filter(s => /[A-Za-z]{2,}/.test(s)))];
+  const todo = [noArabic(en.name, ar.name) && t('name', 'الاسم'), noArabic(en.short, ar.short) && t('short description', 'الوصف المختصر'), noArabic(en.description, ar.description) && t('description', 'الوصف'),
+    options.some(g => noArabic(g.label, g.labelAr || glossaryAr(g.label)) || g.values.some(v => noArabic(v.label, v.labelAr || glossaryAr(v.label)))) && t('choices', 'الخيارات')].filter(Boolean) as string[];
+  const stale = !todo.length && JSON.stringify(en) !== source && status !== 'edited';
 
   const run = async () => {
     if (empty || busy) return;
-    setErr(''); setBusy(true);
-    const key = `${en.name}|${en.short}`;
+    setAsk(false); setErr(null); setBusy(true);
     try {
-      if ((!en.name || KNOWN[en.name]) && (!en.short || KNOWN[en.short])) {
-        onChange({ name: KNOWN[en.name] ?? '', short: KNOWN[en.short] ?? '' }, 'auto'); setUnsure([]); setMode('catalogue');
-      } else {
-        const r = await translateWithClaude(en);
-        if (r) { onChange({ name: r.name, short: r.short }, 'auto'); setUnsure(r.unsure); setMode('ai'); }
-        else {
-          const n = translate(en.name), s = translate(en.short);
-          onChange({ name: n.ar, short: s.ar }, 'auto'); setUnsure([...n.unknown, ...s.unknown]); setMode('glossary');
-        }
+      const r = await api.post<ArTexts & { labels: string[] }>('/staff/translate', { ...en, labels });
+      onChange({ name: r.name, short: r.short, description: r.description }, 'auto');
+      if (r.labels.length) {
+        const m = new Map(labels.map((l, i) => [l, r.labels[i]])), of = (l: string, was?: string) => (noArabic(l, was || glossaryAr(l)) ? m.get(l.trim()) ?? was : was);   // a choice that already has Arabic keeps it
+        onOptions(latest.current.map(g => ({ ...g, labelAr: of(g.label, g.labelAr), values: g.values.map(v => ({ ...v, labelAr: of(v.label, v.labelAr) })) })));
       }
-      setSource(key);
+      setSource(JSON.stringify(en));
     } catch (e) {
-      const code = (e as { code?: string })?.code;
-      setErr(code === 'not_granted' ? t('Translation was not allowed in this view. You can still type the Arabic with “Edit Arabic”.', 'لم يُسمح بالترجمة في هذا العرض. يمكنك كتابة العربي عبر «تعديل العربي».')
-        : code === 'rate_limited' ? t('Too many requests. Try again in a minute.', 'طلبات كثيرة، حاول بعد دقيقة.')
-        : t('Translation failed. Try again.', 'تعذّرت الترجمة، حاول مجدداً.'));
+      const code = (e as ApiError).code;
+      setErr(code === 'NOT_SET' ? { setup: true, text: t('Automatic translation is not set up yet. Add the Claude key in Integrations, or type the Arabic here yourself.', 'الترجمة التلقائية مو مفعّلة للحين. حطي مفتاح Claude في صفحة الربط، أو اكتبي العربي هني بنفسج.') }
+        : code === 'BAD_KEY' ? { setup: true, text: t('Claude refused the saved key. Check it in Integrations.', 'المفتاح المحفوظ ما انقبل. تأكدي منه في صفحة الربط.') }
+        : code === 'NO_CREDIT' ? { text: t('The Claude account has no credit left. Add credit at platform.claude.com.', 'رصيد حساب Claude خلص. اشحنيه من platform.claude.com.') }
+        : code === 'BUSY' || code === 'RATE_LIMIT' ? { text: t('Too many requests. Try again in a minute.', 'طلبات وايد، جربي بعد دقيقة.') }
+        : { text: t('Translation failed. Your texts were not changed. Try again.', 'ما ضبطت الترجمة، ونصوصج ما تغيرت. جربي مرة ثانية.') });
     } finally { setBusy(false); }
   };
-
+  const has = !!(ar.name.trim() && !noArabic(en.name, ar.name)) || !!(ar.short.trim() && !noArabic(en.short, ar.short)) || !!(ar.description.trim() && !noArabic(en.description, ar.description));
   const badge = busy ? <span className="muted small"><RefreshCw size={14} className="spin" /> {t('Translating…', 'جارٍ الترجمة…')}</span>
-    : status === 'edited' ? <Pill tone="info">{t('Edited by hand, locked', 'معدّل يدوياً، مقفل')}</Pill>
+    : todo.length ? <Pill tone="warn">{t('Not complete', 'ناقص')}</Pill>
     : stale ? <Pill tone="warn">{t('English changed', 'تغيّر الإنجليزي')}</Pill>
-    : unsure.length ? <Pill tone="warn">{t(`${unsure.length} to review`, `${unsure.length} للمراجعة`)}</Pill>
+    : status === 'edited' ? <Pill tone="info">{t('Edited by hand', 'معدّل يدوياً')}</Pill>
     : status === 'reviewed' ? <Pill tone="ok">{t('Reviewed', 'تمت المراجعة')}</Pill>
     : ar.name ? <Pill tone="ok">{t('Translated', 'مترجم')}</Pill> : null;
+  const edit = (k: keyof ArTexts) => (e: { target: { value: string } }) => onChange({ ...ar, [k]: e.target.value }, 'edited');
 
   return (
-    <Card className="ar-panel" title={<span className="ar-title"><Languages size={18} />{t('Arabic (automatic)', 'العربية (تلقائي)')}</span>} action={badge}>
-      <div dir="rtl" lang="ar" className={`ar-body ${busy ? 'busy' : ''}`}>
-        {edit ? (
-          <>
-            <Field label="اسم المنتج"><input className="inp" value={ar.name} onChange={e => onChange({ ...ar, name: e.target.value }, 'edited')} /></Field>
-            <Field label="الوصف المختصر"><textarea className="inp" rows={3} value={ar.short} onChange={e => onChange({ ...ar, short: e.target.value }, 'edited')} /></Field>
-          </>
-        ) : (
-          <>
-            <p className="ar-name">{ar.name || <span className="muted">اكتب الاسم بالإنجليزي ثم اضغط «ترجم للعربية»</span>}</p>
-            <p className="muted">{ar.short || 'ويظهر الوصف العربي هنا.'}</p>
-          </>
-        )}
+    <Card className="ar-panel" title={<span className="ar-title"><Languages size={18} />{t('Arabic', 'العربية')}</span>} action={badge}>
+      <div dir="rtl" lang="ar" className={`ar-body form one ${busy ? 'busy' : ''}`}>
+        <Field label="اسم المنتج"><input className="inp" value={ar.name} disabled={busy} onChange={edit('name')} /></Field>
+        <Field label="الوصف المختصر"><textarea className="inp" rows={3} value={ar.short} disabled={busy} onChange={edit('short')} /></Field>
+        <Field label="الوصف"><textarea className="inp" rows={9} value={ar.description} disabled={busy} placeholder={'يظهر في صفحة المنتج تحت الوصف المختصر.\nاترك سطرًا فارغًا بين الفقرات، وابدأ السطر بـ "- " لعمل نقطة.'} onChange={edit('description')} /></Field>
       </div>
-      {stale && !busy && !empty && <p className="xs warn-t">{t('The English changed after the last translation. Translate again before publishing.', 'تغيّر النص الإنجليزي بعد آخر ترجمة. ترجم مجدداً قبل النشر.')}</p>}
-      {unsure.length > 0 && !stale && status !== 'edited' && <p className="xs warn-t">{t('Please check:', 'يرجى مراجعة:')} {unsure.map(u => <code key={u}>{u}</code>)} — {t('add a term once in Settings › Languages and every product reuses it.', 'أضف المصطلح مرة واحدة في الإعدادات › اللغات وتستخدمه كل المنتجات.')}</p>}
-      {mode === 'glossary' && <p className="xs muted">{t('Translation service is not available in this view, so this is a glossary-only preview. Full sentences are translated when the page runs inside Claude.', 'خدمة الترجمة غير متاحة في هذا العرض، فهذه معاينة من المسرد فقط. تُترجم الجمل كاملة عند فتح الصفحة داخل Claude.')}</p>}
-      {err && <p className="xs warn-t" role="alert">{err}</p>}
+      {todo.length > 0 && !busy && !empty && <p className="xs warn-t">{t(`Still in English for Arabic customers: ${todo.join(', ')}.`, `للحين يطلع بالإنجليزي للعميل العربي: ${todo.join('، ')}.`)}</p>}
+      {stale && !busy && <p className="xs warn-t">{t('The English changed. Check that the Arabic still matches it.', 'النص الإنجليزي تغيّر. تأكدي إن العربي يطابقه.')}</p>}
+      {err && <p className="xs warn-t" role="alert">{err.text} {err.setup && <A to="integrations">{t('Open Integrations', 'افتحي صفحة الربط')}</A>}</p>}
       <div className="btns">
-        <button type="button" className={`btn sm ${stale || !ar.name ? 'primary' : 'ghost'}`} disabled={busy || empty} onClick={() => { if (status === 'edited') onChange(ar, 'auto'); run(); }}>
-          <Languages size={14} />{ar.name ? t('Translate again', 'إعادة الترجمة') : t('Translate to Arabic', 'ترجم للعربية')}</button>
-        <button type="button" className="btn ghost sm" onClick={() => setEdit(!edit)}>{edit ? t('Done', 'تم') : t('Edit Arabic', 'تعديل العربي')}</button>
-        {status !== 'reviewed' && !edit && ar.name && !stale && <button type="button" className="btn ghost sm" onClick={() => { onChange(ar, 'reviewed'); setUnsure([]); }}><Check size={14} />{t('Mark reviewed', 'تمت المراجعة')}</button>}
+        <button type="button" className={`btn sm ${todo.length || stale ? 'primary' : 'ghost'}`} disabled={busy || empty} onClick={() => (has ? setAsk(true) : void run())}><Languages size={14} />{t('Translate to Arabic', 'ترجم للعربية')}</button>
+        {status !== 'reviewed' && ar.name && !todo.length && !stale && <button type="button" className="btn ghost sm" onClick={() => onChange(ar, 'reviewed')}><Check size={14} />{t('Mark reviewed', 'تمت المراجعة')}</button>}
       </div>
-      <p className="muted xs">{t('Option names (paper, finish, sizes) come from the glossary, so they are always exact. Titles and descriptions are translated by Claude with the glossary as required terms. The storefront shows the saved Arabic and never translates on the fly.', 'أسماء الخيارات (الورق والتشطيب والمقاسات) تأتي من المسرد فتكون دقيقة دائماً. العنوان والوصف يترجمهما Claude مع إلزامه بمصطلحات المسرد. والمتجر يعرض العربي المحفوظ ولا يترجم أثناء العرض.')}</p>
+      <p className="muted xs">{t('Translates the name, both descriptions and the names of the choices. Read it, then save the product.', 'يترجم الاسم والوصفين وأسماء الخيارات. راجعيه وبعدها احفظي المنتج.')}</p>
+      <ConfirmModal open={ask} tone="primary" onClose={() => setAsk(false)} title={t('Replace the Arabic?', 'تبديل النص العربي؟')} confirmLabel={t('Translate again', 'ترجم من جديد')} body={<p>{t('The Arabic name and descriptions here are replaced by a new translation. Choices that already have Arabic keep it.', 'الاسم والوصف العربي المكتوبين هني يتبدلون بترجمة جديدة. الخيارات اللي لها عربي تبقى مثل ما هي.')}</p>} onConfirm={() => void run()} />
     </Card>
   );
 }
@@ -456,7 +399,7 @@ export function ProductEditor({ id }: { id: string }) {
           const isNew = p.slug === 'new';
           const made = isNew ? await api.post<{ id: number; slug: string }>('/staff/products', { name: p.name.en.trim(), kind }) : { id: p.id, slug: p.slug };
           const saved: Product = { ...out, id: made.id, slug: made.slug, status: isNew ? 'draft' : p.status, images: isNew ? [] : out.images };
-          await api.post(`/staff/products/${made.id}/texts`, { name: saved.name, short: saved.short, description: { en: saved.desc?.en ?? '', ar: saved.desc?.ar ?? '' } });
+          await api.post(`/staff/products/${made.id}/texts`, { name: saved.name, short: saved.short, description: { en: saved.desc?.en ?? '', ar: saved.desc?.ar ?? '' }, arStatus: saved.arStatus });
           const cat = categories.some(c => c.id === saved.cat) ? saved.cat : null;
           const r = await api.post<{ prices: 'saved' | 'calculator' | 'unchanged' }>(`/staff/products/${made.id}/details`, {
             ...(!isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), readyOn: saved.readyOn || null, ...(kind !== 'digital' ? { pack: saved.pack && saved.pack > 1 ? Math.round(saved.pack) : null, packUnit: (saved.pack && saved.pack > 1 && saved.packUnit) || null, packIn: (saved.pack && saved.pack > 1 && saved.packIn) || null } : {}), designer: !!saved.designer, upload: saved.upload !== false, later: saved.later !== false, ...(kind === 'simple' ? { allowArtwork: !!saved.allowArtwork } : {}), proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [], sale: saved.sale && saved.sale.value > 0 ? saved.sale : null,
@@ -468,9 +411,9 @@ export function ProductEditor({ id }: { id: string }) {
             const gen = (id: string) => /^[gv]\d{9,}$/.test(id) ? undefined : id;
             const qtys = new Set(saved.tiers.map(x => x[0]));
             const groups = saved.options.filter(g => g.label.trim() && g.values.some(v => v.label.trim())).map(g => ({
-              key: gen(g.id), label: { en: g.label.trim(), ar: (g.labelAr || glossaryAr(g.label)).trim() },
+              key: gen(g.id), label: { en: g.label.trim(), ar: ((g.labelAr !== g.label && g.labelAr) || glossaryAr(g.label)).trim() },
               values: g.values.filter(v => v.label.trim()).map(v => ({
-                key: gen(v.id), label: { en: v.label.trim(), ar: (v.labelAr || glossaryAr(v.label)).trim() }, mult: v.mult ?? 1, add: v.add ?? 0, unit: v.unit ?? 0, isDefault: !!v.isDefault, image: v.image ?? null,
+                key: gen(v.id), label: { en: v.label.trim(), ar: ((v.labelAr !== v.label && v.labelAr) || glossaryAr(v.label)).trim() }, mult: v.mult ?? 1, add: v.add ?? 0, unit: v.unit ?? 0, isDefault: !!v.isDefault, image: v.image ?? null,
                 tiers: v.tiers?.length ? v.tiers.filter(([q, b]) => qtys.has(q) && b > 0) : null,
                 details: v.details && (v.details.en.trim() || v.details.ar.trim()) ? v.details : null,
               })),
@@ -584,13 +527,9 @@ export function ProductEditor({ id }: { id: string }) {
                   <DigitalFile id={p.slug === 'new' || (existing && existing.kind !== 'digital') ? null : p.id} digital={p.digital} onChange={digital => setP(x => ({ ...x, digital }))} />
                 )}
               </div>
-              <ArabicPanel en={{ name: p.name.en, short: p.short.en }} ar={{ name: p.name.ar, short: p.short.ar }} status={p.arStatus}
-                onChange={(ar, status) => { setP(x => ({ ...x, name: { ...x.name, ar: ar.name }, short: { ...x.short, ar: ar.short }, arStatus: status })); setDirty(true); }} />
-              <Card title={t('Description (Arabic)', 'الوصف (عربي)')}>
-                <div className="form one" dir="rtl" lang="ar">
-                  <Field label="الوصف"><textarea className="inp" rows={9} value={p.desc?.ar ?? ''} placeholder={'يظهر في صفحة المنتج تحت الوصف المختصر.\nاتركي سطرًا فارغًا بين الفقرات، وابدئي السطر بـ "- " لعمل نقطة.'} onChange={e => up({ desc: { en: p.desc?.en ?? '', ar: e.target.value } })} /></Field>
-                </div>
-              </Card>
+              <ArabicPanel en={{ name: p.name.en, short: p.short.en, description: p.desc?.en ?? '' }} ar={{ name: p.name.ar, short: p.short.ar, description: p.desc?.ar ?? '' }} status={p.arStatus} options={kind === 'variable' && !calcPriced ? p.options : []}
+                onChange={(ar, arStatus) => { setP(x => ({ ...x, name: { ...x.name, ar: ar.name }, short: { ...x.short, ar: ar.short }, desc: { en: x.desc?.en ?? '', ar: ar.description }, arStatus })); setDirty(true); }}
+                onOptions={options => up({ options })} />
             </div>
           )}
 
