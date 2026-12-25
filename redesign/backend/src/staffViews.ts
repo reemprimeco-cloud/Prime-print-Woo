@@ -1,3 +1,4 @@
+import { promisedAt } from './promise.ts';
 import { SALE_SQL } from './catalog.ts';
 import type { Sale } from './pricing/sale.ts';
 import { productionInfo, productionTotals } from './production.ts';
@@ -35,11 +36,21 @@ export async function staffBoard(db: Db, limit = 300, staffId?: number) {
     "SELECT e.order_id, e.at, e.note, s.name AS by FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = ANY($1) AND e.kind = 'note' ORDER BY e.at", [ids])).rows;
   const events = (await db.query<{ order_id: number; at: Date; kind: string; to_stage: string | null; note: string | null; by: string | null }>(
     "SELECT e.order_id, e.at, e.kind, e.to_stage, e.note, s.name AS by FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = ANY($1) AND e.kind <> 'note' ORDER BY e.at, e.id", [ids])).rows;
+  // for the board's time chip: when it was paid, when it was completed, and whether the review email has gone out
+  const times = new Map((await db.query<{ id: number; paid_at: Date | null; review_at: Date | null }>(
+    `SELECT o.id, coalesce((SELECT min(p.paid_at) FROM payments p WHERE p.order_id = o.id AND p.status IN ('paid', 'partially_refunded', 'refunded')), CASE WHEN o.total <= 0 THEN o.placed_at END) AS paid_at,
+            (SELECT q.sent_at FROM review_requests q WHERE q.order_id = o.id::text) AS review_at FROM orders o WHERE o.id = ANY($1)`, [ids])).rows.map(r => [r.id, r]));
+  const promise = (o: { id: number; delivery_method: string }) => {
+    const mine = events.filter(e => e.order_id === o.id), started = mine.find(e => e.to_stage === 'production')?.at;   // a file replaced after printing began does not move the promise
+    const uploads = mine.filter(e => e.kind === 'file_uploaded' && (!started || e.at <= started));
+    return promisedAt({ digital: o.delivery_method === 'digital', paidAt: times.get(o.id)?.paid_at ?? null, lastFileAt: uploads[uploads.length - 1]?.at ?? null,
+      waitingForFile: items.some(i => i.order_id === o.id && i.artwork_kind === 'later' && !files.some(f => f.order_item_id === i.id)) });
+  };
   const made = new Map(items.map(i => [i.id, productionInfo(i.model, i.config, i.qty)]));
   return {
     orders: orders.map(o => ({
       production: productionTotals(items.filter(i => i.order_id === o.id).map(i => made.get(i.id) ?? null)),
-      id: o.id, number: o.number, test: o.is_test, seen: o.seen, stage: o.stage, placedAt: o.placed_at, dueAt: o.due_at, eta: o.eta, deliveryMethod: o.delivery_method, proofRequired: o.proof_required, proofStatus: o.proof_status,
+      id: o.id, number: o.number, test: o.is_test, seen: o.seen, stage: o.stage, placedAt: o.placed_at, dueAt: o.due_at, promisedAt: promise(o), completedAt: o.stage === 'delivered' ? events.filter(e => e.order_id === o.id && e.to_stage === 'delivered').pop()?.at ?? null : null, reviewSentAt: times.get(o.id)?.review_at ?? null, eta: o.eta, deliveryMethod: o.delivery_method, proofRequired: o.proof_required, proofStatus: o.proof_status,
       totals: { subtotal: o.subtotal, discount: o.discount, delivery: o.delivery_fee, total: o.total }, coupon: o.coupon_code,
       contact: { name: o.contact_name, phone: o.contact_phone, email: o.customer_email ?? o.guest_email, whatsapp: o.whatsapp_optin }, customerNote: o.customer_note,
       company: o.company_name ? { name: o.company_name, taxNumber: o.tax_number } : null, address: o.address_snapshot,

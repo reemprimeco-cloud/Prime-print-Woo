@@ -1,15 +1,16 @@
 import { InvoiceDoc } from '../InvoiceDoc';
 import { OrderDigitalFiles } from '../DigitalFile';
 import ProofCard from '../ProofCard';
+import OrderCard, { byUrgency, newestFirst } from '../OrderCard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Check, ChevronRight, Clock, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, XCircle, Copy, Ruler } from 'lucide-react';
+import { ArrowLeft, Check, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, XCircle, Copy, Ruler } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { findGov, flowFor, img, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
 import { api, ApiError } from '../../shared/api';
 import { saveBlob, saveCsv } from '../download';
-import { A, Card, ConfirmModal, Modal, PageHead, Pill, StagePill, hoursAgo, useAdmin, waLink } from '../ui';
+import { A, Card, ConfirmModal, Modal, PageHead, Pill, StagePill, useAdmin, waLink } from '../ui';
 
 const PAY: Record<Order['payment']['method'], { en: string; ar: string }> = { knet: { en: 'KNET', ar: 'كي نت' }, card: { en: 'Card', ar: 'بطاقة' }, deema: { en: 'Deema', ar: 'ديما' } };
 const nextStage = (o: Order): Stage | null => { if (o.shipping.method === 'digital') return null; const f = flowFor(o).filter(s => o.shipping.method !== 'pickup' || s !== 'delivery'); const i = f.indexOf(o.stage); if (i < 0 || i >= f.length - 1) return null; if (o.proof === 'sent' || o.proof === 'changes') return f[i + 1]; return f.slice(i + 1).find(s => !OPTIONAL_STAGES.includes(s)) ?? f[i + 1]; };
@@ -48,6 +49,14 @@ export function OrdersPage() {
     setDragId(null); setOver(null);
   };
   const cols: Stage[] = [...STAGES];
+  // the hours left on the cards keep counting while the board stays open
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60_000); return () => window.clearInterval(timer); }, []);
+  const advanceOf = (o: Order) => {
+    const to = nextStage(o); if (!to) return undefined;
+    return { label: to === 'production' ? t('Start production', 'ابدأ الإنتاج') : to === 'delivered' ? t('Mark completed', 'علّم كمكتمل') : `${t('Move to', 'انقل إلى')} ${tx(stageLabel[to])}`,
+      run: () => queueMoves([{ id: o.id, to }], t(`${o.number} → ${stageLabel[to].en}`, `${o.number} ← ${stageLabel[to].ar}`)) };
+  };
   const name = (o: Order) => (lang === 'ar' ? customerOf(o).nameAr : customerOf(o).name);
 
   // the ticked orders, in the order the table shows them
@@ -96,7 +105,7 @@ export function OrdersPage() {
         <>
           <div className="board" role="list">
             {cols.map(s => {
-              const full = filtered.filter(o => o.stage === s);
+              const full = filtered.filter(o => o.stage === s).sort(s === 'delivered' ? newestFirst : byUrgency);
               const DONE_SHOWN = 6;   // completed orders pile up: show the latest few, the rest on request
               const list = s === 'delivered' && !allDone ? full.slice(0, DONE_SHOWN) : full;
               return (
@@ -105,15 +114,9 @@ export function OrdersPage() {
                   <div className="col-b">
                     <AnimatePresence initial={false}>
                       {list.map(o => (
-                        <motion.article key={o.id} layout layoutId={`o-${o.id}`} className={`kcard ${o.late ? 'late' : ''}`} draggable onDragStart={() => setDragId(o.id)} onDragEnd={() => { setDragId(null); setOver(null); }}
+                        <motion.article key={o.id} layout layoutId={`o-${o.id}`} className="kcard" draggable onDragStart={() => setDragId(o.id)} onDragEnd={() => { setDragId(null); setOver(null); }}
                           initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .96 }} transition={{ duration: .2 }}>
-                          <A to={`orders/${o.id}`} className="kc-link">
-                            <div className="kc-top"><b className="num">{o.number}</b>{o.test && <Pill tone="info">{t('Test', 'تجريبي')}</Pill>}{o.late && <Pill tone="danger">{t('Late', 'متأخر')}</Pill>}</div>
-                            <span className="kc-name">{name(o)}</span>
-                            <div className="kc-items"><img src={img(o.items[0].img)} alt="" /><span className="small muted clamp2">{o.items.map(i => `${tx(i.name)} ×${i.qty}`).join(', ')}</span></div>
-                            <div className="kc-foot"><span className="num">{money(o.total)}</span><span className={`paytag ${o.payment.method}`}>{tx(PAY[o.payment.method])}</span><span className="muted small"><Clock size={12} /> {hoursAgo(o.created)}{t('h', 'س')}</span></div>
-                          </A>
-                          {nextStage(o) && <button type="button" className="kc-next" onClick={() => queueMoves([{ id: o.id, to: nextStage(o)! }], t(`${o.number} → ${stageLabel[nextStage(o)!].en}`, `${o.number} ← ${stageLabel[nextStage(o)!].ar}`))}>{nextStage(o) === 'production' ? t('Send to production', 'أرسل للإنتاج') : <>{t('Move to', 'انقل إلى')} {tx(stageLabel[nextStage(o)!])}</>}<ChevronRight size={14} className="flip" /></button>}
+                          <OrderCard o={o} name={name(o)} now={now} action={advanceOf(o)} />
                         </motion.article>
                       ))}
                     </AnimatePresence>

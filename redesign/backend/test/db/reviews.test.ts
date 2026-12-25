@@ -104,3 +104,14 @@ test('without consent, or from a test order, a review is never published; expire
   assert.equal((await form(e.token)).status, 410); assert.equal((await submit(e.token)).status, 409);
   await eraseCustomer(pool!, a.o.email, {}); assert.equal((await pool!.query('SELECT 1 FROM reviews WHERE order_id = $1', [String(a.o.orderId)])).rowCount, 0);
 });
+
+test('the orders board: due 48 working hours after the payment, nothing while a file is missing, and when the review email went out', { skip }, async () => {
+  const { staffBoard } = await import('../../src/staffViews.ts');
+  const o = await completed(); sent.length = 0; await mail.flush();
+  const card = async () => (await staffBoard(pool!, 300)).orders.find(x => x.id === o.orderId)!;
+  await pool!.query("UPDATE payments SET paid_at = '2026-12-23T11:00Z' WHERE order_id = $1", [o.orderId]);   // Wednesday 14:00 in Kuwait
+  await pool!.query("UPDATE order_items SET artwork_kind = 'uploaded' WHERE order_id = $1", [o.orderId]);
+  let c = await card(); assert.equal(c.promisedAt?.toISOString(), '2026-12-26T11:00:00.000Z'); assert.ok(c.reviewSentAt && c.completedAt);
+  await pool!.query("UPDATE order_items SET artwork_kind = 'later' WHERE order_id = $1", [o.orderId]);
+  c = await card(); assert.equal(c.promisedAt, null);
+});

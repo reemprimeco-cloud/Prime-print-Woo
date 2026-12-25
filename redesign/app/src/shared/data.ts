@@ -405,6 +405,8 @@ export type Order = {
   /** The whole order's film length and sheet counts, one per material (connected back office only). */
   production?: { material: L10n; amount: L10n }[];
   id: number; number: string; test?: boolean; seen?: boolean; coupon?: string; customerId: number; created: string; due: string; stage: Stage; items: OrderItem[];
+  /** Orders board: when it was promised (48 hours after payment and file, Fridays skipped; absent while waiting for a file), when it was completed, when the review email went out. */
+  promisedAt?: string; completedAt?: string; reviewSentAt?: string; area?: L10n;
   subtotal: number; delivery: number; discount: number; total: number;
   payment: { method: 'knet' | 'card' | 'deema'; status: 'paid' | 'pending' | 'failed' | 'refunded'; ref: string; instalmentsPaid?: number };
   shipping: { method: 'delivery' | 'pickup' | 'digital'; tracking?: string; driver?: string; eta?: string; /** Google Maps link to the customer's pin */ mapUrl?: string };

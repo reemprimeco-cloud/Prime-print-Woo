@@ -3,7 +3,7 @@ import type { Customer, Order, OrderItem, Stage } from '../shared/data';
 
 type L = { en: string; ar: string };
 type BoardOrder = {
-  id: number; number: string; test?: boolean; seen?: boolean; coupon?: string | null; stage: string; placedAt: string; dueAt: string | null; eta: string | null; deliveryMethod: 'delivery' | 'pickup' | 'digital'; proofRequired: boolean; proofStatus: string;
+  id: number; number: string; test?: boolean; seen?: boolean; coupon?: string | null; stage: string; placedAt: string; dueAt: string | null; promisedAt?: string | null; completedAt?: string | null; reviewSentAt?: string | null; eta: string | null; deliveryMethod: 'delivery' | 'pickup' | 'digital'; proofRequired: boolean; proofStatus: string;
   totals: { subtotal: number; discount: number; delivery: number; total: number };
   contact: { name: string; phone: string | null; email: string | null; whatsapp: boolean }; customerNote: string | null;
   company: { name: string; taxNumber: string | null } | null;
@@ -48,7 +48,7 @@ export function fromBoard(b: Board): { orders: Order[]; customers: Customer[] } 
     }));
     const proof: Order['proof'] = o.proofStatus === 'sent' || o.proofStatus === 'approved' || o.proofStatus === 'changes' ? o.proofStatus : 'none';
     return {
-      production: o.production ?? [], id: o.id, number: o.number, test: !!o.test, seen: !!o.seen, coupon: o.coupon ?? undefined, customerId: cid, created: o.placedAt, due: o.dueAt ?? o.placedAt, stage: o.stage as Stage, items,
+      production: o.production ?? [], id: o.id, number: o.number, test: !!o.test, seen: !!o.seen, coupon: o.coupon ?? undefined, customerId: cid, created: o.placedAt, due: o.dueAt ?? o.placedAt, promisedAt: o.promisedAt ?? undefined, completedAt: o.completedAt ?? undefined, reviewSentAt: o.reviewSentAt ?? undefined, area: o.address?.area ? { en: o.address.area.en ?? '', ar: o.address.area.ar ?? '' } : undefined, stage: o.stage as Stage, items,
       subtotal: num(o.totals.subtotal), delivery: num(o.totals.delivery), discount: num(o.totals.discount), total: num(o.totals.total),
       payment: { method: PAYMENT[o.payment?.method ?? ''] ?? 'card', status: PAY_STATUS[o.payment?.status ?? ''] ?? 'pending', ref: o.payment?.ref ?? '' },
       shipping: { method: o.deliveryMethod, tracking: o.shipment?.tracking ?? undefined, driver: o.shipment?.driver ?? undefined, eta: undefined,
