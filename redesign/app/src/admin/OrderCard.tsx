@@ -1,4 +1,4 @@
-import type { Order } from '../shared/data';
+import { img, type Order } from '../shared/data';
 import { useLang, useMoney } from '../shared/i18n';
 import { go } from '../shared/router';
 import { A } from './ui';
@@ -27,6 +27,9 @@ export default function OrderCard({ o, name, now, action }: { o: Order; name: st
   const amount = money(o.total, { bare: true });
   return (
     <div className="oc" onClick={e => { if (!(e.target as HTMLElement).closest('a, button')) go(`orders/${o.id}`); }}>
+      <div className="oc-top">
+      {o.items[0] && <span className="oc-pic"><img src={img(o.items[0].img)} alt={o.items.map(i => tx(i.name)).join(', ')} title={o.items.map(i => `${tx(i.name)} × ${i.qty}`).join(', ')} loading="lazy" draggable={false} />{o.items.length > 1 && <b className="num">+{o.items.length - 1}</b>}</span>}
+      <div className="oc-txt">
       <div className="oc-row">
         <span className="oc-id"><A to={`orders/${o.id}`} className="oc-no num">{o.number}</A>{o.test && <span className="oc-chip test">{t('Test', 'تجريبي')}</span>}</span>
         {left && <span className={`oc-chip ${left.tone}`}>{chip}</span>}
@@ -34,6 +37,8 @@ export default function OrderCard({ o, name, now, action }: { o: Order; name: st
       <div className="oc-who">
         <span className="oc-name" dir="auto">{name}</span>
         {phone && <a className="oc-phone num" href={`tel:${phone.replace(/[^\d+]/g, '')}`} dir="ltr" draggable={false}>{phone}</a>}
+      </div>
+      </div>
       </div>
       <div className="oc-row">
         <span className="oc-meta"><span className="oc-ship">{how}</span><span className="oc-total num" dir="ltr">{amount} <small>{t('KWD', 'د.ك')}</small></span></span>
