@@ -61,3 +61,17 @@ export function nestSticker(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | '
   const slots = cols * rows;
   return { kind: 'sheet', fits: slots >= 1, w, h, spacing: c.spacing, qty: q, sheetW: c.w, sheetH: c.h, cols, rows, slots, sheets: slots >= 1 ? Math.ceil(q / slots) : 0 };
 }
+
+/** Sheets the customer sends ready, each with a group of kiss-cut stickers. Finished size in cm, standing. */
+export const SET_SIZES = { A4: { w: 21, h: 29.7 }, A5: { w: 14.8, h: 21 }, A6: { w: 10.5, h: 14.8 } } as const;
+export type SetSize = keyof typeof SET_SIZES;
+export const isSetSize = (v: unknown): v is SetSize => v === 'A4' || v === 'A5' || v === 'A6';
+
+/** How the customer's sheets sit on the printing sheet or the roll: standing or lying, whichever needs fewer printing sheets (or less film) for this quantity. */
+export function nestSet(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf', size: SetSize, qty: number): Nesting {
+  const s = SET_SIZES[size], up = nestSticker(model, s.w, s.h, qty), side = nestSticker(model, s.h, s.w, qty);
+  if (!side.fits) return { ...up, rotated: false };
+  if (!up.fits) return { ...side, rotated: true };
+  const better = up.kind === 'roll' ? side.sheetH < up.sheetH : side.slots > up.slots;
+  return better ? { ...side, rotated: true } : { ...up, rotated: false };
+}

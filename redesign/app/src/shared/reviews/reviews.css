@@ -97,6 +97,7 @@
 .pr-track::-webkit-scrollbar { display: none; }
 .pr-track__item { flex: 0 0 min(86%, 360px); scroll-snap-align: start; }
 .pr-nav { display: flex; justify-content: flex-end; gap: .5rem; margin-block-start: .5rem; }
+.pr-nav[hidden] { display: none; }
 .pr-nav__btn {
   display: grid; place-items: center; inline-size: 40px; block-size: 40px;
   border: 1px solid var(--pr-line); border-radius: 10px; background: var(--pr-surface); color: var(--pr-navy); cursor: pointer;

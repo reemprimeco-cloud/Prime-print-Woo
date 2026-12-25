@@ -163,7 +163,9 @@ export async function specOf(db: Db, l: OrderLineInput) {
   }
   const s = l.sticker ?? l.diecut;
   if (s) {
-    spec.push({ group: { en: 'Size', ar: 'المقاس' }, value: { en: `${s.w} × ${s.h} cm`, ar: `${s.w} × ${s.h} سم` } });
+    const set = l.sticker?.set;
+    if (set) spec.push({ group: { en: 'Type', ar: 'النوع' }, value: { en: 'Sticker sheet, kiss-cut', ar: 'شيت ملصقات، قص نصفي' } }, { group: { en: 'Sheet size', ar: 'مقاس الشيت' }, value: { en: `${set} (${s.w} × ${s.h} cm)`, ar: `${set} (${s.w} × ${s.h} سم)` } });
+    else spec.push({ group: { en: 'Size', ar: 'المقاس' }, value: { en: `${s.w} × ${s.h} cm`, ar: `${s.w} × ${s.h} سم` } });
     if (s.shape) spec.push({ group: { en: 'Shape', ar: 'الشكل' }, value: said(SHAPE_L, s.shape) });
   }
   if (typeof l.sticker?.background === 'boolean') spec.push({ group: { en: 'Background', ar: 'الخلفية' }, value: l.sticker.background ? { en: 'Print with the background', ar: 'طباعة التصميم مع الخلفية' } : { en: 'Print without the background', ar: 'طباعة التصميم بدون الخلفية' } });

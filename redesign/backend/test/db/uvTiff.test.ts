@@ -57,6 +57,18 @@ test('a PNG on a UV DTF line becomes two 300 DPI CMYK TIFFs (transparent and wit
   assert.equal((await pool!.query("SELECT count(*)::int AS n FROM order_files WHERE order_item_id = $1 AND kind = 'uv_tiff'", [item])).rows[0].n, 2);
 });
 
+test('a ready sheet of stickers keeps its page: ordered A6, drawn lying down with an empty edge; the order says it is a sheet', { skip }, async () => {
+  const sharp = (await import('sharp')).default, dot = await sharp({ create: { width: 300, height: 300, channels: 4, background: '#cc2244' } }).png().toBuffer();
+  const art = await sharp({ create: { width: 1748, height: 1240, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: dot, left: 200, top: 200 }, { input: dot, left: 1000, top: 700 }]).png().toBuffer();
+  const o = await withTx(pool!, db => createOrder(db, { contact, paymentMethod: 'knet', lines: [{ productId: 3, qty: 5, sticker: { w: 10.5, h: 14.8, set: 'A6' } }], delivery: { method: 'pickup' } } as never));
+  const it = (await pool!.query('SELECT id, spec, config, line_total FROM order_items WHERE order_id = $1', [o.orderId])).rows[0];
+  assert.deepEqual(it.spec.map((s: { value: { en: string } }) => s.value.en).slice(0, 2), ['Sticker sheet, kiss-cut', 'A6 (10.5 × 14.8 cm)']); assert.equal(Number(it.line_total), 5); assert.equal(it.config.sticker.set, 'A6');
+  const { productionInfo } = await import('../../src/production.ts'); assert.equal(productionInfo('uv_dtf', it.config, 5)!.filmCm, 15);
+  const key = `orders/${o.orderId}/${it.id}/sheet.png`; await store.write(key, art, 'image/png');
+  const id = (await pool!.query("INSERT INTO order_files (order_item_id, storage_key, original_name, bytes) VALUES ($1,$2,'sheet.png',1) RETURNING id", [it.id, key])).rows[0].id;
+  const r = await prepareUvFile(pool!, store, id); assert.equal(r.status, 'made'); if (r.status === 'made') assert.deepEqual([r.widthCm, r.heightCm].map(v => Math.round(v * 10) / 10), [14.8, 10.5]);
+});
+
 test('other products, other file types and oversize orders are left alone, with the reason kept for staff', { skip }, async () => {
   const a = await upload(1, { qty: 100 }, 'card.png');
   assert.equal((await prepareUvFile(pool!, store, a.id)).status, 'skipped');

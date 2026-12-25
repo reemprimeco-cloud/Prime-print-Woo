@@ -15,7 +15,7 @@ export type UvPrepResult = { status: 'made'; fileId: number; name: string; width
  * artwork as a staff-only file. Safe to call again: the earlier print file for the same artwork is replaced. Never throws.
  */
 export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number): Promise<UvPrepResult> {
-  const f = (await pool.query<{ id: number; storage_key: string; original_name: string; bytes: number | null; purged: boolean; kind: string; item_id: number; order_id: number; config: { sticker?: { w?: number; h?: number } } | null; model: string | null; expires_at: Date }>(
+  const f = (await pool.query<{ id: number; storage_key: string; original_name: string; bytes: number | null; purged: boolean; kind: string; item_id: number; order_id: number; config: { sticker?: { w?: number; h?: number; set?: string } } | null; model: string | null; expires_at: Date }>(
     `SELECT f.id, f.storage_key, f.original_name, f.bytes, (f.purged_at IS NOT NULL) AS purged, f.kind, i.id AS item_id, i.order_id, i.config, p.pricing_model::text AS model, f.expires_at
        FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE f.id = $1`, [fileId])).rows[0];
   const note = async (r: { status: 'skipped' | 'failed'; reason: string }) => { if (f) await pool.query('UPDATE order_files SET meta = $2 WHERE id = $1', [f.id, JSON.stringify({ uv: r })]); return r; };
@@ -24,7 +24,7 @@ export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number
   if (f.purged) return note({ status: 'skipped', reason: 'The artwork is no longer stored' });
   const ext = f.original_name.toLowerCase().split('.').pop() ?? '';
   if (!UV_SOURCE_EXT.includes(ext)) return note({ status: 'skipped', reason: `Only PNG, JPG, PDF and AI files are prepared automatically (this is .${ext})` });
-  const w = Number(f.config?.sticker?.w), h = Number(f.config?.sticker?.h);
+  let w = Number(f.config?.sticker?.w), h = Number(f.config?.sticker?.h);
   if (!(w > 0) || !(h > 0)) return note({ status: 'skipped', reason: 'The order line has no size' });
   try {
     const raw = await store.read(f.storage_key, MAX_SOURCE_BYTES);
@@ -37,13 +37,17 @@ export async function prepareUvFile(pool: Pool, store: FileStore, fileId: number
       const cap = 4850;   // longest side of the rendered page: even a square page stays safe in memory
       src = await pdfFirstPagePng(raw, Math.max(600, Math.min(target, cap)), { transparent: true });
     } else if (ext === 'pdf' || ext === 'ai') return note({ status: 'failed', reason: 'This .ai file is not PDF compatible: save it again with "Create PDF Compatible File" on, or export a PDF' });
+    if (f.config?.sticker?.set) {   // a sheet of stickers may be drawn lying down: the ordered size turns with it
+      const m = await (await import('sharp')).default(src).metadata(), turned = (m.orientation ?? 1) >= 5, fw = (turned ? m.height : m.width) ?? 0, fh = (turned ? m.width : m.height) ?? 0;
+      if (fw > fh !== w > h) [w, h] = [h, w];
+    }
     icc ??= Buffer.from(PRESS_ICC_B64, 'base64');
     const base = safeName(f.original_name.replace(/\.[^.]+$/, '')).slice(0, 60);
     // two print files from the same artwork: artwork only (transparent background) and the full image with its background
     const made: { key: string; name: string; bytes: number; meta: Record<string, unknown> }[] = [];
     let first: Awaited<ReturnType<typeof makeUvTiff>> | null = null;
     for (const background of [false, true]) {
-      const r = await makeUvTiff(src, { widthCm: w, heightCm: h, icc, background });
+      const r = await makeUvTiff(src, { widthCm: w, heightCm: h, icc, background, wholePage: !!f.config?.sticker?.set });
       first ??= r;
       const name = `${base}_${r.widthCm.toFixed(1)}x${r.heightCm.toFixed(1)}cm_UV_${background ? 'Background' : 'Transparent'}.tif`;
       const key = `orders/${f.order_id}/${f.item_id}/uv/${f.id}-${name}`;

@@ -19,3 +19,17 @@ test('preview price matches the live calculators for paper, PP, UV DTF and die-c
   }
   assert.ok(n > 1000, String(n));
 });
+
+test('sticker sheets (A4, A5, A6): the browser and the server agree; as many as fit share the price of one printing sheet', async () => {
+  const { pricePaperSticker, pricePpSticker, priceUvDtf } = await import('../src/pricing/stickers.ts');
+  const { nestSet } = await import('../src/pricing/geometry.ts');
+  const p = { id: 1, pricingConfig: {} } as never, fn = { paper_sticker: pricePaperSticker, pp_sticker: pricePpSticker, uv_dtf: priceUvDtf } as const;
+  for (const model of ['paper_sticker', 'pp_sticker', 'uv_dtf'] as const) for (const set of ['A4', 'A5', 'A6'] as const) for (const qty of [1, 2, 4, 6, 7, 25, 130, 900]) for (const extra of model === 'uv_dtf' ? [false] : [false, true]) {
+    const o = previewPrice(model, { w: 1, h: 1, qty, extra, set }), s = fn[model](p, { productId: 1, qty, sticker: { w: 1, h: 1, set, lamination: extra } } as never);
+    assert.ok(o.ok); assert.equal((o as { total: number }).total, s.total, `${model} ${set} ${qty}`);
+  }
+  const per = (m: 'paper_sticker' | 'pp_sticker') => (['A4', 'A5', 'A6'] as const).map(s => nestSet(m, s, 1).slots);
+  assert.deepEqual(per('paper_sticker'), [2, 4, 8]); assert.deepEqual(per('pp_sticker'), [3, 6, 14]);
+  assert.equal(pricePpSticker(p, { productId: 1, qty: 6, sticker: { w: 0, h: 0, set: 'A5' } } as never).total, 5); assert.equal(pricePpSticker(p, { productId: 1, qty: 7, sticker: { w: 0, h: 0, set: 'A5' } } as never).total, 10);
+  assert.throws(() => pricePpSticker(p, { productId: 1, qty: 1, sticker: { w: 1, h: 1, set: 'A0' } } as never));
+});

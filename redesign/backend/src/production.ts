@@ -3,7 +3,7 @@
  * same layout as the price and the customer's preview, so it also covers orders placed before this existed. For staff only; no costs.
  */
 import { bleedFor, cardLayout } from './print/cardLayout.ts';
-import { DIECUT_SHEET, PAPER_SHEET, PP_SHEET, UV_ROLL, nestSticker } from './pricing/geometry.ts';
+import { DIECUT_SHEET, PAPER_SHEET, PP_SHEET, UV_ROLL, isSetSize, nestSet, nestSticker } from './pricing/geometry.ts';
 
 type Two = { en: string; ar: string };
 export type ProductionInfo = {
@@ -23,7 +23,7 @@ const MATERIAL: Record<string, Two> = {
 
 export function productionInfo(model: string | null, config: unknown, qty: number): ProductionInfo | null {
   if (!model || !(model in MATERIAL)) return null;
-  const c = (config ?? {}) as { sticker?: { w?: unknown; h?: unknown }; diecut?: { w?: unknown; h?: unknown; shape?: unknown } };
+  const c = (config ?? {}) as { sticker?: { w?: unknown; h?: unknown; set?: unknown }; diecut?: { w?: unknown; h?: unknown; shape?: unknown } };
   const s = model === 'diecut_cards' ? c.diecut : c.sticker, w = Number(s?.w), h = Number(s?.h);
   if (!(w > 0) || !(h > 0) || !(qty > 0)) return null;
   if (model === 'diecut_cards' && w >= 2 && h >= 2) {   // laid out with full bleed and the shop's marks, as in the print file
@@ -31,7 +31,7 @@ export function productionInfo(model: string | null, config: unknown, qty: numbe
     return { kind: 'sheet', filmCm: 0, sheets: l.sheets, across: l.cols, rows: l.rows, perSheet: l.perSheet, material: MATERIAL[model]!,
       text: { en: `${l.sheets} ${l.sheets === 1 ? 'sheet' : 'sheets'} · ${l.perSheet} per sheet (${l.cols} × ${l.rows})`, ar: `عدد الشيتات ${l.sheets} · ${l.perSheet} في الشيت (${l.cols} × ${l.rows})` } };
   }
-  const n = nestSticker(model as 'uv_dtf', w, h, qty);
+  const set = c.sticker?.set, n = isSetSize(set) ? nestSet(model as 'uv_dtf', set, qty) : nestSticker(model as 'uv_dtf', w, h, qty);
   if (!n.fits) return null;
   const material = MATERIAL[model]!;
   if (n.kind === 'roll') return { kind: 'film', filmCm: n.sheetH, sheets: 0, across: n.cols, rows: n.rows, perSheet: 0, material,

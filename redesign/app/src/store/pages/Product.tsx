@@ -179,9 +179,11 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   };
 
   // the ways to give the design that this product offers (back office › Customer design)
-  const modes = ([p.upload !== false && 'upload', p.designer && 'designer', p.later !== false && 'later'].filter(Boolean)) as CartLine['artwork']['kind'][];
+  const setOf = !!(st?.api?.sticker as { set?: string } | undefined)?.set && !!calc;   // a ready sheet of stickers: it is uploaded, not designed here
+  const modes = ([p.upload !== false && 'upload', p.designer && !setOf && 'designer', p.later !== false && 'later'].filter(Boolean)) as CartLine['artwork']['kind'][];
   // a pre-order says its day for as long as that is later than the usual working days
   const readyDay = p.readyOn && Date.parse(`${p.readyOn}T18:00:00+03:00`) > Date.now() + p.turnaround * 86400_000 ? new Date(`${p.readyOn}T12:00:00Z`).toLocaleDateString(lang === 'ar' ? 'ar-KW-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'long' }) : '';
+  useEffect(() => { if (setOf && art === 'designer') setArt(p.upload !== false ? 'upload' : 'later'); }, [setOf]);   // eslint-disable-line react-hooks/exhaustive-deps
   const ready = readyDesign(p, sel as Record<string, string>);   // one of our own designs was chosen
   const noFile = ready || (single && !p.allowArtwork) || !!p.readyMade || !modes.length;   // ready-made designs are bought as they are
   // the size the designer works at: the sticker / die-cut calculator's width, height (cm) and shape

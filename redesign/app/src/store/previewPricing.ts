@@ -5,10 +5,10 @@
  */
 import { SELL } from './previewPricing.generated.ts';
 import { priceSheets, type SheetList } from '../../../backend/src/pricing/cardPrice.ts';
-import { diecutFit, nestSticker } from '../../../backend/src/pricing/geometry.ts';
+import { diecutFit, nestSet, nestSticker, type SetSize } from '../../../backend/src/pricing/geometry.ts';
 
 export type CalcModel = 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards';
-export type CalcInput = { w: number; h: number; qty: number; extra?: boolean; sides?: 'single' | 'double'; lamination?: '' | 'matt' | 'gloss'; list?: SheetList };
+export type CalcInput = { w: number; h: number; qty: number; extra?: boolean; sides?: 'single' | 'double'; lamination?: '' | 'matt' | 'gloss'; list?: SheetList; /** each piece is a ready sheet with a group of stickers */ set?: SetSize };
 export type CalcOut = { ok: true; total: number; unit: number; d: Record<string, number | boolean> } | { ok: false; code: 'SIZE' | 'QTY' | 'TOO_BIG' | 'MIN_QTY' | 'TOO_MANY' };
 
 const kwd = (n: number) => Math.round(n * 1000) / 1000;
@@ -16,6 +16,7 @@ export const DIECUT_MIN_QTY = SELL.diecut.minQty;
 export const EXTRA_PRICE = { paper_sticker: SELL.paper.lamination, pp_sticker: SELL.pp.lamination, uv_dtf: 0, diecut_cards: 0.05 } as const;
 
 export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
+  if (i.set && model !== 'diecut_cards' && Number.isInteger(i.qty) && i.qty >= 1) { const n = nestSet(model, i.set, i.qty); i = { w: n.w, h: n.h, qty: i.qty, extra: model !== 'uv_dtf' && i.extra }; }
   if (!(Number.isFinite(i.w) && i.w >= 0.1 && Number.isFinite(i.h) && i.h >= 0.1)) return { ok: false, code: 'SIZE' };
   if (!(Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 1_000_000)) return { ok: false, code: 'QTY' };
   if (model === 'uv_dtf') {
@@ -55,4 +56,12 @@ export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
   const lam = i.extra ? n.sheets * SELL.pp.lamination : 0;
   const total = kwd(base - disc + lam);
   return { ok: true, total, unit: total / i.qty, d: { sheets: n.sheets, baseCost: kwd(base), discount: kwd(disc), lamination: kwd(lam), large: i.qty > SELL.pp.largeOrderQty } };
+}
+
+/** The most sheets that cost the same as `qty` of them (the free places on the printing sheet, or the film already paid for). */
+export function sameTotal(model: CalcModel, i: CalcInput): number {
+  const first = previewPrice(model, i); if (!first.ok) return i.qty;
+  let q = i.qty;
+  for (let k = 0; k < 60; k++) { const n = previewPrice(model, { ...i, qty: q + 1 }); if (!n.ok || Math.abs(n.total - first.total) > .0005) break; q++; }
+  return q;
 }

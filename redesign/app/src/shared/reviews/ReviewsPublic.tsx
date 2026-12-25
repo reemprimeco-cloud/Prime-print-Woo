@@ -7,8 +7,7 @@ const dirOf = (locale: Locale) => (locale === "ar" ? "rtl" : "ltr");
 
 /**
  * Homepage section, same pattern as "Best sellers": heading, link, scrolling row, prev/next.
- * Shows featured reviews; falls back to the newest approved ones.
- * Renders nothing until there are at least `minCount` published reviews.
+ * Shows the reviews the owner put on the homepage; with none chosen, the newest approved ones with a comment, from `minCount` of them.
  */
 export function TestimonialsSection({ locale, minCount = 3, reviewsHref = "#/reviews" }: { locale: Locale; minCount?: number; reviewsHref?: string }) {
   const t = reviewStrings[locale];
@@ -21,9 +20,14 @@ export function TestimonialsSection({ locale, minCount = 3, reviewsHref = "#/rev
     let cancelled = false;
     (async () => {
       let data = await reviewsApi.list({ featured: true, limit: 12 });
-      if (data.items.length < minCount) data = await reviewsApi.list({ limit: 12 });
+      let shown = data.items; // chosen by the owner: shown from the first one, with or without a comment
+      if (shown.length === 0) {
+        data = await reviewsApi.list({ limit: 12 });
+        shown = data.items.filter((review) => review.comment);
+        if (shown.length < minCount) shown = [];
+      }
       if (cancelled) return;
-      setReviews(data.items.filter((review) => review.comment));
+      setReviews(shown);
       setSummary(data.summary);
     })().catch(() => undefined); // the homepage never breaks because of this section
     return () => {
@@ -46,7 +50,7 @@ export function TestimonialsSection({ locale, minCount = 3, reviewsHref = "#/rev
     el.scrollBy({ left: direction * sign * Math.max(el.clientWidth * 0.8, 280), behavior: "smooth" });
   };
 
-  if (!summary || reviews.length < minCount) return null;
+  if (!summary || reviews.length === 0) return null;
 
   return (
     <section className="pr-root pr-section" dir={dirOf(locale)} aria-labelledby="pr-testimonials-title">
@@ -70,7 +74,7 @@ export function TestimonialsSection({ locale, minCount = 3, reviewsHref = "#/rev
         ))}
       </div>
 
-      <div className="pr-nav">
+      <div className="pr-nav" hidden={edges.start && edges.end}>
         <button type="button" className="pr-nav__btn" onClick={() => scroll(-1)} disabled={edges.start} aria-label={t.previous}>
           <Arrow flip />
         </button>

@@ -239,12 +239,13 @@ export async function uvCutout(source: Buffer, o: { icc: Buffer; max?: number })
  *   background removed (see flatBackgroundMask); when there is none to find, the whole image prints as with `background: true`.
  * `background: true`: the whole image prints as a rectangle, background included, on a full white underbase (transparent areas become white).
  */
-export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm: number; icc: Buffer; background?: boolean }): Promise<UvTiffResult> {
+export async function makeUvTiff(source: Buffer, o: { widthCm: number; heightCm: number; icc: Buffer; background?: boolean; /** a ready sheet of stickers: the whole page is the ordered size, empty edges included */ wholePage?: boolean }): Promise<UvTiffResult> {
   const bg = !!o.background;
   if (!(o.widthCm > 0) || !(o.heightCm > 0)) throw new UvTiffError('BAD_SIZE', 'The ordered size is missing');
   const maxW = Math.round(o.widthCm / 2.54 * DPI), maxH = Math.round(o.heightCm / 2.54 * DPI);
   if (maxW < 1 || maxH < 1 || maxW * maxH > UV_MAX_PIXELS) throw new UvTiffError('TOO_LARGE', `This size (${o.widthCm} x ${o.heightCm} cm) is too large to prepare automatically. The most is the area of 60 x 30 cm: make this one in Photoshop`);
-  const { sharp, px, sw, sh, box, useAlpha, hadTransparency, backgroundRemoved, toCmyk } = await openArt(source, o.icc, bg);
+  const { sharp, px, sw, sh, box: design, useAlpha, hadTransparency, backgroundRemoved, toCmyk } = await openArt(source, o.icc, bg);
+  const box = o.wholePage ? { left: 0, top: 0, width: sw, height: sh } : design;
   // 2) the ordered size is the most the DESIGN may measure, and the file is cut to the design: a wide one takes the ordered width and only the
   //    height it needs, a tall one the ordered height and only the width it needs. Nothing is cut off, stretched or padded with empty space.
   const scale = Math.min(maxW / box.width, maxH / box.height);
