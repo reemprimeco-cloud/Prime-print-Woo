@@ -7,6 +7,7 @@ import { useLang, useMoney } from '../../shared/i18n';
 import { governorates, img, type Address, readyDesign, takesFile } from '../../shared/data';
 import { go } from '../../shared/router';
 import { plural } from '../../shared/plural';
+import { qtyText } from '../qtyText';
 import { A, Arrow, Deema, Empty } from '../ui';
 import LocationPin, { type Pin } from '../LocationPin';
 import { haptic, linkOrderToPhone } from '../nativeApp';
@@ -76,7 +77,7 @@ export function CartPage() {
                   <img src={img(p.images[0])} alt="" />
                   <div className="line-b">
                     <div className="line-top"><h3><A to={`product/${p.slug}`}>{tx(p.name)}</A></h3><b className="num">{money(pr.total)}</b></div>
-                    <p className="muted small">{pr.spec.map(x => tx(x)).join(' · ')} · <span className="num">{pr.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
+                    <p className="muted small">{[...pr.spec.map(x => tx(x)), qtyText(lang, p, pr.qty)].filter(Boolean).join(' · ')}</p>
                     <div className="line-f">
                       {takesFile(p) && !readyDesign(p, l.sel as Record<string, string>) ? <span className={`art-chip ${l.artwork.kind}`}>{l.artwork.kind === 'upload' ? <><FileText size={14} />{l.custom?.api?.months ? t('12 pictures', '12 صورة') : l.artwork.more?.length ? t('Design 1: ', 'التصميم 1: ') : ''}{l.custom?.api?.months ? '' : l.artwork.file ?? t('File uploaded', 'تم رفع الملف')}</> : l.artwork.kind === 'designer' ? <><PenTool size={14} />{t('Designing online', 'تصميم أونلاين')}</> : <><MessageCircle size={14} />{t('File coming later', 'الملف لاحقاً')}</>}</span> : <span />}
                       {l.artwork.uploadId && <UploadBar id={l.artwork.uploadId} compact />}
@@ -493,7 +494,7 @@ export function CheckoutPage() {
 
         <aside className="summary sticky">
           <h3>{t('Order summary', 'ملخص الطلب')}</h3>
-          <ul className="mini-lines">{cart.map(l => { const p = productById(l.productId); const pr = lineView(l); return <li key={l.key}><img src={img(p.images[0])} alt="" /><span><b>{tx(p.name)}</b><small className="muted num">{pr.qty.toLocaleString('en-US')} {t('pcs', 'قطعة')}</small></span><b className="num">{money(pr.total)}</b></li>; })}</ul>
+          <ul className="mini-lines">{cart.map(l => { const p = productById(l.productId); const pr = lineView(l); return <li key={l.key}><img src={img(p.images[0])} alt="" /><span><b>{tx(p.name)}</b><small className="muted num">{qtyText(lang, p, pr.qty)}</small></span><b className="num">{money(pr.total)}</b></li>; })}</ul>
           <dl className="totals">
             <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(subtotal)}</dd></div>
             {discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(discount)}</dd></div>}

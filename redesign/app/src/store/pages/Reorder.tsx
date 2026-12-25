@@ -1,3 +1,4 @@
+import { qtyText } from '../qtyText';
 import NumberInput from '../../shared/NumberInput';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, FileText, Pencil, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
@@ -88,7 +89,7 @@ function Editor({ row, onChange }: { row: Row; onChange: (e: Row['edit']) => voi
 
 /** Order again: the earlier order, ready to repeat as it was or after changing sizes, quantities, files, or leaving items out. */
 export default function ReorderPage({ number, token }: { number: string; token?: string }) {
-  const { t, tx } = useLang();
+  const { t, tx, lang } = useLang();
   const money = useMoney();
   const { addLines, showToast } = useStore();
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -153,7 +154,7 @@ export default function ReorderPage({ number, token }: { number: string; token?:
                 <img src={img(r.p.images[0])} alt="" />
                 <div className="line-b">
                   <div className="line-top"><h3>{tx(r.p.name)}</h3><b className="num">{money(now.total)}</b></div>
-                  <p className="muted small">{now.spec.map(x => tx(x)).filter(Boolean).join(' · ')}{now.spec.length ? ' · ' : ''}<span className="num">{now.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</p>
+                  <p className="muted small">{[...now.spec.map(x => tx(x)), qtyText(lang, r.p, now.qty)].filter(Boolean).join(' · ')}</p>
                   {r.keep && takesFile && (r.newFile ? <><span className="art-chip"><FileText size={14} /><bdi>{r.newFile.name}</bdi></span><UploadBar id={r.newFile.uploadId} compact /></>
                     : r.src.reuse ? <span className="art-chip"><Check size={14} />{t('Your earlier design: ', 'تصميمك السابق: ')}<bdi>{r.src.files.join('، ')}</bdi></span>
                       : r.src.filesGone ? <p className="small warn-t">{t('We no longer keep the earlier design file. Upload it again, or send it after ordering.', 'لم يعد ملف التصميم السابق محفوظاً لدينا. ارفعه مجدداً أو أرسله بعد الطلب.')}</p> : null)}

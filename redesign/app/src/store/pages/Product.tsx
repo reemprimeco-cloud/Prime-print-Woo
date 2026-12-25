@@ -1,4 +1,5 @@
 import { ProductReviews } from '../reviewBlocks';
+import { packOf, qtyText, unitText, workDays } from '../qtyText';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { UPLOAD_MAX_MB, limitLabel, shrinkToHeight, sizeLabel } from '../uploadArtwork';
 import { beginUpload, UploadBar } from '../uploads';
@@ -227,6 +228,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const specTxt = price.lines.map(l => tx(l.value)).join(' · ');
   // a quote asked for on the site: the choices made here go with it, the price comes back with a link to pay
   const { qty: _q, ...picks } = sel as Record<string, string>;
+  const unitLine = unitText(lang, p, price.qty, money(price.unit));
   const quoteLine: QuoteLine = { productId: p.id, qty: Math.max(1, price.qty || 1), ...(calc ? (st?.api ?? {}) : isBag && bag ? { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } : single ? {} : { options: picks }), ...(Object.keys(exClean).length ? { extras: exClean } : {}) };
   const bigJob = !quoteMode && kind !== 'digital' && price.total >= 100;   // nobody pays this much without asking first
 
@@ -279,7 +281,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           {saleNote}
           <p className="lead muted">{tx(p.short)}</p>
           <ul className="pdp-meta">
-            {kind !== 'digital' && <li><Clock size={16} />{readyDay ? t(`Pre-order: ready by ${readyDay}`, `طلب مسبق: جاهز بتاريخ ${readyDay}`) : p.proof ? t(`Ready ${p.turnaround} working days after proof approval`, `جاهز خلال ${p.turnaround} أيام عمل من الموافقة على البروفة`)  : noFile ? t(`Ready within ${p.turnaround} working days`, `جاهز خلال ${p.turnaround} أيام عمل`) : t(`Ready ${p.turnaround} working days after we check your file`, `جاهز خلال ${p.turnaround} أيام عمل من مراجعة ملفك`)}</li>}
+            {kind !== 'digital' && <li><Clock size={16} />{readyDay ? t(`Pre-order: ready by ${readyDay}`, `طلب مسبق: جاهز بتاريخ ${readyDay}`) : p.proof ? t(`Ready ${workDays('en', p.turnaround)} after proof approval`, `جاهز خلال ${workDays('ar', p.turnaround)} من الموافقة على البروفة`)  : noFile ? t(`Ready within ${workDays('en', p.turnaround)}`, `جاهز خلال ${workDays('ar', p.turnaround)}`) : t(`Ready ${workDays('en', p.turnaround)} after we check your file`, `جاهز خلال ${workDays('ar', p.turnaround)} من مراجعة ملفك`)}</li>}
             {kind === 'digital' ? <li><FileDown size={16} />{t('Download right after payment', 'تحميل مباشرة بعد الدفع')}</li> : <li><Truck size={16} />{t('Delivery anywhere in Kuwait, or pick up', 'توصيل لكل مناطق الكويت، أو استلام من المحل')}</li>}
           </ul>
 
@@ -492,7 +494,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           <div className="buy-card">
             <div className="buy-total"><span className="muted">{t('Total', 'الإجمالي')}</span>{p.noPrice ? <b className="big">{t('Price on request', 'السعر عند الطلب')}</b> : <span className="pr-pair">{price.total < price.was && <s className="num was">{money(price.was)}</s>}<Price value={price.total} className="big" /></span>}</div>
             {saleNote}
-            {kind === 'digital' ? <div className="buy-unit muted">{t('One download link, sent right after payment', 'رابط تحميل واحد، يصلك فور الدفع')}</div> : <div className="buy-unit muted"><span className="num">{money(price.unit)}</span> {t('per piece', 'للقطعة')} · <span className="num">{price.qty.toLocaleString('en-US')}</span> {t('pcs', 'قطعة')}</div>}
+            {kind === 'digital' ? <div className="buy-unit muted">{t('One download link, sent right after payment', 'رابط تحميل واحد، يصلك فور الدفع')}</div> : unitLine && <div className="buy-unit muted">{unitLine}</div>}
             <ul className="buy-lines">
               {calc && st ? <>
                 {st.rows.map(r => <li key={r.l}><span>{r.l}</span><span className="num">{r.v}</span></li>)}
@@ -526,7 +528,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
       <ProductReviews slug={p.slug} />
 
       <div className="buybar only-m">
-        <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <>{price.total < price.was && <s className="num was">{money(price.was, { bare: true })}</s>}<Price value={price.total} className="bb-price" /></>}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
+        <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <>{price.total < price.was && <s className="num was">{money(price.was, { bare: true })}</s>}<Price value={price.total} className="bb-price" /></>}{!!packOf(p) && <small className="muted">{qtyText(lang, p, price.qty)}</small>}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         {quoteMode
           ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
           : <button type="button" className="btn primary" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add pictures', 'أضف الصور')) : t('Upload file', 'ارفع الملف')}</button>}

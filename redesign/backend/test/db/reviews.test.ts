@@ -137,6 +137,18 @@ test('the owner corrects a name, phone or address on one order; the board shows 
   assert.equal(e.pin, false); assert.equal(e.log, 'Customer details corrected: name, phone, address|Customer details corrected: address'); assert.equal(Number(e.total), a.total);
 });
 
+test('the owner sets how many pieces are in a pack; the store gets it and other settings stay', { skip }, async () => {
+  const cfg = async () => (await pool!.query('SELECT pricing_config FROM products WHERE id = 1')).rows[0].pricing_config, was = await cfg();
+  const set = (pack: unknown) => asReviews('/staff/products/1/details', json('POST', { pack }, { cookie }));
+  const shown = async () => (await asReviews('/products')).body.products.find((p: { id: number }) => p.id === 1).pack;
+  assert.equal((await set(4)).status, 200); assert.deepEqual(await cfg(), { ...was, pack: 4 }); assert.equal(await shown(), 4);
+  for (const bad of [1, 0, 2.5, '4', 10_001]) assert.equal((await set(bad)).status, 400);
+  // the admin's Save sends both settings together
+  assert.equal((await asReviews('/staff/products/1/details', json('POST', { readyOn: '2027-01-03', pack: 6 }, { cookie }))).status, 200); assert.deepEqual(await cfg(), { ...was, readyOn: '2027-01-03', pack: 6 });
+  assert.equal((await asReviews('/staff/products/1/details', json('POST', { readyOn: null, pack: 6 }, { cookie }))).status, 200); assert.deepEqual(await cfg(), { ...was, pack: 6 });
+  assert.equal((await set(null)).status, 200); assert.deepEqual(await cfg(), was); assert.equal(await shown(), undefined);
+});
+
 test('a pre-order counts down to its ready day; the owner sets and clears it without touching the other settings', { skip }, async () => {
   const { staffBoard } = await import('../../src/staffViews.ts');
   const o = await completed(); await pool!.query("UPDATE payments SET paid_at = '2026-12-22T07:00Z' WHERE order_id = $1", [o.orderId]);

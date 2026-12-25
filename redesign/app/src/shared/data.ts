@@ -55,6 +55,7 @@ export type Product = {
   printPrep?: string | null;
   options: OptionGroup[];
   turnaround: number; // working days after the file is approved for printing
+  pack?: number;   // a ready-made product sold as a pack: how many pieces are in one
   readyOn?: string;   // a pre-order: the day it will be ready (YYYY-MM-DD)
   /** Optional. When on, orders of this product are sent a proof for the customer to approve. Off by default; staff can still ask for a proof on any single order when needed. */
   proof?: boolean;

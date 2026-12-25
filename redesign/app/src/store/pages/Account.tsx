@@ -1,3 +1,4 @@
+import { qtyText } from '../qtyText';
 import { PolicyLink } from './Policies';
 import { cleanEmail } from '../../shared/email';
 import { useEffect, useRef, useState } from 'react';
@@ -205,7 +206,7 @@ function Tracker({ o }: { o: Order }) {
 }
 
 function OrderDetail({ o, onBack, onCancel, onApprove }: { o: Order; onBack: () => void; onCancel: () => void; onApprove: (ok: boolean) => void }) {
-  const { t, tx } = useLang();
+  const { t, tx, lang } = useLang();
   const money = useMoney();
   const date = useDate();
   const [confirm, setConfirm] = useState(false);
@@ -248,7 +249,7 @@ function OrderDetail({ o, onBack, onCancel, onApprove }: { o: Order; onBack: () 
       )}
 
       <section className="od-items">{o.items.map((it, i) => (
-        <div key={i} className="mini-line"><img src={img(it.img)} alt="" /><span><b>{tx(it.name)}</b><small className="muted">{it.spec.map(s => tx(s)).join(' · ')} · <span className="num">{it.qty}</span> {t('pcs', 'قطعة')}</small></span><b className="num">{money(it.total)}</b></div>
+        <div key={i} className="mini-line"><img src={img(it.img)} alt="" /><span><b>{tx(it.name)}</b><small className="muted">{[...it.spec.map(s => tx(s)), qtyText(lang, products.find(p => p.id === it.productId), it.qty)].filter(Boolean).join(' · ')}</small></span><b className="num">{money(it.total)}</b></div>
       ))}</section>
       <dl className="totals">
         <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(o.subtotal)}</dd></div>
