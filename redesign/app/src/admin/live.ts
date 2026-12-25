@@ -1,5 +1,5 @@
 /** Maps the server's staff board onto the shapes the admin screens already use. Only used in the connected build. */
-import type { Customer, Order, OrderItem, Stage } from '../shared/data';
+import type { Customer, Order, OrderAddress, OrderItem, Stage } from '../shared/data';
 
 type L = { en: string; ar: string };
 type BoardOrder = {
@@ -7,8 +7,8 @@ type BoardOrder = {
   totals: { subtotal: number; discount: number; delivery: number; total: number };
   contact: { name: string; phone: string | null; email: string | null; whatsapp: boolean }; customerNote: string | null;
   company: { name: string; taxNumber: string | null } | null;
-  address: { governorate?: L; area?: L; block?: string; street?: string; avenue?: string; house?: string; location?: { lat: number; lng: number } } | null;
-  payment: { method: string; gateway: string | null; status: string; ref: string | null } | null;
+  address: OrderAddress | null;
+  payment: { method: string; gateway: string | null; status: string; ref: string | null; tranId?: string | null; trackId?: string | null } | null;
   shipment: { driver: string | null; driverPhone: string | null; tracking: string | null; status: string } | null;
   items: { productId: number | null; name: L; qty: number; total: number; spec: { group: L; value: L }[] | null; production: L | null; artwork: string; image: string | null; files: { name: string; status: string }[] }[];
   notes: { by: string; at: string; text: string }[];
@@ -21,7 +21,7 @@ const PAYMENT: Record<string, Order['payment']['method']> = { knet: 'knet', card
 const PAY_STATUS: Record<string, Order['payment']['status']> = { paid: 'paid', pending: 'pending', failed: 'failed', refunded: 'refunded', partially_refunded: 'refunded', authorized: 'pending' };
 
 const addressOf = (a: NonNullable<BoardOrder['address']>): L => {
-  const part = (l: 'en' | 'ar') => [a.governorate?.[l], a.area?.[l], a.block && (l === 'ar' ? `قطعة ${a.block}` : `Block ${a.block}`), a.street && (l === 'ar' ? `شارع ${a.street}` : `St ${a.street}`), a.avenue && (l === 'ar' ? `جادة ${a.avenue}` : `Ave ${a.avenue}`), a.house && (l === 'ar' ? `منزل ${a.house}` : `House ${a.house}`)].filter(Boolean).join(l === 'ar' ? '، ' : ', ');
+  const part = (l: 'en' | 'ar') => [a.governorate?.[l], a.area?.[l], a.block && (l === 'ar' ? `قطعة ${a.block}` : `Block ${a.block}`), a.street && (l === 'ar' ? `شارع ${a.street}` : `St ${a.street}`), a.avenue && (l === 'ar' ? `جادة ${a.avenue}` : `Ave ${a.avenue}`), a.house && (l === 'ar' ? `منزل ${a.house}` : `House ${a.house}`), a.building && (l === 'ar' ? `مبنى ${a.building}` : `Bldg ${a.building}`), a.floor && (l === 'ar' ? `دور ${a.floor}` : `Floor ${a.floor}`), a.apartment && (l === 'ar' ? `شقة ${a.apartment}` : `Apt ${a.apartment}`)].filter(Boolean).join(l === 'ar' ? '، ' : ', ');
   return { en: part('en'), ar: part('ar') };
 };
 
@@ -50,7 +50,8 @@ export function fromBoard(b: Board): { orders: Order[]; customers: Customer[] } 
     return {
       production: o.production ?? [], id: o.id, number: o.number, test: !!o.test, seen: !!o.seen, coupon: o.coupon ?? undefined, customerId: cid, created: o.placedAt, due: o.dueAt ?? o.placedAt, promisedAt: o.promisedAt ?? undefined, completedAt: o.completedAt ?? undefined, reviewSentAt: o.reviewSentAt ?? undefined, area: o.address?.area ? { en: o.address.area.en ?? '', ar: o.address.area.ar ?? '' } : undefined, stage: o.stage as Stage, items,
       subtotal: num(o.totals.subtotal), delivery: num(o.totals.delivery), discount: num(o.totals.discount), total: num(o.totals.total),
-      payment: { method: PAYMENT[o.payment?.method ?? ''] ?? 'card', status: PAY_STATUS[o.payment?.status ?? ''] ?? 'pending', ref: o.payment?.ref ?? '' },
+      payment: { method: PAYMENT[o.payment?.method ?? ''] ?? 'card', status: PAY_STATUS[o.payment?.status ?? ''] ?? 'pending', ref: o.payment?.ref ?? '', tranId: o.payment?.tranId ?? undefined, trackId: o.payment?.trackId ?? undefined },
+      contact: { name: o.contact.name, phone: o.contact.phone ?? '', address: o.address ?? undefined },
       shipping: { method: o.deliveryMethod, tracking: o.shipment?.tracking ?? undefined, driver: o.shipment?.driver ?? undefined, eta: undefined,
         mapUrl: o.deliveryMethod === 'delivery' && o.address?.location ? `https://www.google.com/maps/search/?api=1&query=${o.address.location.lat},${o.address.location.lng}` : undefined },
       proof, companyInvoice: o.company ? { name: o.company.name, crn: o.company.taxNumber ?? '' } : undefined,

@@ -115,3 +115,24 @@ test('the orders board: due 48 working hours after the payment, nothing while a 
   await pool!.query("UPDATE order_items SET artwork_kind = 'later' WHERE order_id = $1", [o.orderId]);
   c = await card(); assert.equal(c.promisedAt, null);
 });
+
+test('the owner corrects a name, phone or address on one order; the board shows it and the payment numbers', { skip }, async () => {
+  const { staffBoard } = await import('../../src/staffViews.ts');
+  const address = { governorateId: 1, areaId: 1, block: '10', street: 'Bagdad', house: '5', recipient: 'Sra', phone: '+96555501234', lat: 29.3, lng: 47.9 };
+  const make = () => withTx(pool!, db => createOrder(db, { contact: { email: 'fix@example.com', name: 'Sra', phone: '+96555501234' }, paymentMethod: 'knet', lines: [{ productId: 1, qty: 100 }], delivery: { method: 'delivery', address } }));
+  const a = await make(), b = await make();
+  for (const o of [a, b]) await withTx(pool!, db => simulatePaid(db, o.orderId));
+  await pool!.query(`UPDATE payments SET raw_webhook = '{"tran_id":"635825010117425","track_id":"trk1"}' WHERE order_id = $1`, [a.orderId]);
+  const edit = (body: unknown, c = cookie) => asReviews(`/staff/orders/${a.orderId}/contact`, json('POST', body, { cookie: c }));
+  const to = { governorateId: 1, areaId: 1, block: '١٢', street: 'Baghdad St', house: '5', floor: '2', keepPin: true };
+  assert.equal((await edit({ name: 'Sara', phone: '55509999' }, employee)).status, 403);
+  assert.equal((await edit({ name: 'Sara', phone: '1234' })).status, 422); assert.equal((await edit({ name: 'Sara', phone: '55509999', address: { ...to, areaId: 999999 } })).status, 422);
+  const r = await edit({ name: 'Sara', phone: '5550 9999', address: to }); assert.deepEqual([r.status, r.body], [200, { changed: ['name', 'phone', 'address'], atPrimeFlow: false }]);
+  assert.deepEqual((await edit({ name: 'Sara', phone: '+96555509999', address: to })).body.changed, []);
+  const board = (await staffBoard(pool!, 300)).orders, x = board.find(o => o.id === a.orderId)!, y = board.find(o => o.id === b.orderId)!, ad = x.address as Record<string, unknown>;
+  assert.deepEqual([x.contact.name, x.contact.phone, ad.block, ad.street, ad.floor, ad.recipient, ad.phone, !!ad.location], ['Sara', '+96555509999', '12', 'Baghdad St', '2', 'Sara', '+96555509999', true]);
+  assert.deepEqual([x.payment!.tranId, x.payment!.trackId, y.contact.name], ['635825010117425', 'trk1', 'Sra']);   // the other order is not touched
+  await edit({ name: 'Sara', phone: '55509999', address: { ...to, keepPin: false } });
+  const e = (await pool!.query("SELECT address_snapshot ? 'location' AS pin, (SELECT string_agg(note, '|' ORDER BY id) FROM order_events WHERE order_id = o.id AND kind = 'contact_edited') AS log, total FROM orders o WHERE id = $1", [a.orderId])).rows[0];
+  assert.equal(e.pin, false); assert.equal(e.log, 'Customer details corrected: name, phone, address|Customer details corrected: address'); assert.equal(Number(e.total), a.total);
+});

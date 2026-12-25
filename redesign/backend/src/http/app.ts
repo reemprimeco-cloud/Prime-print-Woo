@@ -59,6 +59,7 @@ import { CAL_MONTHS } from '../print/photoCal.ts';
 import { preparePaperCupFiles } from '../paperCupPrep.ts';
 import { prepareBoxFiles } from '../boxPrep.ts';
 import { UvTiffError } from '../uvTiff.ts';
+import { editOrderContact } from '../orderContact.ts';
 import { adminReviews, moderateReview, publicReviews, reviewForm, ReviewError, submitReview } from '../reviews.ts';
 import { PdfError } from '../pdfRaster.ts';
 import { CardError } from '../print/cardSheet.ts';
@@ -1070,6 +1071,13 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!row) return c.json({ error: 'NOT_FOUND', message: 'Order not found' }, 404);
     if (!config.mail?.resendOrder) return c.json({ error: 'UNAVAILABLE', message: 'Email is not set up' }, 503);
     return c.json(await config.mail.resendOrder(row.number, b.who));
+  });
+  /** Name, phone or delivery address typed wrong by the customer: the owner corrects it on this order. */
+  app.post('/staff/orders/:id/contact', async c => {
+    const { actor } = await requireStaff(c);
+    const line = (max: number) => z.string().max(max).transform(visible).transform(latinDigits);
+    const b = z.object({ name: z.string().trim().min(1).max(100).transform(visible), phone: line(30), address: z.object({ governorateId: z.number().int(), areaId: z.number().int(), block: line(80), street: line(80), avenue: line(80).optional(), house: line(80).optional(), building: line(80).optional(), floor: line(80).optional(), apartment: line(80).optional(), notes: line(300).optional(), keepPin: z.boolean() }).strict().optional() }).strict().parse(await c.req.json());
+    return c.json(await withTx(pool, db => editOrderContact(db, actor, Number(c.req.param('id')), b)));
   });
   app.post('/staff/orders/:id/driver', async c => {
     const { actor } = await requireStaff(c);

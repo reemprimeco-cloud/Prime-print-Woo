@@ -401,6 +401,7 @@ export type OrderItem = { productId: number; name: L10n; img: string; qty: numbe
   /** Connected store only: every choice the customer made, with its label, plus the uploaded files and a preview address when one exists. */
   /** Film length or sheets, for production */ production?: L10n;
   detail?: { group: L10n; value: L10n }[]; files?: { name: string; status: string }[]; previewUrl?: string };
+export type OrderAddress = { governorate?: L10n; area?: L10n; block?: string; street?: string; avenue?: string; house?: string; building?: string; floor?: string; apartment?: string; notes?: string; location?: { lat: number; lng: number } };
 export type Order = {
   /** The whole order's film length and sheet counts, one per material (connected back office only). */
   production?: { material: L10n; amount: L10n }[];
@@ -408,11 +409,13 @@ export type Order = {
   /** Orders board: when it was promised (48 hours after payment and file, Fridays skipped; absent while waiting for a file), when it was completed, when the review email went out. */
   promisedAt?: string; completedAt?: string; reviewSentAt?: string; area?: L10n;
   subtotal: number; delivery: number; discount: number; total: number;
-  payment: { method: 'knet' | 'card' | 'deema'; status: 'paid' | 'pending' | 'failed' | 'refunded'; ref: string; instalmentsPaid?: number };
+  payment: { method: 'knet' | 'card' | 'deema'; status: 'paid' | 'pending' | 'failed' | 'refunded'; ref: string; /** the payment company's numbers */ tranId?: string; trackId?: string; instalmentsPaid?: number };
   shipping: { method: 'delivery' | 'pickup' | 'digital'; tracking?: string; driver?: string; eta?: string; /** Google Maps link to the customer's pin */ mapUrl?: string };
   proof: 'none' | 'sent' | 'approved' | 'changes';
   companyInvoice?: { name: string; crn?: string };
   late?: boolean; notes: { by: string; at: string; text: string }[];
+  /** Connected store only: who this order is for, exactly as this order has it (a customer's other orders may say something else). */
+  contact?: { name: string; phone: string; address?: OrderAddress };
   /** Connected store only: what the invoice needs beyond the screens. */
   extra?: { email?: string; phone?: string; customerNote?: string; address?: L10n; payGateway?: string; taxNumber?: string };
 };

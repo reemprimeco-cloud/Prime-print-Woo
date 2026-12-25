@@ -241,7 +241,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       },
       signOut: async () => { await dropPushOnThisDevice(); try { await api.post('/staff/logout', {}); } catch { /* the cookie is cleared on the next 401 anyway */ } setOrders([]); setCustomers([]); setSession('out'); },
       orders, customers, drivers, loadError, refresh, products, toast, notify, unseen, markSeen, queueMoves, undoMoves, undo: undo ? { message: undo.message, until: undo.until } : null,
-      customerOf: o => customers.find(c => c.id === o.customerId) ?? customers[0] ?? fallback,
+      customerOf: o => {   // the person, with the name and phone this very order has
+        const c = customers.find(x => x.id === o.customerId) ?? customers[0] ?? fallback;
+        return o.contact ? { ...c, name: o.contact.name, nameAr: o.contact.name, phone: o.contact.phone } : c;
+      },
       moveOrder: async (id, stage, override) => {
         if (!connected) { setOrders(list => list.map(o => (o.id === id ? { ...o, stage, proof: stage === 'proof' ? 'sent' : stage === 'approved' ? 'approved' : o.proof } : o))); return true; }
         if (pending.current.has(id)) await commitMove(id);   // a move still in its undo window goes first, so the server is at the stage we send

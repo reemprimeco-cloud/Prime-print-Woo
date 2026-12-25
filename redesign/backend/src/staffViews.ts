@@ -28,8 +28,8 @@ export async function staffBoard(db: Db, limit = 300, staffId?: number) {
             (SELECT CASE WHEN m.storage_key LIKE 'woo/%' AND m.source_url IS NOT NULL THEN m.source_url ELSE m.storage_key END FROM product_images pi JOIN media m ON m.id = pi.media_id WHERE pi.product_id = i.product_id ORDER BY pi.position LIMIT 1) AS image
        FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = ANY($1) ORDER BY i.order_id, i.position`, [ids])).rows;
   const files = (await db.query<{ order_item_id: number; original_name: string; check_status: string; expired: boolean; expires_at: Date }>('SELECT order_item_id, original_name, check_status, (purged_at IS NOT NULL) AS expired, expires_at FROM order_files WHERE order_item_id = ANY($1) AND kind = \'artwork\'', [items.map(i => i.id)])).rows;
-  const pays = (await db.query<{ order_id: number; method: string; gateway: string | null; status: string; gateway_ref: string | null }>(
-    'SELECT DISTINCT ON (order_id) order_id, method, gateway, status, gateway_ref FROM payments WHERE order_id = ANY($1) ORDER BY order_id, id DESC', [ids])).rows;
+  const pays = (await db.query<{ order_id: number; method: string; gateway: string | null; status: string; gateway_ref: string | null; tran_id: string | null; track_id: string | null }>(
+    "SELECT DISTINCT ON (order_id) order_id, method, gateway, status, gateway_ref, raw_webhook->>'tran_id' AS tran_id, raw_webhook->>'track_id' AS track_id FROM payments WHERE order_id = ANY($1) ORDER BY order_id, id DESC", [ids])).rows;
   const ships = (await db.query<{ order_id: number; status: string; tracking_no: string | null; driver: string | null; driver_phone: string | null }>(
     'SELECT DISTINCT ON (s.order_id) s.order_id, s.status, s.tracking_no, d.name AS driver, d.phone AS driver_phone FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id WHERE s.order_id = ANY($1) ORDER BY s.order_id, s.id DESC', [ids])).rows;
   const notes = (await db.query<{ order_id: number; at: Date; note: string; by: string | null }>(
@@ -54,7 +54,7 @@ export async function staffBoard(db: Db, limit = 300, staffId?: number) {
       totals: { subtotal: o.subtotal, discount: o.discount, delivery: o.delivery_fee, total: o.total }, coupon: o.coupon_code,
       contact: { name: o.contact_name, phone: o.contact_phone, email: o.customer_email ?? o.guest_email, whatsapp: o.whatsapp_optin }, customerNote: o.customer_note,
       company: o.company_name ? { name: o.company_name, taxNumber: o.tax_number } : null, address: o.address_snapshot,
-      payment: pays.find(p => p.order_id === o.id) ? { method: pays.find(p => p.order_id === o.id)!.method, gateway: pays.find(p => p.order_id === o.id)!.gateway, status: pays.find(p => p.order_id === o.id)!.status, ref: pays.find(p => p.order_id === o.id)!.gateway_ref } : null,
+      payment: pays.find(p => p.order_id === o.id) ? { method: pays.find(p => p.order_id === o.id)!.method, gateway: pays.find(p => p.order_id === o.id)!.gateway, status: pays.find(p => p.order_id === o.id)!.status, ref: pays.find(p => p.order_id === o.id)!.gateway_ref, tranId: pays.find(p => p.order_id === o.id)!.tran_id, trackId: pays.find(p => p.order_id === o.id)!.track_id } : null,
       shipment: ships.find(s => s.order_id === o.id) ? { driver: ships.find(s => s.order_id === o.id)!.driver, driverPhone: ships.find(s => s.order_id === o.id)!.driver_phone, tracking: ships.find(s => s.order_id === o.id)!.tracking_no, status: ships.find(s => s.order_id === o.id)!.status } : null,
       items: items.filter(i => i.order_id === o.id).map(i => ({
         productId: i.product_id, name: { en: i.product_name_en, ar: i.product_name_ar ?? i.product_name_en }, qty: i.qty, total: i.line_total, spec: i.spec, production: made.get(i.id)?.text ?? null, artwork: i.artwork_kind, image: i.image,

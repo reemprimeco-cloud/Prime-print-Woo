@@ -1,10 +1,12 @@
 import { InvoiceDoc } from '../InvoiceDoc';
 import { OrderDigitalFiles } from '../DigitalFile';
 import ProofCard from '../ProofCard';
+import EditContact from '../EditContact';
+import PaymentRefs from '../PaymentRefs';
 import OrderCard, { byUrgency, newestFirst } from '../OrderCard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Check, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Phone, Printer, Receipt, Scissors, Send, XCircle, Copy, Ruler } from 'lucide-react';
+import { ArrowLeft, Check, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Pencil, Phone, Printer, Receipt, Scissors, Send, XCircle, Copy, Ruler } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
 import { findGov, flowFor, img, STAGES, stageLabel, type Order, type Stage } from '../../shared/data';
 import { go } from '../../shared/router';
@@ -37,7 +39,8 @@ export function OrdersPage() {
   const filtered = useMemo(() => orders.filter(o => {
     const c = customerOf(o);
     const s = q.trim().toLowerCase();
-    return (!s || o.number.toLowerCase().includes(s) || c.name.toLowerCase().includes(s) || c.nameAr.includes(s) || c.phone.replace(/\D/g, '').includes(s.replace(/\D/g, '') || '§'))
+    return (!s || o.number.toLowerCase().includes(s) || c.name.toLowerCase().includes(s) || c.nameAr.includes(s) || c.phone.replace(/\D/g, '').includes(s.replace(/\D/g, '') || '§')
+        || s.length > 5 && [o.payment.tranId, o.payment.trackId, o.payment.ref].some(x => x?.toLowerCase().includes(s)))
       && (pay === 'all' || o.payment.method === pay)
       && (stage === 'all' || o.stage === stage);
   }), [orders, q, pay, stage]);
@@ -92,7 +95,7 @@ export function OrdersPage() {
 
       {loadError && <div className="banner bad" role="alert"><XCircle size={18} />{t('Could not load orders from the server.', 'تعذّر تحميل الطلبات من الخادم.')}<button type="button" className="btn ghost sm" onClick={() => { void refresh(); }}>{t('Try again', 'حاول مرة أخرى')}</button></div>}
       <div className="filters">
-        <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Order no., name or phone', 'رقم الطلب أو الاسم أو الجوال')} aria-label={t('Search orders', 'بحث في الطلبات')} />
+        <input className="inp" value={q} onChange={e => setQ(e.target.value)} placeholder={t('Order, name, phone or transaction no.', 'رقم الطلب أو الاسم أو الجوال أو رقم العملية')} aria-label={t('Search orders', 'بحث في الطلبات')} />
         <select className="inp" value={pay} onChange={e => setPay(e.target.value as typeof pay)} aria-label={t('Payment', 'الدفع')}>
           <option value="all">{t('All payments', 'كل طرق الدفع')}</option><option value="knet">KNET</option><option value="card">{t('Card', 'بطاقة')}</option><option value="deema">Deema</option>
         </select>
@@ -311,7 +314,7 @@ function OrderView({ o }: { o: Order }) {
   const [cancelReason, setCancelReason] = useState('');
   const [payNote, setPayNote] = useState('');
   const c = customerOf(o);
-  const [ticket, setTicket] = useState(false);
+  const [ticket, setTicket] = useState(false), [editing, setEditing] = useState(false);
   const [invoice, setInvoice] = useState(false);
   const [mailAsk, setMailAsk] = useState(false), [mailBusy, setMailBusy] = useState(false);
   const [doneAsk, setDoneAsk] = useState(false), [doneNote, setDoneNote] = useState(''), [doneBusy, setDoneBusy] = useState(false);
@@ -416,12 +419,12 @@ function OrderView({ o }: { o: Order }) {
         </div>
 
         <div className="stack-g">
-          <Card title={t('Customer', 'العميل')}>
+          <Card title={t('Customer', 'العميل')} action={live && can('customers') && <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}><Pencil size={14} />{t('Edit', 'تعديل')}</button>}>
             {live ? <div className="cust"><span className="av">{c.name[0]}</span><span><b>{lang === 'ar' ? c.nameAr : c.name}</b>{c.company && <small className="muted">{c.company}</small>}</span></div>
               : <A to={`customers/${c.id}`} className="cust"><span className="av">{c.name[0]}</span><span><b>{lang === 'ar' ? c.nameAr : c.name}</b>{c.company && <small className="muted">{c.company}</small>}</span></A>}
             <ul className="kv">
               <li><Phone size={15} /><span dir="ltr" className="num">{c.phone}</span></li>
-              {o.shipping.method === 'delivery' && <li><MapPin size={15} /><span>{gov ? tx(gov.name) : addr.governorate} · {[addr.area, addr.block && `${t('Block', 'قطعة')} ${addr.block}`, addr.street && `${t('St', 'شارع')} ${addr.street}`, addr.house && `${t('House', 'منزل')} ${addr.house}`].filter(Boolean).join(', ')}</span></li>}
+              {o.shipping.method === 'delivery' && (o.extra?.address ? <li><MapPin size={15} /><span>{tx(o.extra.address)}{o.contact?.address?.notes && <small className="muted block" dir="auto">{o.contact.address.notes}</small>}</span></li> : <li><MapPin size={15} /><span>{gov ? tx(gov.name) : addr.governorate} · {[addr.area, addr.block && `${t('Block', 'قطعة')} ${addr.block}`, addr.street && `${t('St', 'شارع')} ${addr.street}`, addr.house && `${t('House', 'منزل')} ${addr.house}`].filter(Boolean).join(', ')}</span></li>)}
               {o.shipping.mapUrl && <li><MapPin size={15} /><a className="link" href={o.shipping.mapUrl} target="_blank" rel="noreferrer">{t('Open the delivery pin in Google Maps', 'افتح موقع التوصيل في خرائط جوجل')}</a></li>}
               <li><MessageCircle size={15} /><span>{c.whatsapp ? t('WhatsApp updates: yes', 'تحديثات واتساب: نعم') : t('WhatsApp updates: no', 'تحديثات واتساب: لا')}</span></li>
               {o.companyInvoice && <li><Receipt size={15} /><span>{t('Company invoice', 'فاتورة شركة')}: {o.companyInvoice.name}</span></li>}
@@ -431,7 +434,8 @@ function OrderView({ o }: { o: Order }) {
           </Card>
 
           <Card title={t('Payment', 'الدفع')} action={<Pill tone={o.payment.status === 'paid' ? 'ok' : o.payment.status === 'failed' ? 'danger' : 'muted'}>{o.payment.status === 'paid' ? t('Paid', 'مدفوع') : o.payment.status === 'failed' ? t('Failed', 'فشل') : o.payment.status === 'refunded' ? t('Refunded', 'مسترد') : t('Pending', 'معلّق')}</Pill>}>
-            <div className="paybox"><CreditCard size={18} /><div><b>{o.payment.method === 'deema' ? 'Deema' : live ? tx(PAY[o.payment.method]) : `UPayments · ${tx(PAY[o.payment.method])}`}</b><small className="muted num block">{o.payment.ref}</small></div><b className="num">{money(o.total)}</b></div>
+            <div className="paybox"><CreditCard size={18} /><div><b>{o.payment.method === 'deema' ? 'Deema' : live ? tx(PAY[o.payment.method]) : `UPayments · ${tx(PAY[o.payment.method])}`}</b>{!live && <small className="muted num block">{o.payment.ref}</small>}</div><b className="num">{money(o.total)}</b></div>
+            {live && <PaymentRefs o={o} />}
             {live && o.payment.status === 'pending' && can('revenue') && (
               <div className="inst">
                 <p className="muted xs">{t('Use this only after you saw the money arrive, for example a bank transfer. Say how you know.', 'استخدمه فقط بعد التأكد من وصول المبلغ، مثل حوالة بنكية، واذكر كيف تأكدت.')}</p>
@@ -502,6 +506,7 @@ function OrderView({ o }: { o: Order }) {
         title={t(`Mark ${o.number} completed?`, `تعليم ${o.number} كمكتمل؟`)} confirmLabel={t('Mark completed', 'تعليم كمكتمل')}
         body={<p>{t('Do this once the customer has the order, picked up or delivered. A day later the customer gets one email asking for a review.', 'افعل ذلك بعد أن يستلم العميل طلبه، سواء من المحل أو بالتوصيل. بعد يوم يصل العميل بريد واحد يطلب تقييمه.')}</p>}
         onConfirm={async () => { setFinBusy(true); const ok = await moveOrder(o.id, 'delivered'); setFinBusy(false); if (ok) { setFinAsk(null); notify(t(`${o.number} completed.`, `اكتمل ${o.number}.`)); } }} />
+      {editing && <EditContact o={o} onClose={() => setEditing(false)} />}
       <ConfirmModal open={askDel} onClose={() => setAskDel(false)} busy={delBusy} busyLabel={t('Deleting…', 'جارٍ الحذف…')} title={t(`Delete order ${o.number}?`, `حذف الطلب ${o.number}؟`)} confirmLabel={t('Delete order', 'حذف الطلب')}
         body={<p>{t('The order, its files, payments and history are removed. Orders with a payment are kept as accounting records: the server refuses unless this is the test site. To stop a real order, cancel it instead.', 'يُحذف الطلب وملفاته ومدفوعاته وسجله. الطلبات المدفوعة تُحفظ كسجلات محاسبية: يرفض الخادم الحذف إلا في الموقع التجريبي. لإيقاف طلب حقيقي ألغِه بدل حذفه.')}</p>}
         onConfirm={async () => { setDelBusy(true); const ok = await removeOrder(o.id); setDelBusy(false); if (ok) { setAskDel(false); notify(t('Order deleted.', 'تم حذف الطلب.')); go('orders'); } }} />

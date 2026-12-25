@@ -751,3 +751,10 @@ button.kpi:disabled { cursor: default; opacity: 1; }
   .modal { top: calc(6vh / var(--z)); max-height: calc(88vh / var(--z)); }
   .content { max-width: calc(1480px / var(--z)); }
 }
+
+/* order page: the payment company's numbers, and correcting the customer's details */
+.payrefs { margin: 10px 0 0; display: grid; gap: 2px; font-size: 13px; }
+.payrefs > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: 8px; } .payrefs dt { color: var(--ink-2); }
+.payrefs dd { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; } .payrefs dd span { overflow-wrap: anywhere; user-select: all; font-weight: 500; }
+.ec { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .ec .wide, .ec-wide, .ec-pin { grid-column: 1 / -1; }
+.ec-pin { display: flex; gap: 10px; align-items: start; font-size: 14px; } .ec-pin input { margin-top: 4px; flex: none; }
