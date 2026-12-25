@@ -51,3 +51,16 @@ test('a picture with nothing to cut around says so, and other lines are left alo
   const other = (await pool!.query("SELECT i.id FROM order_items i JOIN products p ON p.id = i.product_id WHERE p.pricing_model::text NOT IN ('paper_sticker', 'pp_sticker') LIMIT 1")).rows[0]; if (other) assert.equal((await prepareStickerFiles(pool!, store, other.id)).status, 'skipped');
   const v = await stickerPreview(await art('#f4ccd6'), 'a.png', 'A5'); assert.deepEqual([v.count, v.stroke, v.low, v.w, v.h], [3, true, false, 148, 210]); assert.ok(v.path.startsWith('M') && v.image.startsWith('data:image/webp'));
 });
+test('stickers by the piece: the approved round one, a custom shape followed by us, and one too small to lay out', { skip }, async () => {
+  const piece = async (model: string, qty: number, sticker: object, file: Buffer, design?: object) => {
+    const product = model === 'paper_sticker' ? 9101 : 9102, o = await withTx(pool!, db => createOrder(db, { contact, paymentMethod: 'knet', lines: [{ productId: product, qty, sticker, ...(design ? { design } : {}) }], delivery: { method: 'pickup' } } as never));
+    const id = Number((await pool!.query('SELECT id FROM order_items WHERE order_id = $1', [o.orderId])).rows[0].id), key = `orders/${o.orderId}/${id}/logo.png`; await store.write(key, file, 'image/png');
+    await pool!.query("INSERT INTO order_files (order_item_id, storage_key, original_name, bytes, meta) VALUES ($1,$2,'logo.png',1,$3)", [id, key, design ? JSON.stringify({ side: 'front' }) : null]); return id;
+  };
+  const sharp = (await import('sharp')).default, logo = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><path d="M450 60L840 800H60Z" fill="#c23"/></svg>')).png().toBuffer();
+  const a = await piece('paper_sticker', 100, { w: 5, h: 5, shape: 'round' }, logo, { front: { x: 5, y: 5, w: 40, h: 40, bg: '#ffeecc' }, approved: true }), ra = await prepareStickerFiles(pool!, store, a); assert.equal(ra.status, 'made', JSON.stringify(ra));
+  const fa = await made(a); assert.deepEqual([fa[0].meta.sheet, fa[0].meta.sheets, fa[0].meta.perSheet, fa[0].meta.approved, fa[0].meta.piece], ['33 × 70', 2, 55, true, true]);
+  const pdf = (await store.read(fa[0].key, 1e9))!.toString('latin1'); assert.ok(pdf.includes('ThroughCut (stickers)') && !pdf.includes('CutContour'));
+  const b = await piece('pp_sticker', 40, { w: 8, h: 8, shape: 'custom' }, logo), rb = await prepareStickerFiles(pool!, store, b); assert.equal(rb.status, 'made', JSON.stringify(rb)); assert.equal((await made(b))[0].meta.approved, false);
+  const c = await piece('pp_sticker', 40, { w: 0.6, h: 0.6, shape: 'square' }, logo), rc = await prepareStickerFiles(pool!, store, c); assert.equal(rc.status, 'failed'); assert.match(rc.status === 'failed' ? rc.reason : '', /under 1 cm/);
+});

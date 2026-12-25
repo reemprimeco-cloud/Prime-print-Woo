@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { area } from '../src/print/cardTrace.ts';
 import { findStickers } from '../src/print/stickerCut.ts';
-import { CUTTER, cutterJobs, fitCutter, SHEET_GAP } from '../src/print/stickerLayout.ts';
+import { nestSticker } from '../src/pricing/geometry.ts';
+import { CUTTER, cutterJobs, fitCutter, pieceJobs, SHEET_GAP } from '../src/print/stickerLayout.ts';
 
 type C = [number, number, number];
 /** An A6 sheet at 10 px in a mm: round stickers of `r` mm at `at`, with a white edge of 1.5 mm when `edge`. */
@@ -40,4 +41,12 @@ test('PP: one small sheet, then the large one, a small rest on a small one, and 
   const said = (q: number) => cutterJobs('pp_sticker', 'A5', q).map(j => `${j.copies} ${j.sheet}`).join(' + ');
   assert.deepEqual([1, 6, 7, 25, 31, 32, 50].map(said), ['1 pp40', '1 pp40', '1 pp120', '1 pp120', '1 pp120 + 1 pp40', '2 pp120', '2 pp120']);
   for (const m of ['pp_sticker', 'paper_sticker'] as const) for (const s of ['A4', 'A5', 'A6'] as const) for (let q = 1; q < 400; q++) { const jobs = cutterJobs(m, s, q); assert.ok(jobs.length && jobs.reduce((a, j) => a + j.copies * j.per, 0) >= q, `${m} ${s} ${q}`); }
+});
+test('single stickers: the sheets that were paid for, every order covered, clear of the marks', () => {
+  for (const m of ['paper_sticker', 'pp_sticker'] as const) for (const [w, h] of [[50, 50], [100, 70], [35, 90], [250, 250], [12, 15]]) for (const q of [1, 7, 50, 333, 1000]) {
+    const jobs = pieceJobs(m, w, h, q), n = nestSticker(m, w / 10, h / 10, q); assert.ok(jobs.length, `${m} ${w}x${h}`);
+    assert.equal(jobs.reduce((a, j) => a + j.copies, 0), n.sheets); assert.ok(jobs.reduce((a, j) => a + j.copies * j.per, 0) >= q);
+    for (const j of jobs) { const c = CUTTER[j.sheet], x1 = j.x + j.cols * (j.w + j.gap) - j.gap, y1 = j.y + j.rows * (j.h + j.gap) - j.gap, edge = j.sheet === 'paper' ? 20 : j.sheet === 'pp40' ? 38 : 50; assert.ok(j.x >= edge && j.y >= edge && x1 <= c.w - edge && y1 <= c.h - edge, `${m} ${w}x${h} ${j.sheet} ${j.x} ${j.y}`); }
+  }
+  assert.deepEqual(pieceJobs('pp_sticker', 900, 1200, 1), []);
 });

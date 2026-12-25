@@ -44,12 +44,12 @@ export async function cardPreview(raw: Buffer, name: string, page = 1) {
 
 type Made = { face: CardFace; dpi: number | null };
 /** One side ready for the sheet: placed as the customer approved, or placed by us when they sent the file without the product page. */
-async function makeFace(s: CardSpec, raw: Buffer, name: string, plan: FacePlan | null, page: number): Promise<Made> {
+export async function makeFace(s: CardSpec, raw: Buffer, name: string, plan: FacePlan | null, page: number, dpi = CARD_DPI): Promise<Made> {
   const o = await open(raw, name, plan?.page ?? page);
   let p = plan;
   if (!p) { const e = await edgeOf(o); p = { ...place(s, o.w, o.h, startZoom(s, e, o.w, o.h), 0, e.even >= 0.7 ? fitDy(s) : 0), bg: e.c }; }
-  const width = Math.max(1, Math.round(p.w / 25.4 * CARD_DPI));
-  if (width > 12_000 || width * (p.h / 25.4 * CARD_DPI) > 60_000_000) throw new CardError('The design is enlarged too much');
+  const width = Math.max(1, Math.round(p.w / 25.4 * dpi));
+  if (width > 12_000 || width * (p.h / 25.4 * dpi) > 60_000_000) throw new CardError('The design is enlarged too much');
   let image = await o.png(width);
   if (p.strip) {   // the customer chose another background colour: the design's own flat one goes, exactly as in the preview
     const px = await pixels(image); stripFlat(px.data, p.strip);

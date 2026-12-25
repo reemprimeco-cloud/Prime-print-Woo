@@ -46,17 +46,17 @@ const X = (v: number) => n(v * PT), Y = (v: number) => n((SHEET.h - v) * PT);
 const pdfPath = (g: Seg[]) => g.map(s => (s.t === 'Z' ? 'h' : s.t === 'C' ? `${X(s.a[0])} ${Y(s.a[1])} ${X(s.b[0])} ${Y(s.b[1])} ${X(s.p[0])} ${Y(s.p[1])} c` : `${X(s.p[0])} ${Y(s.p[1])} ${s.t === 'M' ? 'm' : 'l'}`)).join('\n');
 
 /** The card with its bleed as CMYK pixels. */
-export async function facePixels(s: CardSpec, f: CardFace, icc: Buffer) {
+export async function facePixels(s: CardSpec, f: CardFace, icc: Buffer, dpi = CARD_DPI) {
   if (!/^#[0-9a-f]{6}$/i.test(f.background)) throw new CardError('The background colour is not valid');
   if (!(f.w > 0) || !(f.h > 0) || ![f.x, f.y].every(Number.isFinite)) throw new CardError('The design has no valid place on the card');
-  const sharp = (await import('sharp')).default, px = (mm: number) => Math.round(mm / 25.4 * CARD_DPI);
+  const sharp = (await import('sharp')).default, px = (mm: number) => Math.round(mm / 25.4 * dpi);
   const W = px(s.w + 2 * s.bleed), H = px(s.h + 2 * s.bleed), full = { left: px(f.x + s.bleed), top: px(f.y + s.bleed), w: Math.max(1, px(f.w)), h: Math.max(1, px(f.h)) };
   let image = f.image;
   if (f.rot) {   // turned by the customer: drawn upright, turned, and set down by its middle
     if (full.w * full.h > 60_000_000) throw new CardError('The design is enlarged too much');
     const up = await sharp(image, { limitInputPixels: 400_000_000 }).rotate().toColourspace('srgb').ensureAlpha().resize(full.w, full.h, { fit: 'fill', kernel: 'lanczos3' }).png({ compressionLevel: 1 }).toBuffer();
     const r = await sharp(up).rotate(f.rot, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png({ compressionLevel: 1 }).toBuffer({ resolveWithObject: true });
-    const mid = (mm: number) => mm / 25.4 * CARD_DPI; image = r.data; full.w = r.info.width; full.h = r.info.height; full.left = Math.round(mid(f.x + f.w / 2 + s.bleed) - full.w / 2); full.top = Math.round(mid(f.y + f.h / 2 + s.bleed) - full.h / 2);
+    const mid = (mm: number) => mm / 25.4 * dpi; image = r.data; full.w = r.info.width; full.h = r.info.height; full.left = Math.round(mid(f.x + f.w / 2 + s.bleed) - full.w / 2); full.top = Math.round(mid(f.y + f.h / 2 + s.bleed) - full.h / 2);
   }
   // only the part of the design that lands on the card is kept
   const L = Math.max(0, full.left), T = Math.max(0, full.top), R = Math.min(W, full.left + full.w), B = Math.min(H, full.top + full.h);

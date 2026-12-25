@@ -16,7 +16,7 @@ import { A, Deema, Price, ProductCard, QtyStep, Rail, Segmented, SaleBubble } fr
 import BagCalculator, { type BagResult } from '../BagCalculator';
 import CardCalculator from '../CardCalculator';
 import { bleedFor, cardLayout } from '../../../../backend/src/print/cardLayout.ts';
-import { CARD_MIN_MM } from '../../../../backend/src/print/cardDesign.ts';
+import { CARD_MIN_MM, STICKER_MIN_MM } from '../../../../backend/src/print/cardDesign.ts';
 import { standLine, standSize, type StandPlan } from '../../../../backend/src/print/stand.ts';
 import { cupSpec } from '../../../../backend/src/print/cupMock.ts';
 import CupPreview, { type CupArt } from '../CupPreview';
@@ -193,8 +193,9 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const designSize: DesignSize | null = dz && Number(dz.w) > 0 && Number(dz.h) > 0 ? { template: 'sticker', wMm: Math.round(Number(dz.w) * 100) / 10, hMm: Math.round(Number(dz.h) * 100) / 10, shape: String(dz.shape ?? 'rectangle') } : null;
   const designOk = !!design && !!designSize && design.size === sizeKey(designSize);   // a new size needs a new design
   const dc = st?.api?.diecut as { w?: number; h?: number; shape?: string; sides?: string; hole?: boolean } | undefined;
+  const onePiece = (p.calc === 'paper_sticker' || p.calc === 'pp_sticker') && !setOf && !!dz && !!st?.valid;   // paper and PP stickers by the piece: shown on their shape with the cut line
   // tags and bookmarks have one size; a die-cut card is previewed at the size and shape entered, from 2 cm up to what fits the sheet
-  const cardSize = p.card ?? (p.calc === 'diecut_cards' && dc && st?.valid && Math.min(Number(dc.w), Number(dc.h)) * 10 >= CARD_MIN_MM && cardLayout({ w: Number(dc.w) * 10, h: Number(dc.h) * 10, bleed: bleedFor('') }, 1) ? { shape: String(dc.shape), w: Math.round(Number(dc.w) * 100) / 10, h: Math.round(Number(dc.h) * 100) / 10 } : null);
+  const cardSize = p.card ?? (p.calc === 'diecut_cards' && dc && st?.valid && Math.min(Number(dc.w), Number(dc.h)) * 10 >= CARD_MIN_MM && cardLayout({ w: Number(dc.w) * 10, h: Number(dc.h) * 10, bleed: bleedFor('') }, 1) ? { shape: String(dc.shape), w: Math.round(Number(dc.w) * 100) / 10, h: Math.round(Number(dc.h) * 100) / 10 } : onePiece && Math.min(Number(dz!.w), Number(dz!.h)) * 10 >= STICKER_MIN_MM ? { shape: String(dz!.shape ?? 'rectangle'), w: Math.round(Number(dz!.w) * 100) / 10, h: Math.round(Number(dz!.h) * 100) / 10 } : null);
   const onCup = !!p.cup && art === 'upload', onWrap = !!p.wrap && art === 'upload', onBox = !!p.box && art === 'upload', onStand = !!p.stand && !ready && art === 'upload', onCal = !!p.photoCal && art === 'upload', onSheet = setOf && art === 'upload';
   const onCard = !!cardSize && art === 'upload', uvFile = p.calc === 'uv_dtf' && !noFile && art !== 'designer';
   const canAdd = noFile || (onCal ? !!calArt?.ready : onSheet ? !!sheetArt?.ready : onStand ? !!standArt?.ready : onCup ? !!cupArt?.ready : onCard || onWrap || onBox ? !!cardArt?.ready : art === 'designer' ? designOk : art !== 'upload' || (file && file.progress >= 100));
@@ -463,7 +464,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           {setOf && <StickerPreview key={p.id} size={(st!.api.sticker as { set: 'A4' | 'A5' | 'A6' }).set} uv={p.calc === 'uv_dtf'} onChange={a => { setSheetArt(a); if (a.ready) setErr(''); }} />}
           {p.stand && !ready && <StandPreview key={p.id} onChange={a => { setStandArt(a); if (a.ready) setErr(''); }} />}
           {p.box && <BoxPreview key={p.id} kind={p.box} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
-          {cardSize && <CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
+          {cardSize && <CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} sticker={onePiece} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
           {err && (art === 'upload' || !!p.nameArt) && <p className="field-err" id="studio-err" role="alert"><AlertCircle size={15} />{err}</p>}
         </section>}
         {ready && p.stand?.ready?.[sel[p.stand.option] as string] && <section className="pdp-studio"><h2>{t('How it looks at the door', 'شكله عند الباب')}</h2><ReadyStand picture={p.stand.ready[sel[p.stand.option] as string]} /></section>}

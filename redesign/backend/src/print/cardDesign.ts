@@ -12,10 +12,16 @@ export type CardShape = 'rect' | 'rounded' | 'tag' | 'arch' | 'oval' | 'star' | 
 export type CardSpec = { w: number; h: number; shape: CardShape; bleed: number; hole?: { d: number; top: number } | null; /** 'custom': the cut line itself, mm */ points?: P[] };
 
 /** The shapes offered on the die-cut card. */
-const SHAPES: Record<string, CardShape> = { tag: 'tag', bookmark: 'rounded', circle: 'oval', square: 'rect', rectangle: 'rect', star: 'star', heart: 'heart', hexagon: 'hexagon', triangle: 'triangle', custom: 'custom' };
+const SHAPES: Record<string, CardShape> = { tag: 'tag', bookmark: 'rounded', circle: 'oval', round: 'oval', square: 'rect', rectangle: 'rect', star: 'star', heart: 'heart', hexagon: 'hexagon', triangle: 'triangle', custom: 'custom' };
 export const CARD_MIN_MM = 20;
 /** The shape of each product: a tag has its corners cut and a hole for the string, a bookmark has round corners, and the same hole only when the customer asks for it. */
 export const specFor = (shape: string, w: number, h: number, hole = false): CardSpec => ({ w, h, bleed: bleedFor(shape), shape: SHAPES[shape] ?? 'rect', hole: shape === 'tag' || hole ? { d: 5, top: 8 } : null });
+
+/** One sticker sold by the piece: 1 mm of colour past the cut, half of the 2 mm between two pieces on the sheet. */
+export const STICKER_MIN_MM = 10;
+export const stickerSpec = (shape: string, w: number, h: number): CardSpec => ({ ...specFor(shape, w, h), bleed: 1 });
+/** Big stickers are seen from further away. */
+export const stickerMinDpi = (w: number, h: number) => (Math.max(w, h) > 300 ? 60 : 100);
 
 export type P = [number, number];
 export type Seg = { t: 'M' | 'L'; p: P } | { t: 'C'; a: P; b: P; p: P } | { t: 'Z' };

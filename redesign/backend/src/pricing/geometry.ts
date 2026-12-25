@@ -58,13 +58,16 @@ export function diecutFit(w: number, h: number) {
   return turned ? { ...turned, rotated: true } : null;
 }
 
-/** PP pieces or ready sheets, standing or turned, whichever fits more. */
-export function nestPp(w: number, h: number, qty: number, r: PpRates = PP_RATES): Nesting {
+/** How PP pieces sit on the small and on the large sheet, standing or turned, whichever fits more. */
+export function ppGrids(w: number, h: number) {
   const best = (c: { w: number; h: number; spacing: number }) => {
     const lay = (a: number, b: number, turned: boolean) => { const cols = Math.floor(c.w / (a + c.spacing) + 1e-9), rows = Math.floor(c.h / (b + c.spacing) + 1e-9); return { w: a, h: b, cols, rows, per: cols * rows, turned }; };
     const up = lay(w, h, false), side = lay(h, w, true); return side.per > up.per ? side : up;
   };
-  const s = best(PP_SHEET), b = best(PP_BIG), plan = ppPlan(s.per, b.per, qty, r), on = plan && plan.big ? b : s, c = plan && plan.big ? PP_BIG : PP_SHEET;
+  return { small: best(PP_SHEET), big: best(PP_BIG) };
+}
+export function nestPp(w: number, h: number, qty: number, r: PpRates = PP_RATES): Nesting {
+  const { small: s, big: b } = ppGrids(w, h), plan = ppPlan(s.per, b.per, qty, r), on = plan && plan.big ? b : s, c = plan && plan.big ? PP_BIG : PP_SHEET;
   return { kind: 'sheet', fits: !!plan, w: on.w, h: on.h, spacing: c.spacing, qty, sheetW: c.w, sheetH: c.h, cols: on.cols, rows: on.rows, slots: on.per, rotated: on.turned, sheets: plan ? plan.big + plan.small : 0,
     ...(plan ? { room: plan.big * b.per + plan.small * s.per, pp: { ...plan, perBig: b.per, perSmall: s.per } } : {}) };
 }

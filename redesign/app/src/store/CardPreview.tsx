@@ -4,7 +4,7 @@ import { api } from '../shared/api';
 import { useLang } from '../shared/i18n';
 import { TRACE_PX, traceDesign, type Trace } from '../../../backend/src/print/cardTrace.ts';
 import {
-  CARD_GOOD_DPI, CARD_MIN_DPI, cardOutline, covers, fillZoom, fitDy, fitZoom, fromBack, isFlat, place, readEdge, safeTransform, specFor, startZoom, stripFlat, svgPath, toRgb,
+  CARD_GOOD_DPI, CARD_MIN_DPI, cardOutline, covers, fillZoom, fitDy, fitZoom, fromBack, isFlat, place, readEdge, safeTransform, specFor, startZoom, stickerMinDpi, stickerSpec, stripFlat, svgPath, toRgb,
   type CardDesign, type CardSpec, type Edge, type FacePlan, type Pixels,
 } from '../../../backend/src/print/cardDesign.ts';
 import { limitLabel, UPLOAD_MAX_MB } from './uploadArtwork';
@@ -90,9 +90,9 @@ function Empty({ spec, final }: { spec: CardSpec; final: boolean }) {
 }
 
 /** Tags and bookmarks: the customer's file on the real shape, with the cut line, before it goes in the cart. What is approved here is what the print and cut files are made from. */
-export default function CardPreview({ card, both, hole = false, onChange }: { card: { shape: string; w: number; h: number }; both: boolean; hole?: boolean; onChange: (a: CardArt) => void }) {
+export default function CardPreview({ card, both, hole = false, sticker = false, onChange }: { /** a sticker sold by the piece: less bleed, and big ones need fewer DPI */ sticker?: boolean; card: { shape: string; w: number; h: number }; both: boolean; hole?: boolean; onChange: (a: CardArt) => void }) {
   const { t } = useLang();
-  const base = useMemo(() => specFor(card.shape, card.w, card.h, hole), [card.shape, card.w, card.h, hole]), own = base.shape === 'custom';
+  const base = useMemo(() => (sticker ? stickerSpec(card.shape, card.w, card.h) : specFor(card.shape, card.w, card.h, hole)), [card.shape, card.w, card.h, hole, sticker]), own = base.shape === 'custom';
   const [sides, setSides] = useState<Partial<Record<Which, Side>>>({});
   const [on, setOn] = useState<Which>('front');
   const [view, setView] = useState<'cut' | 'final'>('cut');
@@ -145,8 +145,9 @@ export default function CardPreview({ card, both, hole = false, onChange }: { ca
   const paged = useRef('');
   useEffect(() => { const f = sides.front; if (both && f?.art && f.art.pages >= 2 && !sides.back && paged.current !== f.uploadId) { paged.current = f.uploadId; copyFront(2); } });
 
+  const minDpi = sticker ? stickerMinDpi(base.w, base.h) : CARD_MIN_DPI, goodDpi = sticker ? minDpi * 2 : CARD_GOOD_DPI;
   const need: Which[] = both ? ['front', 'back'] : ['front'];
-  const low = (k: Which) => { const x = sides[k]; if (!x?.art) return false; const d = dpiOf(spec, x, x.art); return d != null && d < CARD_MIN_DPI; };
+  const low = (k: Which) => { const x = sides[k]; if (!x?.art) return false; const d = dpiOf(spec, x, x.art); return d != null && d < minDpi; };
   const missing = need.find(k => !sides[k]?.art), blurry = byHand ? undefined : need.find(low), can = !missing && !blurry;
   const nameOf = (k: Which) => (k === 'front' ? t('the front', 'الوجه') : t('the back', 'الظهر'));
   const error = missing ? (both ? t(`Upload the design for ${nameOf(missing)}, or choose “Upload it later”.`, `ارفع تصميم ${nameOf(missing)}، أو اختر «أرفعه لاحقاً».`) : t('Upload your design, or choose “Upload it later”.', 'ارفع تصميمك، أو اختر «أرفعه لاحقاً».'))
@@ -167,8 +168,8 @@ export default function CardPreview({ card, both, hole = false, onChange }: { ca
   if (side && art) {
     const d = dpiOf(spec, side, art), box = boxOf(spec, side, art), c = toRgb(bgOf(side, art));
     checks.push(d == null ? { k: 'ok', m: t('PDF file: text and shapes print sharp. Pictures inside it print at their own quality.', 'ملف PDF: النصوص والأشكال تُطبع بوضوح، والصور داخله تُطبع بدقتها الأصلية.') }
-      : d < CARD_MIN_DPI ? { k: 'bad', m: t(`${d} DPI: it would print blurry. Make the design smaller or upload a larger file.`, `الدقة ${d} DPI وستُطبع الصورة مشوشة. صغّر التصميم أو ارفع ملفاً أكبر.`) }
-      : d < CARD_GOOD_DPI ? { k: 'warn', m: t(`${d} DPI: acceptable. 300 is best.`, `الدقة ${d} DPI، مقبولة. الأفضل 300.`) } : { k: 'ok', m: t(`${d} DPI: sharp.`, `الدقة ${d} DPI، ممتازة.`) });
+      : d < minDpi ? { k: 'bad', m: t(`${d} DPI: it would print blurry. Make the design smaller or upload a larger file.`, `الدقة ${d} DPI وستُطبع الصورة مشوشة. صغّر التصميم أو ارفع ملفاً أكبر.`) }
+      : d < goodDpi ? { k: 'warn', m: t(`${d} DPI: acceptable.${goodDpi > 200 ? ' 300 is best.' : ''}`, `الدقة ${d} DPI، مقبولة.${goodDpi > 200 ? ' الأفضل 300.' : ''}`) } : { k: 'ok', m: t(`${d} DPI: sharp.`, `الدقة ${d} DPI، ممتازة.`) });
     if (!follows) checks.push(covers(spec, box, side.rot) ? { k: 'ok', m: t('The design runs past the cut line on every side.', 'التصميم يمتد خارج خط القص من كل الجهات.') }
       : side.bg === 'auto' && art.edge.even < 0.7 ? { k: 'warn', m: t('The edges of the design have several colours, so a line may show against the background. Enlarge it or pick another colour.', 'أطراف التصميم فيها أكثر من لون، وقد يظهر حد بينه وبين الخلفية. كبّر التصميم أو اختر لوناً آخر.') }
       : { k: 'ok', m: t('The background colour continues past the cut line.', 'أكملنا لون الخلفية إلى ما بعد خط القص.') });
@@ -200,7 +201,7 @@ export default function CardPreview({ card, both, hole = false, onChange }: { ca
         <div className={`cp-stage ${view} ${both ? 'pair' : ''}`}>
           {need.map(k => { const x = sides[k], name = k === 'front' ? t('Front', 'الوجه') : t('Back', 'الظهر'); return (
             <div key={k} className={`cp-piece ${both && k === which ? 'on' : ''}`} onPointerDown={() => { if (both) setOn(k); }}>
-              {x?.art ? <View spec={k === 'back' ? fromBack(spec) : spec} side={x} final={view === 'final'} label={`${both ? `${name}: ` : ''}${view === 'final' ? t('The card after cutting', 'البطاقة بعد القص') : t('Your design with the cut lines', 'تصميمك مع خطوط القص')}`}
+              {x?.art ? <View spec={k === 'back' ? fromBack(spec) : spec} side={x} final={view === 'final'} label={`${both ? `${name}: ` : ''}${view === 'final' ? sticker ? t('The sticker after cutting', 'الملصق بعد القص') : t('The card after cutting', 'البطاقة بعد القص') : t('Your design with the cut lines', 'تصميمك مع خطوط القص')}`}
                 onMove={(dx, dy) => patch({ dx: snap(clamp(dx, spec.w / 2)), dy: snap(clamp(dy, spec.h / 2)) }, k)} /> : <Empty spec={k === 'back' ? fromBack(spec) : spec} final={view === 'final'} />}
               {both && <button type="button" className="cp-name" aria-pressed={k === which} onClick={() => setOn(k)}>{x?.art ? name : k === 'front' ? t('Upload the front', 'ارفع الوجه') : t('Upload the back', 'ارفع الظهر')}</button>}
             </div>); })}
@@ -217,7 +218,7 @@ export default function CardPreview({ card, both, hole = false, onChange }: { ca
           <Upload size={22} aria-hidden />
           <b>{which === 'back' ? t('Upload the back and see it on the card.', 'ارفع تصميم الظهر وشاهده على الشكل.') : t('Upload your design and see it on the shape before you order.', 'ارفع تصميمك وشاهده على الشكل قبل الطلب.')}</b>
           <button type="button" className="btn ghost sm" onClick={() => input.current?.click()}>{t('Choose file', 'اختر الملف')}</button>
-          <small className="muted">{t('PNG, JPG or PDF. Best: 300 DPI at the card’s size.', 'PNG أو JPG أو PDF. الأفضل: دقة 300 بمقاس البطاقة.')}</small>
+          <small className="muted">{sticker ? t('PNG, JPG or PDF. For a custom shape: a clear or one-colour background.', 'PNG أو JPG أو PDF. للشكل الخاص: خلفية شفافة أو بلون واحد.') : t('PNG, JPG or PDF. Best: 300 DPI at the card’s size.', 'PNG أو JPG أو PDF. الأفضل: دقة 300 بمقاس البطاقة.')}</small>
           {which === 'back' && sides.front?.art && <button type="button" className="linkbtn" onClick={() => copyFront(1)}><Copy size={15} />{t('Use the front design on the back', 'استخدم تصميم الوجه للظهر')}</button>}
         </div>
       ) : (!art || byHand) && file}
