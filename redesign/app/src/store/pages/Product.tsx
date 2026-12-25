@@ -228,8 +228,8 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const specTxt = price.lines.map(l => tx(l.value)).join(' · ');
   // a quote asked for on the site: the choices made here go with it, the price comes back with a link to pay
   const { qty: _q, ...picks } = sel as Record<string, string>;
-  const packTxt = packLine(lang, p, money(price.unit));
-  const unitLine = unitText(lang, p, price.qty, money(price.unit));
+  const packTxt = p.noPrice ? '' : packLine(lang, p, money(price.unit));
+  const unitLine = p.noPrice ? '' : unitText(lang, p, price.qty, money(price.unit));
   const quoteLine: QuoteLine = { productId: p.id, qty: Math.max(1, price.qty || 1), ...(calc ? (st?.api ?? {}) : isBag && bag ? { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } : single ? {} : { options: picks }), ...(Object.keys(exClean).length ? { extras: exClean } : {}) };
   const bigJob = !quoteMode && kind !== 'digital' && price.total >= 100;   // nobody pays this much without asking first
 
