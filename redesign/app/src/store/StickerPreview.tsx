@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Visual from './Visual';
 import { AlertCircle, Check, Info, Upload } from 'lucide-react';
 import { api, ApiError } from '../shared/api';
 import { useLang } from '../shared/i18n';
@@ -66,7 +67,8 @@ export default function StickerPreview({ size, uv, onChange }: { size: SetSize; 
           <button type="button" className="linkbtn" onClick={() => input.current?.click()}>{t('Replace', 'استبدال')}</button>
         </div>)}
       {err && <p className="field-err" role="alert"><AlertCircle size={14} />{err}</p>}
-      {file && !now && up?.status === 'done' && <div className="cp-stage cutsheet wait" role="status"><span className="spinner" />{uv ? t('Preparing the preview…', 'جارٍ تجهيز المعاينة…') : t('Finding your stickers…', 'جارٍ تحديد الملصقات…')}</div>}
+      {file && ((!now && up?.status === 'done') || now?.kind === 'cut' || now?.kind === 'uv') && <Visual kind="design">
+      {!now && <div className="cp-stage cutsheet wait" role="status"><span className="spinner" />{uv ? t('Preparing the preview…', 'جارٍ تجهيز المعاينة…') : t('Finding your stickers…', 'جارٍ تحديد الملصقات…')}</div>}
       {now?.kind === 'cut' && <figure className="cp-stage cutsheet">
         <svg viewBox={`0 0 ${now.w} ${now.h}`} role="img" aria-label={t(`Your sheet with ${now.count} cut lines`, `الشيت مع ${now.count} خط قص`)}>
           <image href={now.image} width={now.w} height={now.h} preserveAspectRatio="none" />
@@ -74,6 +76,7 @@ export default function StickerPreview({ size, uv, onChange }: { size: SetSize; 
         </svg>
       </figure>}
       {now?.kind === 'uv' && <figure className="cp-stage cutsheet clear"><img src={now.image} alt={t('Your sheet as it will print', 'الشيت كما سيُطبع')} /></figure>}
+      </Visual>}
       {now?.kind === 'cut' && <ul className="cp-checks">
         {lines ? <li className="ok"><Check size={16} aria-hidden /><span>{t(`${now.count} sticker(s) found. We kiss-cut on the pink line.`, `وجدنا ${now.count} ملصقاً. القص النصفي على الخط الوردي.`)}</span></li>
           : <li className="warn"><Info size={16} aria-hidden /><span>{t('We could not tell the stickers from the background. You can order: our team draws the cut line and checks it before printing.', 'لم نتمكن من فصل الملصقات عن الخلفية. يمكنك إكمال الطلب، وفريقنا يرسم خط القص ويراجعه قبل الطباعة.')}</span></li>}

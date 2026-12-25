@@ -238,7 +238,7 @@ function OrderFiles({ orderId }: { orderId: number }) {
             {f.sheet_item && files.filter(x => x.kind === 'print_pdf' && x.source_id === f.id && !x.expired).map(x => (
               <div key={x.id} className="ofile-row sub">
                 <Printer size={17} /><span className="ofile-n" dir="ltr">{x.original_name}</span>
-                <small className="muted">CMYK · {x.meta?.sheet} {t('cm', 'سم')} · {t(`print ${x.meta?.sheets}, ${x.meta?.perSheet} per sheet`, `اطبعي ${x.meta?.sheets} شيت، ${x.meta?.perSheet} في الشيت`)} · {x.meta?.piece ? t('cut right through', 'قص كامل حول كل ملصق') : t(`${x.meta?.shapes} stickers in each`, `${x.meta?.shapes} ملصق في كل واحد`)} · {mb(x.bytes)}</small>
+                <small className="muted">CMYK · {x.meta?.sheet} {t('cm', 'سم')} · {t(`print ${x.meta?.sheets}, ${x.meta?.perSheet} per sheet`, `اطبعي ${x.meta?.sheets} شيت، ${x.meta?.perSheet} في الشيت`)} · {x.meta?.piece ? t('kiss-cut around each sticker', 'قص نصفي حول كل ملصق') : t(`${x.meta?.shapes} stickers in each`, `${x.meta?.shapes} ملصق في كل واحد`)} · {mb(x.bytes)}</small>
                 <a className="btn primary sm" href={href(x)}><Download size={15} />{t('Print + cut', 'طباعة وقص')}</a>
                 {cuts.filter(y => y.meta?.sheet === x.meta?.sheet).map(y => <a key={y.id} className="btn ghost sm" href={href(y)}><Scissors size={15} />{t('Cut only', 'القص فقط')}</a>)}
               </div>

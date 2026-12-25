@@ -8,6 +8,7 @@ import { STAND_GOOD_DPI, STAND_MIN_DPI, STAND_PX, standFlatSvg, standRect, stand
 import { TYPES, extOf } from './CardPreview';
 import { limitLabel, UPLOAD_MAX_MB } from './uploadArtwork';
 import { beginUpload, UploadBar, useUploads } from './uploads';
+import Visual from './Visual';
 import { Segmented } from './ui';
 
 export type StandArt = { ready: boolean; error: string; file?: string; uploadId?: string; stand?: StandPlan };
@@ -40,7 +41,7 @@ function Scene({ art, plan, flat, label }: { art: string; plan: StandShape; flat
 export function ReadyStand({ picture: name }: { picture: string }) {
   const { t } = useLang(), [l, setL] = useState<Look | null>(null);
   useEffect(() => { let live = true, url = ''; setL(null); void picture(img(name)).then(i => look({ image: i, w: i.naturalWidth, h: i.naturalHeight, vector: true }, 0)).then(x => { url = x.url; if (live) setL(x); else URL.revokeObjectURL(url); }).catch(() => undefined); return () => { live = false; if (url) URL.revokeObjectURL(url); }; }, [name]);
-  return <div className="cp">{l ? <Scene art={l.url} plan={l.shape ?? l.rect} label={t('The design at the door', 'التصميم عند الباب')} /> : <div className="cp-stage stand wait"><img src={img('stand-door.webp')} alt="" /></div>}</div>;
+  return <div className="cp"><Visual kind="design">{l ? <Scene art={l.url} plan={l.shape ?? l.rect} label={t('The design at the door', 'التصميم عند الباب')} /> : <div className="cp-stage stand wait"><img src={img('stand-door.webp')} alt="" /></div>}</Visual></div>;
 }
 
 /** Door stands: the customer's picture or frame, cut to its own shape, at the door and flat with its cut line. What is approved here is what is cut. */
@@ -88,10 +89,10 @@ export default function StandPreview({ onChange }: { onChange: (a: StandArt) => 
 
   return (
     <><div className="cp">
-      {plan && l ? <>
+      <Visual kind="design">{plan && l ? <>
         <Segmented label={t('View', 'العرض')} value={view} onChange={setView} options={[{ id: 'door', label: t('At the door', 'عند الباب') }, { id: 'flat', label: t('Cut line', 'خط القص') }]} />
         <Scene art={l.url} plan={plan} flat={view === 'flat'} label={t('Your design as a door stand', 'تصميمك كستاند عند الباب')} />
-      </> : <div className="cp-stage stand wait"><img src={img('stand-door.webp')} alt={t('A house entrance', 'مدخل منزل')} />{file && !bad && <span role="status"><span className="spinner" />{t('Finding the cut line…', 'جارٍ تحديد خط القص…')}</span>}</div>}
+      </> : <div className="cp-stage stand wait"><img src={img('stand-door.webp')} alt={t('A house entrance', 'مدخل منزل')} />{file && !bad && <span role="status"><span className="spinner" />{t('Finding the cut line…', 'جارٍ تحديد خط القص…')}</span>}</div>}</Visual>
       <input ref={input} type="file" hidden accept={TYPES.map(x => '.' + x).join(',')} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) choose(f); }} />
       {!file ? (
         <div className={`drop ${err ? 'bad' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) choose(f); }}>

@@ -57,7 +57,7 @@ async function sheetFiles(jobs: CutterJob[], base: string, common: Record<string
   return files;
 }
 
-/** Single stickers: the design as it was placed on the shape and approved, cut right through on its line. Without an approval it is placed by us. */
+/** Single stickers: the design as it was placed on the shape and approved, kiss-cut on its line (Reem, December 2026). Without an approval it is placed by us. */
 async function pieceFiles(it: Item, model: 'paper_sticker' | 'pp_sticker', raw: Buffer, name: string, approved: boolean, laterFiles: number): Promise<Made> {
   const c = it.config!.sticker!, w = Math.round(Number(c.w) * 100) / 10, h = Math.round(Number(c.h) * 100) / 10, shape = c.shape ?? 'rectangle';
   if (Math.min(w, h) < STICKER_MIN_MM) throw new CardError('Stickers under 1 cm are laid out by hand');

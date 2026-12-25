@@ -9,6 +9,7 @@ import { limitLabel, UPLOAD_MAX_MB } from './uploadArtwork';
 import { beginUpload, UploadBar, useUploads } from './uploads';
 import { HandHint, Stage, Tools } from './Studio';
 import { Turn } from './Turn';
+import Visual from './Visual';
 import { Segmented } from './ui';
 
 type Pix = { data: Uint8ClampedArray; w: number; h: number };
@@ -171,10 +172,10 @@ export default function CupPreview({ pieces, onChange }: { pieces: number; onCha
         {designs.length < most && <button type="button" className="cp-design add" onClick={addDesign}><Plus size={18} aria-hidden /><b>{t('Add a design', 'أضف تصميماً')}</b></button>}
       </div>}
       <Segmented label={t('Side of the cup', 'جهة الفنجان')} value={on} onChange={k => { setErr(''); setOn(k); }} options={[{ id: 'outside', label: t('Outside', 'من الخارج'), hint: sides.outside?.art ? '✓' : undefined }, { id: 'inside', label: t('Inside', 'من الداخل'), hint: sides.inside?.art ? '✓' : undefined }]} />
-      <Stage design={side && art ? { zoom: side.keep ?? side.w / cutOf(side).w, rot: side.rot } : null} min={0} max={Infinity} onEdit={p => side && patch({ keep: p.zoom, rot: p.rot ?? side.rot })}>
+      <Visual kind="design"><Stage design={side && art ? { zoom: side.keep ?? side.w / cutOf(side).w, rot: side.rot } : null} min={0} max={Infinity} onEdit={p => side && patch({ keep: p.zoom, rot: p.rot ?? side.rot })}>
         <div className="cp-stage cup"><canvas ref={canvas} width={1440} height={1160} className="cup-canvas" onPointerDown={press} onPointerMove={pull} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} role="img" aria-label={faces.length ? t('Your design on the cup', 'تصميمك على الفنجان') : t('A blank cup', 'فنجان بدون تصميم')} /></div>
       </Stage>
-      {side && art && <HandHint />}
+      {side && art && <HandHint />}</Visual>
       <input ref={input} type="file" hidden multiple={!side && on === 'outside' && designs.length < most} accept={TYPES.map(x => '.' + x).join(',')} onChange={e => { const f = [...(e.target.files ?? [])]; e.target.value = ''; choose(f); }} />
       {!side ? (
         <div className={`drop ${err ? 'bad' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); choose([...e.dataTransfer.files]); }}>

@@ -39,7 +39,7 @@ export async function stickerTile(art: Buffer, w: number, h: number, bg: Sticker
 export const lines = (cuts: P[][]): Seg[] => cuts.flatMap(c => [...c.map((p, i): Seg => ({ t: i ? 'L' : 'M', p })), { t: 'Z' } as Seg]);
 /**
  * `print: false`: the cut lines and the marks only. Every place on the sheet is filled. `cuts`: the lines of one customer sheet or one sticker, standing.
- * `piece`: single stickers, cut right through along their own line; `bleed` is the colour the tile carries past it on every side.
+ * `piece`: single stickers, kiss-cut along their own line, with no cut around a sheet; `bleed` is the colour the tile carries past it on every side.
  */
 export async function stickerPdf(o: { job: CutterJob; cuts: Seg[]; piece?: { bleed: number }; tile: Tile; name: string; print: boolean }): Promise<Buffer> {
   const { PDFDocument, PDFName, PDFDict, PDFArray, PDFString } = await import('pdf-lib');
@@ -53,10 +53,9 @@ export async function stickerPdf(o: { job: CutterJob; cuts: Seg[]; piece?: { ble
   const res = sub(page.node, 'Resources'), props = sub(res, 'Properties');
   const layer = (key: string, title: string) => { const ref: PDFRef = cx.register(cx.obj({ Type: 'OCG', Name: PDFString.of(title) })); all.push(ref); order.push(ref); on?.push(ref); props.set(N(key), ref); };
   if (o.print) layer('OCArt', 'Artwork (Print)');
-  if (!o.piece) layer('OCCut', 'CutContour (Kiss cut)');
-  layer('OCTrim', o.piece ? 'ThroughCut (stickers)' : 'ThroughCut (sheets)');
+  layer('OCCut', 'CutContour (Kiss cut)'); if (!o.piece) layer('OCTrim', 'ThroughCut (sheets)');
   const spot = (name: string, inks: number[]) => cx.obj([N('Separation'), N(name), N('DeviceCMYK'), cx.obj({ FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: inks, N: 1 })]);
-  const spaces = sub(res, 'ColorSpace'); if (!o.piece) spaces.set(N('CSCut'), spot('CutContour', [0, 1, 0, 0])); spaces.set(N('CSTrim'), spot('ThroughCut', [1, 0, 0, 0]));
+  const spaces = sub(res, 'ColorSpace'); spaces.set(N('CSCut'), spot('CutContour', [0, 1, 0, 0])); if (!o.piece) spaces.set(N('CSTrim'), spot('ThroughCut', [1, 0, 0, 0]));
   sub(res, 'ExtGState').set(N('GSop'), cx.obj({ Type: 'ExtGState', OP: true, op: true, OPM: 1 }));
   // where each sheet sits; mm from the bottom left from here on
   const at: [number, number][] = []; for (let r = 0; r < j.rows; r++) for (let c = 0; c < j.cols; c++) at.push([j.x + c * (j.w + j.gap), s.h - (j.y + r * (j.h + j.gap)) - j.h]);
@@ -71,8 +70,8 @@ export async function stickerPdf(o: { job: CutterJob; cuts: Seg[]; piece?: { ble
   // a turned sheet lies on its left side, picture and lines alike: (x right, y down) becomes (y, x)
   const put = ([x, y]: P, [tx, ty]: [number, number]) => (j.turned ? `${p(tx + y)} ${p(ty + x)}` : `${p(tx + x)} ${p(ty + j.h - y)}`);
   const draw = (t: [number, number]) => cuts.map(g => (g.t === 'Z' ? 'h' : g.t === 'C' ? `${put(g.a, t)} ${put(g.b, t)} ${put(g.p, t)} c` : `${put(g.p, t)} ${g.t === 'M' ? 'm' : 'l'}`)).join('\n') + '\nS';
-  if (o.piece) ops.push('/OC /OCTrim BDC q /GSop gs /CSTrim CS 1 SC 0.25 w 1 j 1 J', ...at.map(draw), 'Q EMC');
-  else ops.push('/OC /OCCut BDC q /GSop gs /CSCut CS 1 SC 0.25 w 1 j 1 J', ...at.map(draw), 'Q EMC', '/OC /OCTrim BDC q /GSop gs /CSTrim CS 1 SC 0.25 w', ...at.map(([x, y]) => `${p(x)} ${p(y)} ${p(j.w)} ${p(j.h)} re S`), 'Q EMC');
+  ops.push('/OC /OCCut BDC q /GSop gs /CSCut CS 1 SC 0.25 w 1 j 1 J', ...at.map(draw), 'Q EMC');
+  if (!o.piece) ops.push('/OC /OCTrim BDC q /GSop gs /CSTrim CS 1 SC 0.25 w', ...at.map(([x, y]) => `${p(x)} ${p(y)} ${p(j.w)} ${p(j.h)} re S`), 'Q EMC');
   const old = page.node.get(N('Contents')), before = old ? (old instanceof PDFArray ? old.asArray() : cx.lookup(old) instanceof PDFArray ? (cx.lookup(old) as List).asArray() : [old]) : [];
   const mine = cx.register(cx.stream(await zip(Buffer.from(ops.join('\n') + '\n', 'latin1'), { level: 6 }), { Filter: 'FlateDecode' }));
   page.node.set(N('Contents'), cx.obj([mine, ...before]));   // under the marks

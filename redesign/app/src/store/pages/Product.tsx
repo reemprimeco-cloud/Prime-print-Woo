@@ -27,6 +27,7 @@ import { cleanName, nameKind } from '../../../../backend/src/print/nameArt.ts';
 import PhotoCalendar, { type CalArt } from '../PhotoCalendar';
 import { calSpec } from '../../../../backend/src/print/photoCal.ts';
 import StickerPreview, { type SheetArt } from '../StickerPreview';
+import { useVisualSide, useWide, VisualProvider, type VisualKind } from '../Visual';
 import StandPreview, { ReadyStand, type StandArt } from '../StandPreview';
 import CardPreview, { type CardArt } from '../CardPreview';
 import UvBackground, { backgroundSpec } from '../UvBackground';
@@ -249,11 +250,28 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             {!quoteMode && <div className="quote-row"><span><b>{bigJob ? t('Want to talk numbers first?', 'تريد التأكد من السعر أولاً؟') : t('Another size or a large quantity?', 'مقاس آخر أو كمية كبيرة؟')}</b><small className="muted">{t('We email you a price with a link to pay here.', 'نرسل لك السعر على الإيميل مع رابط للدفع هنا.')}</small></span><QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn ghost sm">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton></div>}
           </div>;
 
+  // on a wide screen the picture stays beside the options and follows the work: the sheet while the size and quantity change, the design while it is placed
+  const bench = kind !== 'digital' && !p.box && !p.photoCal && !p.nameArt && (studio || ready || !!calc);
+  const { side, slot, there } = useVisualSide(), wide = useWide(), [look, setLook] = useState<'photos' | VisualKind>('photos');
+  const sized = calc && st ? JSON.stringify([st.qty, dz, (st.api?.sticker as { set?: string; lay?: string } | undefined)?.lay]) : '', was = useRef({ id: p.id, sized: '' });
+  useEffect(() => { const w = was.current; if (w.id !== p.id) { was.current = { id: p.id, sized }; setLook('photos'); return; } if (w.sized && sized && w.sized !== sized) setLook('sheet'); if (sized) w.sized = sized; }, [p.id, sized]);
+  const drawn = (onSheet ? sheetArt?.uploadId : onCard || onWrap ? cardArt?.uploadId : onCup ? cupArt?.uploadId : onStand ? standArt?.uploadId : '') ?? '';
+  useEffect(() => { if (drawn) setLook('design'); }, [drawn]);
+  const atDoor = ready && !!p.stand;   // one of our own stands: shown at the door from the start
+  useEffect(() => { if (atDoor) setLook('design'); }, [atDoor, p.id]);
+  const looks = ([['photos', t('Photos', 'الصور')], there.design > 0 && ['design', atDoor ? t('At the door', 'عند الباب') : t('Your design', 'تصميمك')], there.sheet > 0 && ['sheet', t('On the sheet', 'توزيع الشيت')]] as (false | [typeof look, string])[]).filter((x): x is [typeof look, string] => !!x);
+  const seen = bench && wide && looks.some(x => x[0] === look) ? look : 'photos';
+
   return (
+    <VisualProvider value={bench ? side : null}>
     <div className="wrap page">
       <nav className="crumbs" aria-label="Breadcrumb"><A to="">{t('Home', 'الرئيسية')}</A><span>/</span><A to="shop">{t('Shop', 'المتجر')}</A>{trail.map(c => <span key={c.id} className="crumb"><span>/</span> <A to={`shop/${c.id}`}>{tx(c.name)}</A></span>)}<span>/</span><span>{tx(p.name)}</span></nav>
-      <div className={`pdp ${studio || ready ? 'studio' : ''}`}>
-        <div className="pdp-media"><Gallery images={[...new Set([...designImages, ...p.images, ...valueImages])]} name={tx(p.name)} focus={chosenImage} /><SaleBubble p={p} /></div>
+      <div className={`pdp ${bench ? 'bench' : studio || ready ? 'studio' : ''}`}>
+        <div className="pdp-media">
+          {bench && wide && looks.length > 1 && <Segmented label={t('What to show', 'ماذا تعرض')} value={seen} onChange={setLook} options={looks.map(([id, label]) => ({ id, label }))} />}
+          <div className="vis-photos" hidden={seen !== 'photos'}><Gallery images={[...new Set([...designImages, ...p.images, ...valueImages])]} name={tx(p.name)} focus={chosenImage} /><SaleBubble p={p} /></div>
+          {bench && <><div className="vis-slot design" ref={slot.design} hidden={seen !== 'design'} /><div className="vis-slot nesting" ref={slot.sheet} hidden={seen !== 'sheet'} /></>}
+        </div>
 
         <div className="pdp-main">
           {p.badge && <span className="badge static">{tx(p.badge)}</span>}
@@ -455,7 +473,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           {!studio && !ready && help}
         </div>
 
-        {studio && <section className="pdp-studio" id="studio" hidden={!p.nameArt && art !== 'upload'} aria-label={t('Your design on the product', 'تصميمك على المنتج')}>
+        {studio && <section className="pdp-studio" id="studio" onPointerDownCapture={() => setLook('design')} hidden={!p.nameArt && art !== 'upload'} aria-label={t('Your design on the product', 'تصميمك على المنتج')}>
           <h2>{p.nameArt ? t('Your name on the box', 'اسمك على العلبة') : p.photoCal ? t('Your pictures on the calendar', 'صورك على الرزنامة') : t('See your design on the product', 'شاهد تصميمك على المنتج')}</h2>
           {nameField && <NamePreview key={p.id} label={tx(fields.find(f => f.key === nameField)?.label ?? { en: 'Name', ar: 'الاسم' })} value={String(ex[nameField] ?? '')} onChange={v => { setErr(''); setEx(s => ({ ...s, [nameField]: v })); }} />}
           {p.photoCal && <PhotoCalendar key={p.id} onChange={a => { setCalArt(a); setErr(''); }} />}
@@ -467,7 +485,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           {cardSize && <CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} sticker={onePiece} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
           {err && (art === 'upload' || !!p.nameArt) && <p className="field-err" id="studio-err" role="alert"><AlertCircle size={15} />{err}</p>}
         </section>}
-        {ready && p.stand?.ready?.[sel[p.stand.option] as string] && <section className="pdp-studio"><h2>{t('How it looks at the door', 'شكله عند الباب')}</h2><ReadyStand picture={p.stand.ready[sel[p.stand.option] as string]} /></section>}
+        {ready && p.stand?.ready?.[sel[p.stand.option] as string] && <section className={`pdp-studio ${bench && wide ? 'moved' : ''}`}><h2>{t('How it looks at the door', 'شكله عند الباب')}</h2><ReadyStand picture={p.stand.ready[sel[p.stand.option] as string]} /></section>}
         {(studio || ready) && help}
 
         <aside className="pdp-buy">
@@ -519,6 +537,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
         <Rail label={t('Related products', 'منتجات ذات صلة')} className="prods">{related.map(r => <ProductCard key={r.id} p={r} />)}</Rail>
       </section>
     </div>
+    </VisualProvider>
   );
 }
 

@@ -11,6 +11,7 @@ import { limitLabel, UPLOAD_MAX_MB } from './uploadArtwork';
 import { beginUpload, UploadBar, useUploads } from './uploads';
 import { HandHint, Stage, Tools } from './Studio';
 import { Turn } from './Turn';
+import Visual from './Visual';
 import { Segmented } from './ui';
 
 type Which = 'front' | 'back';
@@ -195,7 +196,7 @@ export default function CardPreview({ card, both, hole = false, sticker = false,
 
   return (
     <div className="cp">
-      {!byHand && need.some(k => sides[k]?.art) && <>
+      {!byHand && need.some(k => sides[k]?.art) && <Visual kind="design">
         <Segmented label={t('Preview', 'المعاينة')} value={view} onChange={setView} options={[{ id: 'cut', label: t('Cut lines', 'خطوط القص') }, { id: 'final', label: t('Final shape', 'الشكل النهائي') }]} />
         <Stage design={side && art && !follows ? side : null} min={Math.min(0.2, fit / 2)} max={most} onEdit={p => patch(p)}>
         <div className={`cp-stage ${view} ${both ? 'pair' : ''}`}>
@@ -210,7 +211,7 @@ export default function CardPreview({ card, both, hole = false, sticker = false,
         {side && art && !follows && <HandHint />}
         {view === 'final' && spec.hole && <p className="cp-note"><Info size={15} aria-hidden />{t('The string is not included with the card.', 'الكرت لا يشمل الحبل.')}</p>}
         {view === 'cut' && <ul className="cp-key"><li><i className="cut" />{t('Cut line', 'خط القص')}</li>{!own && <li><i className="safe" />{t('Keep text inside', 'حدود الأمان للنص')}</li>}<li><i className="off" />{t('Pale part is cut off', 'الجزء الباهت يُقص')}</li></ul>}
-      </>}
+      </Visual>}
       {both && <Segmented label={t('Side of the card', 'جهة البطاقة')} value={which} onChange={setOn} options={[{ id: 'front', label: t('Front', 'الوجه'), hint: sides.front?.art ? '✓' : undefined }, { id: 'back', label: t('Back', 'الظهر'), hint: sides.back?.art ? '✓' : undefined }]} />}
       <input ref={input} type="file" hidden accept={TYPES.map(x => '.' + x).join(',')} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) choose(f); }} />
       {!side ? (

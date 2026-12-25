@@ -7,6 +7,7 @@ import { isSetSize, nestSet, PP_BIG, PP_SHEET, nestSticker, SET_SIZES, setSize, 
 import { DIECUT_MIN_QTY, nextSheet, PAPER_STEPS, previewPrice, sameTotal, type CalcModel } from './previewPricing';
 import type { SheetList } from '../../../backend/src/pricing/cardPrice.ts';
 import { Num } from './BagCalculator';
+import Visual from './Visual';
 import { Segmented } from './ui';
 
 export type StickerModel = CalcModel;
@@ -253,7 +254,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
 
       {error && <p className="field-err" role="alert"><AlertCircle size={14} />{error}</p>}
 
-      <div className="opt nest-wrap">
+      <Visual kind="sheet"><div className="opt nest-wrap">
         <div className="opt-h"><span><Layers size={16} /> {uv ? t('Nesting on the roll', 'توزيع القطع على الرول') : t('Nesting on the sheet', 'توزيع القطع على الشيت')}</span></div>
         <div className="nest-box">{nest.fits || nest.kind === 'roll' ? <NestingPreview n={nest} shape={set_ ? 'rectangle' : i.shape} label={label} orig={orig} /> : <p className="muted xsmall">{t('This size does not fit the sheet.', 'هذا المقاس لا يناسب الشيت.')}</p>}</div>
         <p className="nest-read" aria-live="polite">
@@ -268,7 +269,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
         {nest.kind === 'sheet' && nest.sheets > 1 && <small className="muted">{t('Showing the first sheet. The rest are laid out the same way.', 'نعرض الشيت الأول، وباقي الشيتات بنفس التوزيع.')}</small>}
         {nest.kind === 'roll' && nest.sheetH > nest.sheetW * 3 && <small className="muted">{t('Showing the start of the roll.', 'نعرض بداية الرول.')}</small>}
         <div className="nest-key"><span><i className="k-piece" />{set_ ? t('Your sheets', 'شيتاتك') : t('Your pieces', 'قطعك')}</span>{nest.kind === 'sheet' && <span><i className="k-ghost" />{t('Free space', 'مساحة فارغة')}</span>}</div>
-      </div>
+      </div></Visual>
 
       {res.ok && <dl className="bag-break">
         {rows.map(r => <div key={r.l}><dt>{r.l}</dt><dd className="num">{r.v}</dd></div>)}

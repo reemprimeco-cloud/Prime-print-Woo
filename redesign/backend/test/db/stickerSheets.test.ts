@@ -60,7 +60,7 @@ test('stickers by the piece: the approved round one, a custom shape followed by 
   const sharp = (await import('sharp')).default, logo = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><path d="M450 60L840 800H60Z" fill="#c23"/></svg>')).png().toBuffer();
   const a = await piece('paper_sticker', 100, { w: 5, h: 5, shape: 'round' }, logo, { front: { x: 5, y: 5, w: 40, h: 40, bg: '#ffeecc' }, approved: true }), ra = await prepareStickerFiles(pool!, store, a); assert.equal(ra.status, 'made', JSON.stringify(ra));
   const fa = await made(a); assert.deepEqual([fa[0].meta.sheet, fa[0].meta.sheets, fa[0].meta.perSheet, fa[0].meta.approved, fa[0].meta.piece], ['33 × 70', 2, 55, true, true]);
-  const pdf = (await store.read(fa[0].key, 1e9))!.toString('latin1'); assert.ok(pdf.includes('ThroughCut (stickers)') && !pdf.includes('CutContour'));
+  const pdf = (await store.read(fa[0].key, 1e9))!.toString('latin1'); assert.ok(pdf.includes('CutContour (Kiss cut)') && !pdf.includes('ThroughCut'));
   const b = await piece('pp_sticker', 40, { w: 8, h: 8, shape: 'custom' }, logo), rb = await prepareStickerFiles(pool!, store, b); assert.equal(rb.status, 'made', JSON.stringify(rb)); assert.equal((await made(b))[0].meta.approved, false);
   const c = await piece('pp_sticker', 40, { w: 0.6, h: 0.6, shape: 'square' }, logo), rc = await prepareStickerFiles(pool!, store, c); assert.equal(rc.status, 'failed'); assert.match(rc.status === 'failed' ? rc.reason : '', /under 1 cm/);
 });

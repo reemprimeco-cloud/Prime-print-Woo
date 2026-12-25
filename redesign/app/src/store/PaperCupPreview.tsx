@@ -10,6 +10,7 @@ import { limitLabel, UPLOAD_MAX_MB } from './uploadArtwork';
 import { beginUpload, UploadBar, useUploads } from './uploads';
 import { HandHint, Stage, Tools } from './Studio';
 import { Turn } from './Turn';
+import Visual from './Visual';
 import { Segmented } from './ui';
 
 type Design = { file: File; uploadId: string; art?: Art; ink: Ink; full?: HTMLImageElement; clear?: HTMLImageElement; asked?: boolean; error?: boolean; zoom: number; dx: number; dy: number; /** turned clockwise, degrees */ rot: number; bg: 'auto' | string; recolour: boolean };
@@ -141,13 +142,13 @@ export default function PaperCupPreview({ size, onChange }: { size: CupSize; onC
 
   return (
     <div className="cp">
-      {art && <Segmented label={t('Preview', 'المعاينة')} value={view} onChange={setView} options={[{ id: 'cup', label: t('On the cup', 'على الكوب') }, { id: 'flat', label: t('Cut line', 'خط القص') }]} />}
+      <Visual kind="design">{art && <Segmented label={t('Preview', 'المعاينة')} value={view} onChange={setView} options={[{ id: 'cup', label: t('On the cup', 'على الكوب') }, { id: 'flat', label: t('Cut line', 'خط القص') }]} />}
       <Stage design={art && d ? d : null} min={0.4} max={most} onEdit={p => patch(p)}>
         <div className="cp-stage pcup" hidden={!!art && view !== 'cup'}><canvas ref={canvas} width={c.photo.w} height={c.photo.h} style={{ aspectRatio: `${c.photo.w} / ${c.photo.h}` }} onPointerDown={press} onPointerMove={pull} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} role="img" aria-label={art ? t('Your design on the cup', 'تصميمك على الكوب') : t('A blank cup', 'كوب بدون تصميم')} /></div>
         {d && art && view === 'flat' && <div className="cp-stage"><Flat c={c} d={d} label={t('The paper of the cup laid flat, with the cut line', 'ورق الكوب مفروداً مع خط القص')} onMove={(dx, dy) => patch({ dx: snap(dx, c.w / 2), dy: snap(dy, c.h / 2) })} /></div>}
       </Stage>
       {d && art && <HandHint />}
-      {d && art && view === 'flat' && <ul className="cp-key"><li><i className="cut" />{t('Cut line', 'خط القص')}</li><li><i className="off" />{t('Pale part is cut off', 'الجزء الباهت يُقص')}</li></ul>}
+      {d && art && view === 'flat' && <ul className="cp-key"><li><i className="cut" />{t('Cut line', 'خط القص')}</li><li><i className="off" />{t('Pale part is cut off', 'الجزء الباهت يُقص')}</li></ul>}</Visual>
       <input ref={input} type="file" hidden accept={TYPES.map(x => '.' + x).join(',')} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) choose(f); }} />
       {!d ? (
         <div className={`drop ${err ? 'bad' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) choose(f); }}>
