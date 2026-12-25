@@ -3,7 +3,7 @@ import { OrderDigitalFiles } from '../DigitalFile';
 import ProofCard from '../ProofCard';
 import EditContact from '../EditContact';
 import PaymentRefs from '../PaymentRefs';
-import OrderCard, { byUrgency, newestFirst } from '../OrderCard';
+import OrderCard, { byUrgency, newestFirst, orderedAt } from '../OrderCard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Check, CreditCard, Download, FileText, Kanban, List, MapPin, MessageCircle, Pencil, Phone, Printer, Receipt, Scissors, Send, XCircle, Copy, Ruler } from 'lucide-react';
@@ -138,12 +138,13 @@ export function OrdersPage() {
           {sel.length === 0 && filtered.length > 0 && <div className="bulk"><button type="button" className="btn ghost sm" onClick={() => setSel(filtered.map(o => o.id))}>{t(`Select all ${filtered.length} shown`, `تحديد كل المعروض (${filtered.length})`)}</button><span className="muted small">{t('or tick orders, to export invoices or a list', 'أو حدّد طلبات لتصدير الفواتير أو قائمة')}</span></div>}
           <div className="tscroll">
             <table className="tbl stack">
-              <thead><tr><th><input type="checkbox" aria-label={t('Select all', 'تحديد الكل')} checked={sel.length === filtered.length && filtered.length > 0} onChange={e => setSel(e.target.checked ? filtered.map(o => o.id) : [])} /></th><th>{t('Order', 'الطلب')}</th><th>{t('Customer', 'العميل')}</th><th>{t('Items', 'المنتجات')}</th><th>{t('Stage', 'المرحلة')}</th><th>{t('Payment', 'الدفع')}</th><th>{t('Due', 'التسليم')}</th><th className="end">{t('Total', 'الإجمالي')}</th></tr></thead>
+              <thead><tr><th><input type="checkbox" aria-label={t('Select all', 'تحديد الكل')} checked={sel.length === filtered.length && filtered.length > 0} onChange={e => setSel(e.target.checked ? filtered.map(o => o.id) : [])} /></th><th>{t('Order', 'الطلب')}</th><th>{t('Ordered', 'وقت الطلب')}</th><th>{t('Customer', 'العميل')}</th><th>{t('Items', 'المنتجات')}</th><th>{t('Stage', 'المرحلة')}</th><th>{t('Payment', 'الدفع')}</th><th>{t('Due', 'التسليم')}</th><th className="end">{t('Total', 'الإجمالي')}</th></tr></thead>
               <tbody>
                 {filtered.map(o => (
                   <tr key={o.id} onClick={e => { if ((e.target as HTMLElement).tagName !== 'INPUT') go(`orders/${o.id}`); }} className="clickable">
                     <td><input type="checkbox" aria-label={o.number} checked={sel.includes(o.id)} onChange={e => setSel(s => e.target.checked ? [...s, o.id] : s.filter(x => x !== o.id))} /></td>
-                    <td><b className="num">{o.number}</b>{o.test && <> <Pill tone="info">{t('Test', 'تجريبي')}</Pill></>}<small className="muted block">{date(o.created, true)}</small></td>
+                    <td><b className="num">{o.number}</b>{o.test && <> <Pill tone="info">{t('Test', 'تجريبي')}</Pill></>}</td>
+                    <td className="small"><time className="o-when" dateTime={o.created}>{orderedAt(o.created, lang, now)}</time></td>
                     <td>{name(o)}</td>
                     <td className="small">{o.items.map(i => tx(i.name)).join(', ')}</td>
                     <td><StagePill s={o.stage} /></td>
