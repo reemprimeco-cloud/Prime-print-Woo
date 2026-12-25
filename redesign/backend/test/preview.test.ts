@@ -34,5 +34,10 @@ test('sticker sheets (A4, A5, A6): the browser and the server agree; as many as 
   // ready paper sheets: 5 for the first printing sheet, half a dinar less for each one after it, and 1 from the ninth on
   const paper = (sheets: number) => pricePaperSticker(p, { productId: 1, qty: sheets * 3, sticker: { w: 0, h: 0, set: 'A4' } } as never).total;
   assert.deepEqual([1, 2, 3, 4, 5, 8, 9, 10, 20].map(paper), [5, 9.5, 13.5, 17, 20, 26, 27, 28, 38]);
+  // UV DTF sheets stay inside the 59 cm that may be printed of the 60 cm roll
+  for (const set of ['A4', 'A5', 'A6'] as const) for (const qty of [1, 2, 5, 40]) { const n = nestSet('uv_dtf', set, qty); assert.ok(n.cols * n.w + (n.cols - 1) * n.spacing <= 59, `${set} ${qty}`);
+    // the customer may turn the sheets: the browser and the server charge the same for it, and no choice beats the one made for them
+    const auto = priceUvDtf(p, { productId: 1, qty, sticker: { w: 0, h: 0, set } } as never).total;
+    for (const lay of ['up', 'side'] as const) { const s = priceUvDtf(p, { productId: 1, qty, sticker: { w: 0, h: 0, set, lay } } as never).total, o = previewPrice('uv_dtf', { w: 1, h: 1, qty, set, lay }); assert.ok(o.ok && o.total === s && s >= auto, `${set} ${qty} ${lay}`); } }
   assert.throws(() => pricePpSticker(p, { productId: 1, qty: 1, sticker: { w: 1, h: 1, set: 'A0' } } as never));
 });

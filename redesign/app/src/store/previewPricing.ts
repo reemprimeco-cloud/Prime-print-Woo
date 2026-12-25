@@ -5,10 +5,10 @@
  */
 import { SELL } from './previewPricing.generated.ts';
 import { priceSheets, type SheetList } from '../../../backend/src/pricing/cardPrice.ts';
-import { diecutFit, nestSet, nestSticker, nthSheet, stepTotal, type SetSize } from '../../../backend/src/pricing/geometry.ts';
+import { diecutFit, nestSet, nestSticker, nthSheet, stepTotal, type SetLay, type SetSize } from '../../../backend/src/pricing/geometry.ts';
 
 export type CalcModel = 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | 'diecut_cards';
-export type CalcInput = { w: number; h: number; qty: number; extra?: boolean; sides?: 'single' | 'double'; lamination?: '' | 'matt' | 'gloss'; list?: SheetList; /** each piece is a ready sheet with a group of stickers */ set?: SetSize };
+export type CalcInput = { w: number; h: number; qty: number; extra?: boolean; sides?: 'single' | 'double'; lamination?: '' | 'matt' | 'gloss'; list?: SheetList; /** each piece is a ready sheet with a group of stickers */ set?: SetSize; /** UV DTF sheets: standing or lying, when chosen */ lay?: SetLay };
 export type CalcOut = { ok: true; total: number; unit: number; d: Record<string, number | boolean> } | { ok: false; code: 'SIZE' | 'QTY' | 'TOO_BIG' | 'MIN_QTY' | 'TOO_MANY' };
 
 const kwd = (n: number) => Math.round(n * 1000) / 1000;
@@ -19,12 +19,12 @@ export const PAPER_STEPS = SELL.paper.setSteps;
 export const nextSheet = (sheets: number, lamination: boolean) => { const l = lamination ? SELL.paper.lamination : 0; return { price: kwd(nthSheet(PAPER_STEPS, sheets + 1) + l), min: kwd(PAPER_STEPS.min + l) }; };
 
 export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
-  const set = i.set && model !== 'diecut_cards' && Number.isInteger(i.qty) && i.qty >= 1 ? nestSet(model, i.set, i.qty) : null;
+  const set = i.set && model !== 'diecut_cards' && Number.isInteger(i.qty) && i.qty >= 1 ? nestSet(model, i.set, i.qty, i.lay) : null;
   if (set) { const n = set; i = { w: n.w, h: n.h, qty: i.qty, extra: model !== 'uv_dtf' && i.extra }; }
   if (!(Number.isFinite(i.w) && i.w >= 0.1 && Number.isFinite(i.h) && i.h >= 0.1)) return { ok: false, code: 'SIZE' };
   if (!(Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 1_000_000)) return { ok: false, code: 'QTY' };
   if (model === 'uv_dtf') {
-    const n = nestSticker('uv_dtf', i.w, i.h, i.qty);
+    const n = set ?? nestSticker('uv_dtf', i.w, i.h, i.qty);
     const raw = n.sheetH * SELL.uv.ratePerCm;
     const sheetTotal = kwd(Math.max(raw, SELL.uv.minOrder));
     const cutting = i.extra ? kwd(i.qty * SELL.uv.cuttingPerPiece) : 0;

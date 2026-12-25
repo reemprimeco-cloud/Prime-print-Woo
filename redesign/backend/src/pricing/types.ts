@@ -45,7 +45,7 @@ export type LineInput = {
   /** Stickers and UV DTF: size in cm, plus optional lamination (stickers) or cutting (UV DTF). `shape` is recorded for production and never changes the price. */
   /** Die-cut cards: size in cm, lamination (none / matt / gloss), sides, and shape (recorded, never priced). */
   diecut?: { w: number; h: number; lamination?: '' | 'matt' | 'gloss'; sides?: 'single' | 'double'; shape?: string; /** bookmarks: a punched hole, free */ hole?: boolean };
-  sticker?: { w: number; h: number; lamination?: boolean; cutting?: boolean; shape?: string; /** each piece is a ready sheet of this size with a group of kiss-cut stickers; the size (w, h) then comes from it */ set?: 'A4' | 'A5' | 'A6'; /** UV DTF: print the design with its background; the customer confirms it, the price is the same */ background?: boolean };
+  sticker?: { w: number; h: number; lamination?: boolean; cutting?: boolean; shape?: string; /** each piece is a ready sheet of this size with a group of kiss-cut stickers; the size (w, h) then comes from it */ set?: 'A4' | 'A5' | 'A6'; /** UV DTF sheets: standing or lying on the roll, as the customer chose; without it, whichever uses less film */ lay?: 'up' | 'side'; /** UV DTF: print the design with its background; the customer confirms it, the price is the same */ background?: boolean };
   /** Printed cups: the approved sticker outside and inside the cup. Never priced. */
   cup?: CupDesign;
   /** Door stands: the approved cut line and the picture's place. Never priced. */

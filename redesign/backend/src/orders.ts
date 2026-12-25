@@ -164,7 +164,8 @@ export async function specOf(db: Db, l: OrderLineInput) {
   const s = l.sticker ?? l.diecut;
   if (s) {
     const set = l.sticker?.set;
-    if (set) spec.push({ group: { en: 'Type', ar: 'النوع' }, value: { en: 'Sticker sheet, kiss-cut', ar: 'شيت ملصقات، قص نصفي' } }, { group: { en: 'Sheet size', ar: 'مقاس الشيت' }, value: { en: `${set} (${s.w} × ${s.h} cm)`, ar: `${set} (${s.w} × ${s.h} سم)` } });
+    const uvLine = !!set && (await db.query<{ m: string }>('SELECT pricing_model::text AS m FROM products WHERE id = $1', [l.productId])).rows[0]?.m === 'uv_dtf';   // UV DTF sheets are not cut: the customer cuts and applies each sticker
+    if (set) spec.push({ group: { en: 'Type', ar: 'النوع' }, value: uvLine ? { en: 'Sticker sheet, not cut', ar: 'شيت ملصقات، بدون قص' } : { en: 'Sticker sheet, kiss-cut', ar: 'شيت ملصقات، قص نصفي' } }, { group: { en: 'Sheet size', ar: 'مقاس الشيت' }, value: { en: `${set} (${s.w} × ${s.h} cm)`, ar: `${set} (${s.w} × ${s.h} سم)` } });
     else spec.push({ group: { en: 'Size', ar: 'المقاس' }, value: { en: `${s.w} × ${s.h} cm`, ar: `${s.w} × ${s.h} سم` } });
     if (s.shape) spec.push({ group: { en: 'Shape', ar: 'الشكل' }, value: said(SHAPE_L, s.shape) });
   }

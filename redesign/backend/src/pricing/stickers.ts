@@ -41,15 +41,15 @@ export const UV_DTF: UvDtfConfig = {
 const MAX_QTY = 1_000_000;   // server-side sanity limit, not part of the live formulas
 
 function inputs(input: LineInput, model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf') {
-  let s = input.sticker, slots: number | undefined;
+  let s = input.sticker, slots: number | undefined, cols: number | undefined;
   if (!s) throw new PricingError('BAD_SIZE', 'Size is required', 'sticker');
   if (s.set !== undefined) {   // a sheet with a group of stickers: priced as one piece of that size, laid the way that fits most. Cutting is part of it.
     if (!isSetSize(s.set)) throw new PricingError('BAD_SIZE', 'Choose the sheet size', 'size');
-    const n = nestSet(model, s.set, input.qty); slots = n.slots; s = { w: n.w, h: n.h, lamination: s.lamination };
+    const n = nestSet(model, s.set, input.qty, s.lay); slots = n.slots; cols = n.cols; s = { w: n.w, h: n.h, lamination: s.lamination };
   }
   if (!(Number.isFinite(s.w) && s.w >= 0.1) || !(Number.isFinite(s.h) && s.h >= 0.1)) throw new PricingError('BAD_SIZE', 'Enter a width and height of at least 0.1 cm', 'size');
   if (!Number.isInteger(input.qty) || input.qty < 1 || input.qty > MAX_QTY) throw new PricingError('BAD_QTY', 'Enter how many pieces you need', 'qty');
-  return { w: s.w, h: s.h, qty: input.qty, lamination: !!s.lamination, cutting: !!s.cutting, shape: s.shape, slots };
+  return { w: s.w, h: s.h, qty: input.qty, lamination: !!s.lamination, cutting: !!s.cutting, shape: s.shape, slots, cols };
 }
 const cfg = <T>(p: CatalogProduct, base: T): T => ({ ...base, ...(p.pricingConfig as Partial<T>) });
 
@@ -91,6 +91,7 @@ export function priceUvDtf(p: CatalogProduct, input: LineInput): PricedLine {
     const needed = n * i.w + (n - 1) * c.spacing;
     if (needed <= c.rollW + 0.5) across = n; else break;
   }
+  if (i.cols) across = i.cols;   // ready sheets: inside the 59 cm that may be printed
   const rows = Math.ceil(i.qty / across);
   const sheetLength = Math.ceil(rows * i.h + (rows - 1) * c.spacing);
   const ratePerCm = (c.filmPerCm + c.inkPerCm + c.shippingPerCm + c.fixedPerCm) / (1 - c.margin);

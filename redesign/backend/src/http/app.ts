@@ -114,8 +114,8 @@ const line = z.object({
   options: z.record(z.string(), z.string()).optional(),
   extras: z.record(z.string().max(60), z.union([z.string().max(600), z.array(z.string().max(80)).max(30)])).optional(),
   bag: z.object({ w: z.number(), h: z.number(), d: z.number(), paper: z.string(), handle: z.string() }).optional(),
-  sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional(), background: z.boolean().optional(), set: z.enum(['A4', 'A5', 'A6']).optional() })
-    .transform(s => (s.set ? { ...SET_SIZES[s.set], set: s.set, lamination: s.lamination, background: s.background } : s)).optional(),   // a ready sheet: its size is ours, whatever the browser sent
+  sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional(), background: z.boolean().optional(), set: z.enum(['A4', 'A5', 'A6']).optional(), lay: z.enum(['up', 'side']).optional() })
+    .transform(s => (s.set ? { ...SET_SIZES[s.set], set: s.set, lamination: s.lamination, background: s.background, ...(s.lay ? { lay: s.lay } : {}) } : s)).optional(),   // a ready sheet: its size is ours, whatever the browser sent
   diecut: z.object({ w: z.number(), h: z.number(), lamination: z.enum(['', 'matt', 'gloss']).optional(), sides: z.enum(['single', 'double']).optional(), shape: z.string().max(30).optional(), hole: z.boolean().optional() }).optional(),
   cup: z.object({ outside: cupFace.optional(), inside: cupFace.optional(), approved: z.literal(true), count: z.number().int().min(1).max(10_000).optional(),
     more: z.array(z.object({ outside: cupFace.optional(), inside: cupFace.optional(), count: z.number().int().min(1).max(10_000) }).strict().refine(c => c.outside || c.inside, 'No design')).max(CUP_MAX_DESIGNS - 1).optional() }).strict().refine(c => c.outside || c.inside, 'No design').optional(),

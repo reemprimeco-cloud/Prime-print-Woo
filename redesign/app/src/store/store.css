@@ -899,6 +899,7 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 /* under the size fields: what is typed is what is printed */
 .size-note { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: #fff7e6; border: 1px solid #f1dcae; color: #5c4306; font-size: 13.5px; line-height: 1.55; }
 .size-note svg { flex: none; margin-top: 3px; }
+.size-note.red { background: #fdecec; border-color: #f0b4b4; color: #a11212; font-weight: 600; } .size-note.red b, .size-note.red span > span { display: block; } .size-note.red b { font-size: 15px; font-weight: 700; }
 
 /* phones: one size field per row with its name beside it (the two-column rule above squeezed the names behind the fields) */
 @media (max-width: 520px) { .bag-dims.two, .bag-dims.one { grid-template-columns: minmax(0, 1fr); max-width: none; } }

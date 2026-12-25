@@ -12,7 +12,7 @@
 export const GLOSSARY: Record<string, string> = {
   // size calculators
   'Cut each piece': 'قص كل قطعة',
-  'Sticker sheet, kiss-cut': 'شيت ملصقات، قص نصفي',
+  'Sticker sheet, kiss-cut': 'شيت ملصقات، قص نصفي', 'Sticker sheet, not cut': 'شيت ملصقات، بدون قص',
   'One side': 'وجه واحد',
   'With a hole': 'مع ثقب',
   'With background': 'مع الخلفية',

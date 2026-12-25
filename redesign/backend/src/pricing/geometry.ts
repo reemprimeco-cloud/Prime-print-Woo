@@ -9,7 +9,7 @@ export const PAPER_SHEET = { w: 26, h: 62, spacing: 0.2 };   // usable printing 
 /** Paper stickers ordered as ready sheets (A4, A5, A6) use the whole 33 × 70 cm sheet, with 1 cm kept free on every side (Reem, December 2026). Single pieces keep the area above. */
 export const PAPER_SET_SHEET = { w: 31, h: 68, fullW: 33, fullH: 70 };
 export const PP_SHEET = { w: 82, h: 32, spacing: 0.2 };
-export const UV_ROLL = { w: 60, spacing: 0.5 };               // roll width, cm
+export const UV_ROLL = { w: 60, spacing: 0.5, printW: 59 };   // roll width, cm; printW: what may be printed of it (1 cm safe margin), used for ready sheets
 export const DIECUT_SHEET = { w: 31, h: 46, gap: 0.3, fullW: 33, fullH: 48 };   // printable area of the 33 × 48 sheet (1 cm margin), cm
 
 /**
@@ -64,20 +64,26 @@ export function nestSticker(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf' | '
   return { kind: 'sheet', fits: slots >= 1, w, h, spacing: c.spacing, qty: q, sheetW: c.w, sheetH: c.h, cols, rows, slots, sheets: slots >= 1 ? Math.ceil(q / slots) : 0 };
 }
 
-/** Sheets the customer sends ready, each with a group of kiss-cut stickers. Finished size in cm, standing. */
+/** Sheets the customer sends ready, each with a group of stickers (kiss-cut on paper and PP, not cut on UV DTF). Finished size in cm, standing. */
 export const SET_SIZES = { A4: { w: 21, h: 29.7 }, A5: { w: 14.8, h: 21 }, A6: { w: 10.5, h: 14.8 } } as const;
 export type SetSize = keyof typeof SET_SIZES;
 export const isSetSize = (v: unknown): v is SetSize => v === 'A4' || v === 'A5' || v === 'A6';
 
+export type SetLay = 'up' | 'side';   // standing or lying along the roll, when the customer chooses (UV DTF)
 /** How the customer's sheets sit on the printing sheet or the roll: standing or lying, whichever needs fewer printing sheets (or less film) for this quantity. */
-export function nestSet(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf', size: SetSize, qty: number): Nesting {
+export function nestSet(model: 'paper_sticker' | 'pp_sticker' | 'uv_dtf', size: SetSize, qty: number, turn?: SetLay): Nesting {
   const s = SET_SIZES[size], k = PAPER_SET_SHEET, q = Math.max(1, Math.floor(qty) || 1);
   const lay = (w: number, h: number): Nesting => {
-    if (model !== 'paper_sticker') return nestSticker(model, w, h, q);
+    if (model === 'uv_dtf') {
+      const sp = UV_ROLL.spacing, cols = Math.floor((UV_ROLL.printW + sp) / (w + sp) + 1e-9), rows = Math.ceil(q / cols);
+      return { kind: 'roll', fits: true, w, h, spacing: sp, qty: q, sheetW: UV_ROLL.w, sheetH: Math.ceil(rows * h + (rows - 1) * sp), cols, rows, slots: cols * rows, sheets: 1 };
+    }
+    if (model === 'pp_sticker') return nestSticker(model, w, h, q);
     const cols = Math.floor(k.w / (w + PAPER_SHEET.spacing)), rows = Math.floor(k.h / (h + PAPER_SHEET.spacing)), slots = cols * rows;
     return { kind: 'sheet', fits: slots >= 1, w, h, spacing: PAPER_SHEET.spacing, qty: q, sheetW: k.fullW, sheetH: k.fullH, cols, rows, slots, sheets: slots ? Math.ceil(q / slots) : 0 };
   };
   const up = lay(s.w, s.h), side = lay(s.h, s.w);
+  if (model === 'uv_dtf' && turn) return turn === 'side' ? { ...side, rotated: true } : { ...up, rotated: false };
   if (!side.fits) return { ...up, rotated: false };
   if (!up.fits) return { ...side, rotated: true };
   const better = up.kind === 'roll' ? side.sheetH < up.sheetH : side.slots > up.slots;
