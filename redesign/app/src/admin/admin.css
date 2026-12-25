@@ -233,6 +233,7 @@ button.kpi:disabled { cursor: default; opacity: 1; }
 .oc-who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; line-height: 1.4; }
 .oc-name { font-size: 15px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .oc-phone { font-size: 13px; color: var(--sky-ink); text-decoration: none; padding-block: 4px; } .oc-phone:hover { text-decoration: underline; }
+.oc-when { font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
 .oc-meta { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; line-height: 1.4; }
 .oc-ship { font-size: 13px; color: var(--ink-2); } .oc-total { font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; } .oc-total small { font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .oc-btn { min-height: 44px; padding: 0 14px; margin-inline-start: auto; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 600; }
