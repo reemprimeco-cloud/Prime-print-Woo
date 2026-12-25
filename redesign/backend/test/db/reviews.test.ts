@@ -143,6 +143,11 @@ test('the owner sets how many pieces are in a pack; the store gets it and other 
   const shown = async () => (await asReviews('/products')).body.products.find((p: { id: number }) => p.id === 1).pack;
   assert.equal((await set(4)).status, 200); assert.deepEqual(await cfg(), { ...was, pack: 4 }); assert.equal(await shown(), 4);
   for (const bad of [1, 0, 2.5, '4', 10_001]) assert.equal((await set(bad)).status, 400);
+  assert.equal((await asReviews('/staff/products/1/details', json('POST', { pack: 12, packUnit: 'set' }, { cookie }))).status, 200); assert.deepEqual(await cfg(), { ...was, pack: 12, packUnit: 'set' });
+  assert.equal((await asReviews('/products')).body.products.find((p: { id: number }) => p.id === 1).packUnit, 'set');
+  assert.equal((await asReviews('/staff/products/1/details', json('POST', { packUnit: 'box' }, { cookie }))).status, 400);
+  assert.equal((await asReviews('/staff/products/1/details', json('POST', { packUnit: 'cup', packIn: 'carton' }, { cookie }))).status, 200); assert.deepEqual(await cfg(), { ...was, pack: 12, packUnit: 'cup', packIn: 'carton' });
+  assert.equal((await asReviews('/staff/products/1/details', json('POST', { packUnit: null, packIn: null }, { cookie }))).status, 200);
   // the admin's Save sends both settings together
   assert.equal((await asReviews('/staff/products/1/details', json('POST', { readyOn: '2027-01-03', pack: 6 }, { cookie }))).status, 200); assert.deepEqual(await cfg(), { ...was, readyOn: '2027-01-03', pack: 6 });
   assert.equal((await asReviews('/staff/products/1/details', json('POST', { readyOn: null, pack: 6 }, { cookie }))).status, 200); assert.deepEqual(await cfg(), { ...was, pack: 6 });

@@ -1,5 +1,5 @@
 import { ProductReviews } from '../reviewBlocks';
-import { packOf, qtyText, unitText, workDays } from '../qtyText';
+import { packLine, packOf, qtyText, unitText, workDays } from '../qtyText';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { UPLOAD_MAX_MB, limitLabel, shrinkToHeight, sizeLabel } from '../uploadArtwork';
 import { beginUpload, UploadBar } from '../uploads';
@@ -228,6 +228,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const specTxt = price.lines.map(l => tx(l.value)).join(' · ');
   // a quote asked for on the site: the choices made here go with it, the price comes back with a link to pay
   const { qty: _q, ...picks } = sel as Record<string, string>;
+  const packTxt = packLine(lang, p, money(price.unit));
   const unitLine = unitText(lang, p, price.qty, money(price.unit));
   const quoteLine: QuoteLine = { productId: p.id, qty: Math.max(1, price.qty || 1), ...(calc ? (st?.api ?? {}) : isBag && bag ? { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } : single ? {} : { options: picks }), ...(Object.keys(exClean).length ? { extras: exClean } : {}) };
   const bigJob = !quoteMode && kind !== 'digital' && price.total >= 100;   // nobody pays this much without asking first
@@ -288,7 +289,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           <div className="opts">
             {single ? (kind === 'digital'
               ? <div className="info-card"><FileDown size={20} /><div><b>{t('Instant download', 'تحميل فوري')}</b><p className="muted small">{t(`You get the download link on the order page right after payment. Valid for ${p.digital?.expiryDays ?? 30} days, up to ${p.digital?.downloadLimit ?? 5} downloads. Nothing is printed or delivered.`, `يظهر رابط التحميل في صفحة الطلب مباشرة بعد الدفع، وهو صالح ${p.digital?.expiryDays ?? 30} يوماً وحتى ${p.digital?.downloadLimit ?? 5} مرات تحميل. لا طباعة ولا توصيل.`)}</p></div></div>
-              : <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div><QtyStep value={qty1} onChange={setQty1} /></div>)
+              : <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div><QtyStep value={qty1} onChange={setQty1} />{packTxt && <p className="pack-line">{packTxt}</p>}</div>)
             : p.card ? <CardCalculator key={p.id} card={p.card} onChange={setSt} /> : calc ? <StickerCalculator key={p.id} model={calc} list={p.sheetList} onChange={setSt} /> : isBag ? <BagCalculator onChange={setBag} /> : <>
             <div className="cfg" role="list">
               {p.options.map(o => {
@@ -371,7 +372,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
                     <button key={q} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => setSel(s => ({ ...s, qty: String(q) }))}>
                       <b className="num">{q.toLocaleString('en-US')}</b>
                       <span className="num">{money(pr.total)}</span>
-                      <small className="num muted">{money(pr.unit, { bare: true })} / {t('pc', 'قطعة')}</small>
+                      <small className="num muted">{money(pr.unit, { bare: true })} / {!packOf(p) ? t('pc', 'قطعة') : p.packIn === 'carton' ? t('carton', 'كرتون') : t('pack', 'باكج')}</small>
                     </button>
                   );
                 })}
@@ -383,6 +384,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
                 {better && <button type="button" className="linkbtn" onClick={() => setSel(s => ({ ...s, qty: String(better.qty) }))}>{t(`${better.qty} pieces cost ${money(better.total)}: take them instead`, `${better.qty} قطعة بسعر ${money(better.total)}، خذها بدلاً من ذلك`)}</button>}</div>}
               {p.tiers.length > 1 && priceOf(p, { ...sel, qty: String(p.tiers[p.tiers.length - 1][0]) }).unit < priceOf(p, { ...sel, qty: String(p.tiers[0][0]) }).unit - .0005 && <small className="muted">{t('Bigger runs cost less per piece.', 'كلما زادت الكمية قلّ سعر القطعة.')}</small>}
               </>}
+              {packTxt && <p className="pack-line">{packTxt}</p>}
             </div>
             </>}
 

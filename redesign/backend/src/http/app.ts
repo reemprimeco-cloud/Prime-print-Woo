@@ -1435,7 +1435,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const actor = await needProducts(c);
     const b = z.object({
       kind: z.enum(['simple', 'variable', 'digital']).optional(),
-      category: z.string().max(100).nullable().optional(), turnaround: z.number().int().min(0).max(120).optional(), /** a pre-order: the day it will be ready; null goes back to the working days */ readyOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d).nullable().optional(), /** pieces in one pack of a ready-made product, shown beside the price; null when it is a single item */ pack: z.number().int().min(2).max(10_000).nullable().optional(), designer: z.boolean().optional(), upload: z.boolean().optional(), later: z.boolean().optional(), allowArtwork: z.boolean().optional(), proof: z.boolean().optional(), inStock: z.boolean().optional(),
+      category: z.string().max(100).nullable().optional(), turnaround: z.number().int().min(0).max(120).optional(), /** a pre-order: the day it will be ready; null goes back to the working days */ readyOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d).nullable().optional(), /** pieces in one pack of a ready-made product, shown beside the price; null when it is a single item */ pack: z.number().int().min(2).max(10_000).nullable().optional(), packUnit: z.enum(['set', 'cup']).nullable().optional(), packIn: z.enum(['carton']).nullable().optional(), designer: z.boolean().optional(), upload: z.boolean().optional(), later: z.boolean().optional(), allowArtwork: z.boolean().optional(), proof: z.boolean().optional(), inStock: z.boolean().optional(),
       tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
       tiers: z.array(z.tuple([z.number().int().min(1).max(1_000_000), z.number().min(0).max(100_000)])).min(1).max(40).optional(),
       /** null removes the sale. A fixed sale price is for products with one price; a percentage works on every product. */
@@ -1459,7 +1459,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       }
       if (b.turnaround !== undefined) add('turnaround_days = $#', b.turnaround);
       // both live in pricing_config, and one UPDATE can set a column only once; null takes the setting away
-      const cfg = { ...(b.readyOn !== undefined ? { readyOn: b.readyOn } : {}), ...(b.pack !== undefined ? { pack: b.pack } : {}) };
+      const cfg = { ...(b.readyOn !== undefined ? { readyOn: b.readyOn } : {}), ...(b.pack !== undefined ? { pack: b.pack } : {}), ...(b.packUnit !== undefined ? { packUnit: b.packUnit } : {}), ...(b.packIn !== undefined ? { packIn: b.packIn } : {}) };
       if (Object.keys(cfg).length) add(`pricing_config = (coalesce(pricing_config, '{}'::jsonb) - '{${Object.keys(cfg).join(',')}}'::text[]) || jsonb_strip_nulls($#::jsonb)`, JSON.stringify(cfg));
       if (b.designer !== undefined) add('designer_enabled = $#', b.designer);
       if (b.upload !== undefined) add('upload_enabled = $#', b.upload);

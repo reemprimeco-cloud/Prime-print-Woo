@@ -1132,3 +1132,5 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
   .pdp.bench > .pdp-buy { grid-column: 3; grid-row: 1 / span 4; position: sticky; top: 88px; align-self: start; }
 }
 @media (min-width: 1500px) { .pdp.bench { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 340px; gap: 24px 40px; } }
+/* what one pack holds and costs, under the quantity */
+.pack-line { margin: 10px 0 0; font-weight: 600; }
