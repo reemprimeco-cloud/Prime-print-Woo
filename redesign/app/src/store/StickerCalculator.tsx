@@ -231,7 +231,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
         {!die && !(set_ && uv) && (
           <label className="check-row">
             <input type="checkbox" checked={i.extra} onChange={e => set({ extra: e.target.checked })} />
-            <span>{uv ? t('I need cutting', 'أحتاج إلى قص كل قطعة') : t('Add lamination', 'إضافة تغليف')}</span>
+            <span>{uv ? t('I need cutting', 'أحتاج إلى قص كل قطعة') : t('Add lamination (protection)', 'إضافة لامنيشن (حماية)')}</span>
           </label>
         )}
       </div>

@@ -49,7 +49,7 @@ export const GLOSSARY: Record<string, string> = {
   'Shape': 'الشكل',
   'Pages': 'عدد الصفحات',
   'Handle': 'المقبض',
-  'Lamination': 'التغليف الحراري',
+  'Lamination': 'لامنيشن (حماية)',
   'Material': 'الخامة',
   // option values
   'Matte 350gsm': 'مطفي 350 غم',

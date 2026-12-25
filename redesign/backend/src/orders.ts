@@ -170,7 +170,7 @@ export async function specOf(db: Db, l: OrderLineInput) {
   }
   if (typeof l.sticker?.background === 'boolean') spec.push({ group: { en: 'Background', ar: 'الخلفية' }, value: l.sticker.background ? { en: 'Print with the background', ar: 'طباعة التصميم مع الخلفية' } : { en: 'Print without the background', ar: 'طباعة التصميم بدون الخلفية' } });
   if (l.sticker?.cutting) spec.push({ group: { en: 'Cutting', ar: 'القص' }, value: { en: 'Cut each piece', ar: 'قص كل قطعة' } });
-  if (l.sticker?.lamination) spec.push({ group: { en: 'Lamination', ar: 'التغليف' }, value: { en: 'With lamination', ar: 'مع تغليف' } });
+  if (l.sticker?.lamination) spec.push({ group: { en: 'Lamination', ar: 'اللامنيشن' }, value: { en: 'With lamination', ar: 'مع لامنيشن (حماية)' } });
   if (l.stand) {
     const s = standSize(standLine(l.stand)), c = (v: number) => Math.round(v) / 10;
     spec.push({ group: { en: 'Finished size', ar: 'المقاس النهائي' }, value: { en: `${c(s.w)} × ${c(s.h)} cm`, ar: `${c(s.w)} × ${c(s.h)} سم` } }, { group: { en: 'Cut', ar: 'القص' }, value: l.stand.cut ? { en: 'Around the design', ar: 'على شكل التصميم' } : { en: 'Straight rectangle', ar: 'مستطيل' } });
