@@ -1,0 +1,17 @@
+# Prime Designer print service on the Synology NAS (Container Manager > Project).
+# Two values to fill in: BINDER_SECRET and PUBLIC_BASE_URL.
+services:
+  binder-render:
+    image: ghcr.io/reemprimeco-cloud/binder-render-service:latest
+    container_name: binder-render
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      BINDER_SECRET: "PASTE-SECRET-HERE"
+      PUBLIC_BASE_URL: "https://NAS-NAME.TAILNET.ts.net"
+      ALLOWED_IMAGE_HOSTS: "dudtnwgyghxafkbwgnol.supabase.co,primekw.net,www.primekw.net"
+      ALLOWED_CALLBACK_HOSTS: "primekw.net,www.primekw.net"
+      RENDER_CONCURRENCY: "1"
+      RENDER_MAX_QUEUE: "20"
+    mem_limit: 2g
