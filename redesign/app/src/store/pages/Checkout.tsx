@@ -547,7 +547,7 @@ export function ConfirmationPage() {
     { h: t('Order received', 'استلمنا طلبك'), p: connected && !paid ? t('Waiting for payment (test site).', 'بانتظار الدفع (موقع تجريبي).') : t('Paid and confirmed.', 'تم الدفع والتأكيد.'), done: true },
     ...(needsProof ? [{ h: t('Proof for your approval', 'بروفة لموافقتك'), p: t('On your order page, usually the same day. We email you when it is there.', 'في صفحة طلبك، غالباً في نفس اليوم، ونرسل لك إيميلاً عند جاهزيتها.') }] : []),
     { h: t('In production', 'قيد الإنتاج'), p: o.pickup ? t('We print your order and message you when it is ready to collect.', 'نطبع طلبك ونراسلك عندما يصبح جاهزاً للاستلام.') : t('We print your order, then our driver brings it to you. We message you when it is on the way.', 'نطبع طلبك ثم يوصله مندوبنا إليك، ونراسلك عندما يكون في الطريق.') },
-    { h: t('Completed', 'مكتمل'), p: t('We email you once you have it, and we would love your feedback.', 'نراسلك بالبريد بعد استلامك له، ويسعدنا سماع رأيك.') },
+    { h: t('Completed', 'مكتمل'), p: t('A day after you have it, we email you to ask how it went.', 'بعد يوم من استلامك له، نرسل لك بريداً نسألك فيه عن تجربتك.') },
   ], [t, o.pickup, needsProof, paid, digitalOrder]);
   return (
     <div className="wrap page narrow">

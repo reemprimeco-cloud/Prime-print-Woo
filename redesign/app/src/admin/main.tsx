@@ -1,10 +1,12 @@
 import { api } from '../shared/api';
 import QuotesPage from './pages/Quotes';
+import { AdminReviews } from '../shared/reviews/AdminReviews';
+import { reviewsApi } from '../shared/reviews/reviewsApi';
 import NewVersion from './NewVersion';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { FileQuestion, BarChart3, Bell, Home, Lock, Menu, Monitor, Moon, Package, Plug, Plus, Search, Settings, ShoppingCart, Sun, Tag, Users, X, Eye, EyeOff } from 'lucide-react';
+import { FileQuestion, BarChart3, Bell, Home, Lock, Menu, Monitor, Moon, Package, Plug, Plus, Search, Settings, ShoppingCart, Star, Sun, Tag, Users, X, Eye, EyeOff } from 'lucide-react';
 import '../shared/tokens.css';
 import './admin.css';
 import { LangProvider, useLang } from '../shared/i18n';
@@ -79,10 +81,13 @@ function Shell() {
   const pending = unseen;
   const [quotes, setQuotes] = useState(0);
   useEffect(() => { if (live && can('offers')) api.get<{ quotes: { state: string }[] }>('/staff/quotes').then(x => setQuotes(x.quotes.filter(q => q.state === 'open').length)).catch(() => undefined); }, [live, role]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [reviews, setReviews] = useState(0);
+  useEffect(() => { if (live && can('offers')) reviewsApi.adminList('pending').then(x => setReviews(x.counts.pending)).catch(() => undefined); }, [live, role]);   // eslint-disable-line react-hooks/exhaustive-deps
   const items = [
     { id: '', icon: <Home size={19} />, l: t('Home', 'الرئيسية') },
     { id: 'orders', icon: <ShoppingCart size={19} />, l: t('Orders', 'الطلبات'), n: pending },
     { id: 'quotes', icon: <FileQuestion size={19} />, l: t('Quotes', 'عروض الأسعار'), n: quotes },
+    { id: 'reviews', icon: <Star size={19} />, l: t('Reviews', 'التقييمات'), n: reviews },
     { id: 'products', icon: <Package size={19} />, l: t('Products', 'المنتجات') },
     { id: 'customers', icon: <Users size={19} />, l: t('Customers', 'العملاء') },
     { id: 'offers', icon: <Tag size={19} />, l: t('Offers & coupons', 'العروض والكوبونات') },
@@ -90,13 +95,14 @@ function Shell() {
     { id: 'integrations', icon: <Plug size={19} />, l: t('Integrations', 'الربط') },
     { id: 'settings', icon: <Settings size={19} />, l: t('Settings', 'الإعدادات') },
   ];
-  const need: Record<string, Parameters<typeof can>[0]> = { quotes: 'offers', products: 'products.edit', customers: 'customers', offers: 'offers', reports: 'reports', integrations: 'settings', settings: 'settings' };
+  const need: Record<string, Parameters<typeof can>[0]> = { quotes: 'offers', reviews: 'offers', products: 'products.edit', customers: 'customers', offers: 'offers', reports: 'reports', integrations: 'settings', settings: 'settings' };
   const navItems = items.filter(i => !need[i.id] || can(need[i.id]));
   const cur = r[0] ?? '';
   let page;
   switch (cur) {
     case 'orders': page = r[1] ? <OrderDetail id={+r[1]} /> : <OrdersPage />; break;
     case 'quotes': page = <QuotesPage onCount={setQuotes} />; break;
+    case 'reviews': page = <AdminReviews locale={lang} onPending={setReviews} />; break;
     case 'products': page = r[1] ? <ProductEditor id={r[1]} /> : <ProductsPage />; break;
     case 'customers': page = r[1] ? <CustomerProfile id={+r[1]} /> : <CustomersPage />; break;
     case 'offers': page = <OffersPage />; break;

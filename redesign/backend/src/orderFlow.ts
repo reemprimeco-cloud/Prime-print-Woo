@@ -23,14 +23,15 @@ async function event(db: Db, o: OrderRow, a: Actor, kind: string, extra: { from?
     [o.id, a.kind === 'staff' ? a.id : null, a.kind === 'customer' ? a.id ?? null : null, kind, extra.from ?? null, extra.to ?? null, extra.note ?? null, extra.data ? JSON.stringify(extra.data) : null]);
 }
 /** Queues a message for the customer. Sending is a separate job; this only records what must go out, in the customer's language. */
-async function notify(db: Db, o: OrderRow, template: string) {
+async function notify(db: Db, o: OrderRow, template: string, push = true) {
   const lang = o.customer_id ? (await db.query<{ language: 'ar' | 'en' }>('SELECT language FROM customers WHERE id = $1', [o.customer_id])).rows[0]?.language ?? 'ar' : 'ar';
   await db.query("INSERT INTO notifications (customer_id, order_id, channel, template, language) VALUES ($1,$2,$3,$4,$5)", [o.customer_id, o.id, o.whatsapp_optin ? 'whatsapp' : 'email', template, lang]);
+  if (!push) return;
   // and a push to the Prime iPhone app, when the order (or its customer) has a phone that allowed notifications
   const phone = (await db.query('SELECT 1 FROM push_devices d WHERE d.id IN (SELECT device_id FROM order_push_devices WHERE order_id = $1) OR ($2::bigint IS NOT NULL AND d.customer_id = $2) LIMIT 1', [o.id, o.customer_id])).rowCount;
   if (phone) await db.query("INSERT INTO notifications (customer_id, order_id, channel, template, language) VALUES ($1,$2,'push',$3,$4)", [o.customer_id, o.id, template, lang]);
 }
-// Prime Flow tells the customer when to pick up and when the driver is coming; the store only sends "your order is complete" with a feedback ask.
+// Prime Flow tells the customer when to pick up and when the driver is coming; the store only sends the review request, a day after the order is completed (see mailer.ts).
 const STAGE_MESSAGE: Partial<Record<Stage, string>> = { delivered: 'order_completed' };
 
 const isPaid = async (db: Db, o: OrderRow) =>
@@ -85,7 +86,7 @@ const PF_NOTE: Record<PrimeFlowStatus, string> = { ready_pickup: 'Prime Flow: re
 /**
  * Prime Flow says how far the job is. Any of these takes an order that is in production to Completed, once.
  * - ready_pickup / ready_delivery: the customer is told it is READY, not finished (they do not have it in their hands yet).
- * - done (collected or delivered): the thank-you with the feedback ask goes out, once.
+ * - done (collected or delivered): the review request is queued, once.
  * - closed (tidied off the board): nobody is told.
  * An order that is cancelled, back in Received, or was never sent to Prime Flow is left alone.
  */
@@ -193,6 +194,7 @@ async function handOverDownloads(db: Db, o: OrderRow, a: Actor): Promise<boolean
   if (o.delivery_method === 'digital' && o.stage === 'new') {
     await db.query("UPDATE orders SET stage = 'delivered' WHERE id = $1", [o.id]);
     await event(db, o, a, 'stage_changed', { from: o.stage, to: 'delivered', note: 'Download links issued' });
+    await notify(db, o, 'order_completed', false);   // the review request, a day later (the phone was just told about the file)
   }
   return true;
 }

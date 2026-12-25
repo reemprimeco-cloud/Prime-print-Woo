@@ -813,3 +813,51 @@ CREATE TABLE designs (
   updated_at          timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX designs_session_idx ON designs(session_token);
+
+-- ───────────── customer reviews ─────────────
+-- Asked for by email once the customer has the order; nothing is public before the owner approves it. Read and written by the server only:
+-- like every table of this schema, the anon and authenticated roles have no access to it at all.
+-- One row per completed order that was asked for a review.
+create table review_requests (
+  id              uuid primary key default gen_random_uuid(),
+  order_id        text        not null unique,          -- idempotency: one request per order
+  order_number    text        not null,
+  customer_name   text        not null,
+  customer_email  text        not null,
+  locale          text        not null default 'ar' check (locale in ('ar', 'en')),
+  products        jsonb       not null default '[]',    -- [{ "slug": "...", "nameAr": "...", "nameEn": "..." }]
+  token_hash      text        not null unique,          -- sha256 of the emailed token; the raw token is never stored
+  expires_at      timestamptz not null,
+  sent_at         timestamptz,
+  used_at         timestamptz,                          -- set once, when the review is submitted
+  created_at      timestamptz not null default now()
+);
+
+create table reviews (
+  id               uuid primary key default gen_random_uuid(),
+  request_id       uuid        not null unique references review_requests(id) on delete cascade,
+  order_id         text        not null,
+  rating           smallint    not null check (rating between 1 and 5),
+  tags             text[]      not null default '{}',
+  comment_original text,                                -- exactly what the customer wrote; never edited
+  comment_public   text,                                -- what the site shows (admin may fix typos / remove personal data)
+  display_name     text        not null,
+  product_slugs    text[]      not null default '{}',
+  products         jsonb       not null default '[]',
+  locale           text        not null default 'ar',
+  consent_publish  boolean     not null default false,  -- customer agreed to publication
+  status           text        not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  featured         boolean     not null default false,  -- shown in the homepage section
+  reject_reason    text,
+  moderated_by     text,
+  moderated_at     timestamptz,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  -- nothing is ever published without consent
+  constraint reviews_publish_needs_consent check (status <> 'approved' or consent_publish),
+  constraint reviews_featured_needs_approval check (not featured or status = 'approved')
+);
+
+create index reviews_status_created_idx on reviews (status, created_at desc);
+create index reviews_public_idx on reviews (created_at desc) where status = 'approved';
+create index reviews_product_slugs_idx on reviews using gin (product_slugs);

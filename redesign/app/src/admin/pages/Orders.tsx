@@ -497,7 +497,7 @@ function OrderView({ o }: { o: Order }) {
 
       <ConfirmModal open={finAsk !== null} onClose={() => { if (!finBusy) setFinAsk(null); }} busy={finBusy} tone="primary" cancelLabel={t('Not yet', 'ليس بعد')} busyLabel={t('Completing…', 'جارٍ الإكمال…')}
         title={t(`Mark ${o.number} completed?`, `تعليم ${o.number} كمكتمل؟`)} confirmLabel={t('Mark completed', 'تعليم كمكتمل')}
-        body={<p>{t('Do this once the customer has the order, picked up or delivered. The customer gets the “Your order is complete” email asking for their feedback.', 'افعل ذلك بعد أن يستلم العميل طلبه، سواء من المحل أو بالتوصيل. سيصل العميل بريد «اكتمل طلبك» يطلب رأيه.')}</p>}
+        body={<p>{t('Do this once the customer has the order, picked up or delivered. A day later the customer gets one email asking for a review.', 'افعل ذلك بعد أن يستلم العميل طلبه، سواء من المحل أو بالتوصيل. بعد يوم يصل العميل بريد واحد يطلب تقييمه.')}</p>}
         onConfirm={async () => { setFinBusy(true); const ok = await moveOrder(o.id, 'delivered'); setFinBusy(false); if (ok) { setFinAsk(null); notify(t(`${o.number} completed.`, `اكتمل ${o.number}.`)); } }} />
       <ConfirmModal open={askDel} onClose={() => setAskDel(false)} busy={delBusy} busyLabel={t('Deleting…', 'جارٍ الحذف…')} title={t(`Delete order ${o.number}?`, `حذف الطلب ${o.number}؟`)} confirmLabel={t('Delete order', 'حذف الطلب')}
         body={<p>{t('The order, its files, payments and history are removed. Orders with a payment are kept as accounting records: the server refuses unless this is the test site. To stop a real order, cancel it instead.', 'يُحذف الطلب وملفاته ومدفوعاته وسجله. الطلبات المدفوعة تُحفظ كسجلات محاسبية: يرفض الخادم الحذف إلا في الموقع التجريبي. لإيقاف طلب حقيقي ألغِه بدل حذفه.')}</p>}

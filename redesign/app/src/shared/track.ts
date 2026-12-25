@@ -68,7 +68,7 @@ function load() {
   (f as Fbq & { disablePushState?: boolean }).disablePushState = true;   // Meta's script also counts a page view whenever the address changes; trackPage already does, with an id the server copy shares
   const s = document.createElement('script'); s.async = true; s.src = 'https://connect.facebook.net/en_US/fbevents.js';
   document.head.appendChild(s);
-  f('init', pixelId); lastPage = here(); track('PageView');
+  f('init', pixelId); lastPage = here(); if (!secret()) track('PageView');
   const first = waiting; waiting = [];
   for (const w of first) track(w.event, w.data, w.id);
 }
@@ -108,8 +108,10 @@ export function track(event: string, data: Record<string, unknown> = {}, eventID
 }
 /** SPA page changes. The first PageView is sent by the pixel itself when it loads. */
 let lastPage = '';
+/** The page behind a review link: its address is the customer's one-time key, so it is never reported to Meta. */
+const secret = () => location.hash.startsWith('#/review/');
 const here = () => location.pathname + location.hash.split('?')[0];
-export const trackPage = () => { if (!loaded || !window.fbq || here() === lastPage) return; lastPage = here(); track('PageView'); };
+export const trackPage = () => { if (!loaded || !window.fbq || here() === lastPage || secret()) return; lastPage = here(); track('PageView'); };
 
 /** Sent with the order so the server can report the purchase to Meta. Only exists while measuring is on for this visitor. */
 export function trackingForOrder() {

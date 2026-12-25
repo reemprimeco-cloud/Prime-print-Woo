@@ -106,6 +106,7 @@ Disallow: /unsubscribe
 Disallow: /pf
 Disallow: /downloads
 Disallow: /payments
+Disallow: /api/
 
 Sitemap: ${SITE}/sitemap.xml
 `;

@@ -5,3 +5,4 @@ export { default as TrackPage } from './pages/Track';
 export { default as ReorderPage } from './pages/Reorder';
 export { default as PaymentResultPage } from './pages/PaymentResult';
 export { default as DownloadsPage } from './pages/Downloads';
+export { ReviewFormPage, ReviewsPage } from './pages/Reviews';

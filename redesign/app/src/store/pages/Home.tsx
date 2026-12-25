@@ -1,3 +1,4 @@
+import { HomeReviews } from '../reviewBlocks';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Check, Clock, FileUp, Palette, ShieldCheck, Truck } from 'lucide-react';
@@ -100,6 +101,8 @@ export default function HomePage() {
 
 
       <ClientLogos />
+
+      <HomeReviews />
 
       <section className="sec wrap">
         <Reveal className="cta">

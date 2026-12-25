@@ -37,6 +37,7 @@ export async function deleteOrder(pool: Pool, id: number, o: { testMode: boolean
   if (row.paid && !o.testMode && !row.is_test) throw new DeleteError('BLOCKED', 'This order has a payment. Cancel it and refund instead; paid orders are accounting records and are kept.');
   await removeOrderFiles(pool, [id], o.orderFiles, !row.paid);   // never paid: the customer may still have it in the cart, so their uploads stay for the 15 days every upload gets
   await pool.query('DELETE FROM notifications WHERE order_id = $1', [id]);
+  await pool.query('DELETE FROM review_requests WHERE order_id = $1', [String(id)]);   // and the review with it
   await pool.query('DELETE FROM orders WHERE id = $1', [id]);
   return { number: row.number };
 }
@@ -57,6 +58,7 @@ export async function eraseCustomer(pool: Pool, email: string, o: { orderFiles?:
     await removeOrderFiles(pool, ids, o.orderFiles);
     await pool.query("UPDATE orders SET contact_name = 'Deleted customer', contact_phone = NULL, guest_email = 'erased-' || id || '@erased.invalid', customer_id = NULL, address_snapshot = NULL, customer_note = NULL, company_name = NULL, tax_number = NULL, gift_name = NULL, gift_phone = NULL, gift_note = NULL, tracking = NULL WHERE id = ANY($1)", [ids]);
     await pool.query('DELETE FROM notifications WHERE order_id = ANY($1)', [ids]);
+    await pool.query('DELETE FROM review_requests WHERE order_id = ANY($1)', [ids.map(String)]);   // name, email and their review
   }
   await pool.query('DELETE FROM quote_requests WHERE lower(email) = lower($1) OR customer_id = $2', [email, account?.id ?? null]);   // name, phone, email and what they asked for; a paid one lives on as its order
   if (account) await pool.query('DELETE FROM customers WHERE id = $1', [account.id]);

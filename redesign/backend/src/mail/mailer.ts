@@ -6,6 +6,7 @@ import { loginCodeMail, orderMail, staffOrderMail, type Lang, type Mail } from '
 import { buildInvoicePdf, loadInvoiceData } from '../invoice/pdf.ts';
 import type { FileStore } from '../storage.ts';
 import { ARTWORK_STATE } from '../artworkNeed.ts';
+import { completedOrder, requestReviewForOrder, REVIEW_DELAY } from '../reviews.ts';
 
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;   // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -108,10 +109,20 @@ export function createMailer(o: { settings: Settings; siteUrl: string; pool: Poo
         `SELECT n.id, n.template, n.order_id, n.language, o.number,
                 (n.template = 'payment_received' OR (n.template = 'download_ready' AND NOT EXISTS (SELECT 1 FROM notifications x WHERE x.order_id = n.order_id AND x.template = 'payment_received'))) AS first, o.access_token AS token, o.contact_name AS name, coalesce(o.guest_email::text, c.email::text) AS email
            FROM notifications n JOIN orders o ON o.id = n.order_id LEFT JOIN customers c ON c.id = o.customer_id
-          WHERE n.status = 'queued' AND n.channel IN ('email', 'whatsapp') ORDER BY n.id LIMIT $1`, [limit])).rows;
+          WHERE n.status = 'queued' AND n.channel IN ('email', 'whatsapp') AND (n.template <> 'order_completed' OR n.created_at < now() - $2::interval) ORDER BY n.id LIMIT $1`, [limit, REVIEW_DELAY])).rows;
       let sent = 0, failed = 0;
       for (const r of rows) {
         if (!(await claimNotification(o.pool, r.id))) continue;
+        if (r.template === 'order_completed') {   // the thank-you is the review request, a day later; one per order
+          let ref = '';
+          try {
+            const order = await completedOrder(o.pool, r.order_id, r.language);
+            const x = order ? await requestReviewForOrder({ db: o.pool, siteUrl: o.siteUrl, logoUrl: `cid:${LOGO_CID}`, send: async (to, m) => { ref = await send(to, m); } }, order) : { sent: false, reason: 'no_email' };
+            if (x.reason === 'no_email') throw new Error('no email address');
+            await o.pool.query("UPDATE notifications SET status = 'sent', channel = 'email', provider_ref = nullif($2, ''), error = $3 WHERE id = $1", [r.id, ref, x.sent ? null : 'already asked']); if (x.sent) sent++;
+          } catch (e) { await o.pool.query("UPDATE notifications SET status = 'failed', error = $2 WHERE id = $1", [r.id, (e instanceof Error ? e.message : 'failed').slice(0, 300)]); failed++; }
+          continue;
+        }
         const copies = r.template === 'download_ready' ? await digitalCopies(r.order_id) : [];
         const needsFile = r.template === 'payment_received' && !!(await o.pool.query(`SELECT 1 FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 AND (${ARTWORK_STATE}) = 'later' LIMIT 1`, [r.order_id])).rowCount;
         const mail = r.email ? orderMail(r.template, r.language, o.siteUrl, { number: r.number, token: r.token, name: r.name, copies: copies.map(x => x.filename), needsFile }) : null;

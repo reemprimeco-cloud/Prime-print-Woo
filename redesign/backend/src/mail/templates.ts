@@ -47,9 +47,7 @@ const ORDER: Record<string, { en: [string, string]; ar: [string, string] }> = {
   order_ready_delivery: { en: ['Your order is ready for delivery', 'Your order is printed and will be on its way to you. Please keep your phone close.'], ar: ['طلبك جاهز للتوصيل', 'طلبك مطبوع وسيصلك قريباً. يرجى إبقاء هاتفك قريباً.'] },
   order_out_for_delivery: { en: ['Your order is out for delivery', 'Our driver is on the way. Please keep your phone close.'], ar: ['طلبك خرج للتوصيل', 'المندوب في الطريق إليك. يرجى إبقاء هاتفك قريباً.'] },
   order_delivered: { en: ['Your order was delivered', 'Thank you for choosing Prime Printing. We hope you love it.'], ar: ['تم تسليم طلبك', 'شكراً لاختيارك برايم للطباعة. نتمنى أن ينال إعجابك.'] },
-  order_completed: { en: ['Your order is complete', 'Thank you for choosing Prime Printing. How did we do? Your feedback matters to us and takes less than a minute.'], ar: ['اكتمل طلبك', 'شكراً لاختيارك برايم للطباعة. ما رأيك بتجربتك معنا؟ رأيك يهمّنا ولن يستغرق أكثر من دقيقة.'] },
 };
-const SHOP_WA = '96565068000';
 export const ORDER_TEMPLATES = Object.keys(ORDER);
 
 export function orderMail(template: string, lang: Lang, siteUrl: string, o: { number: string; token: string; name: string; /** download_ready: the names of the files attached to this email */ copies?: string[]; /** the shop still waits for the design file */ needsFile?: boolean }): Mail | null {
@@ -58,18 +56,14 @@ export function orderMail(template: string, lang: Lang, siteUrl: string, o: { nu
   const file = template === 'download_ready';
   const url = `${siteUrl}/#/${file ? 'downloads' : 'track'}/${encodeURIComponent(o.number)}/${encodeURIComponent(o.token)}`;
   const card = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 4px;background:${PAPER};border-radius:14px"><tr><td style="padding:14px 18px;text-align:${ar ? 'right' : 'left'}"><span style="color:${MUTED};font-size:12.5px;letter-spacing:.4px">${ar ? 'رقم الطلب' : 'ORDER NUMBER'}</span><br><b dir="ltr" style="font-size:19px;letter-spacing:.5px">${esc(o.number)}</b></td></tr></table>`;
-  const done = template === 'order_completed';
-  const feedback = `https://wa.me/${SHOP_WA}?text=${encodeURIComponent(ar ? `رأيي في الطلب ${o.number}: ` : `My feedback on order ${o.number}: `)}`;
   const copy = o.copies?.length ? (ar ? 'أرفقنا نسخة من الملف بهذا البريد أيضاً. ' : 'A copy is attached to this email too. ') : '';
   const track = file
     ? p(ar ? `${copy}يمكنك كذلك تسجيل الدخول إلى حسابك بنفس البريد لتجد ملفك ضمن طلباتك.` : `${copy}You can also log in to your account with this email to find your file under your orders.`)
-    : done
-    ? p(ar ? 'اضغط الزر أدناه وأرسل لنا رأيك على واتساب. يمكنك أيضاً الرد على هذا البريد.' : 'Tap the button below to send us your feedback on WhatsApp, or simply reply to this email.')
     : o.needsFile
     ? p(ar ? '<b>بقي ملف التصميم:</b> ارفعه من صفحة طلبك بالزر أدناه، وتبدأ الطباعة بعد وصوله.' : '<b>We still need your design file:</b> upload it on your order page with the button below. Printing starts once it arrives.')
     : p(ar ? 'لمتابعة طلبك في أي وقت اضغط الزر أدناه.' : 'To follow your order at any time, tap the button below.');
   const body = (ar ? `<p style="margin:0 0 12px">مرحباً ${esc(o.name || '')}،</p>` : `<p style="margin:0 0 12px">Hello ${esc(o.name || '')},</p>`) + p(esc(line)) + card + `<div style="height:8px"></div>` + track;
-  return { subject: `${title} · ${o.number}`, html: shell(lang, siteUrl, title, body, done ? { label: ar ? 'شاركنا رأيك' : 'Share your feedback', url: feedback } : { label: file ? (ar ? 'تحميل الملف' : 'Download your file') : ar ? 'تتبّع طلبك' : 'Track your order', url }, { app: true }), text: `${title}\n${line}\n${ar ? 'رقم الطلب' : 'Order'}: ${o.number}\n${done ? `${ar ? 'شاركنا رأيك' : 'Share your feedback'}: ${feedback}` : `${file ? (ar ? 'تحميل الملف' : 'Download your file') : ar ? 'لمتابعة الطلب' : 'Track your order'}: ${url}`}\n${ar ? 'حمّل التطبيق' : 'Get the app'}: ${APP_URL}` };
+  return { subject: `${title} · ${o.number}`, html: shell(lang, siteUrl, title, body, { label: file ? (ar ? 'تحميل الملف' : 'Download your file') : ar ? 'تتبّع طلبك' : 'Track your order', url }, { app: true }), text: `${title}\n${line}\n${ar ? 'رقم الطلب' : 'Order'}: ${o.number}\n${file ? (ar ? 'تحميل الملف' : 'Download your file') : ar ? 'لمتابعة الطلب' : 'Track your order'}: ${url}\n${ar ? 'حمّل التطبيق' : 'Get the app'}: ${APP_URL}` };
 }
 
 /** Quotes: "we got your request" and "your price is ready". */

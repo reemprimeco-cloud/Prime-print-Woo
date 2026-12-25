@@ -1,3 +1,4 @@
+import { ProductReviews } from '../reviewBlocks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { UPLOAD_MAX_MB, limitLabel, shrinkToHeight, sizeLabel } from '../uploadArtwork';
 import { beginUpload, UploadBar } from '../uploads';
@@ -495,6 +496,8 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           <Rich text={tx(p.desc)} />
         </section>
       )}
+
+      <ProductReviews slug={p.slug} />
 
       <div className="buybar only-m">
         <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <>{price.total < price.was && <s className="num was">{money(price.was, { bare: true })}</s>}<Price value={price.total} className="bb-price" /></>}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>

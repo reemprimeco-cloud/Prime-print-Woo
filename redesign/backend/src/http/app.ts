@@ -59,6 +59,7 @@ import { CAL_MONTHS } from '../print/photoCal.ts';
 import { preparePaperCupFiles } from '../paperCupPrep.ts';
 import { prepareBoxFiles } from '../boxPrep.ts';
 import { UvTiffError } from '../uvTiff.ts';
+import { adminReviews, moderateReview, publicReviews, reviewForm, ReviewError, submitReview } from '../reviews.ts';
 import { PdfError } from '../pdfRaster.ts';
 import { CardError } from '../print/cardSheet.ts';
 import { alertNewOrder, pushToStaff, validPushEndpoint, vapidKeys } from '../webPush.ts';
@@ -211,6 +212,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       const status = e.code === 'NOT_FOUND' ? 404 : e.code === 'FORBIDDEN' ? 403 : ['STALE_STAGE', 'ALREADY_FINAL', 'BAD_TRANSITION'].includes(e.code) ? 409 : 422;
       return c.json({ error: e.code, message: e.message }, status);
     }
+    if (e instanceof ReviewError) return c.json({ error: e.code, message: 'This review could not be processed' }, e.status);
     if (e instanceof AddressError) return c.json({ error: e.code, message: e.message }, e.code === 'NOT_FOUND' ? 404 : 400);
     if (e instanceof DeleteError) return c.json({ error: e.code, message: e.message }, e.code === 'NOT_FOUND' ? 404 : 409);
     if (e instanceof AuthError) return c.json({ error: e.code, message: e.message }, e.code === 'RATE_LIMIT' ? 429 : 401);
@@ -786,6 +788,15 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json({ ok: true, mailed });
   });
   app.post('/staff/quotes/:id/decline', async c => { await needQuotes(c); return c.json({ ok: await declineQuote(pool, Number(c.req.param('id'))) }); });
+
+  // ───────────── reviews: asked for by email after the order, approved by the owner, then public ─────────────
+  const reviewBody = async (c: Context) => { const s = await c.req.text(); if (s.length > 10_000) throw new ReviewError(400, 'too_long'); const b = JSON.parse(s) as unknown; if (!b || typeof b !== 'object') throw new ReviewError(400, 'bad_request'); return b as Record<string, unknown>; };
+  const needReviews = async (c: Context) => { const s = await requireStaff(c); if (!can(s.actor.role, 'offers')) throw new FlowError('FORBIDDEN', 'Only the owner approves reviews'); return s; };
+  app.get('/api/reviews/form', async c => limited(c, 'review-form', 30) ? tooMany(c) : c.json(await reviewForm(pool, c.req.header('x-review-token') ?? '')));
+  app.post('/api/reviews/submit', async c => limited(c, 'review', 8) ? tooMany(c) : c.json(await submitReview(pool, await reviewBody(c))));
+  app.get('/api/reviews/public', async c => { if (limited(c, 'reviews', 120)) return tooMany(c); const r = await publicReviews(pool, c.req.query()); c.header('Cache-Control', 'public, max-age=300'); return c.json(r); });
+  app.get('/api/admin/reviews', async c => { await needReviews(c); return c.json(await adminReviews(pool, c.req.query('status'))); });
+  app.patch('/api/admin/reviews/:id', async c => { const s = await needReviews(c); return c.json(await moderateReview(pool, c.req.param('id'), await reviewBody(c), s.name)); });
 
   /** The delivery pin as address fields. Nothing about the customer is sent to the map service, only the point. */
   app.get('/geo/reverse', async c => {

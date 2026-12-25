@@ -35,7 +35,7 @@ const open = <T,>(f: () => Promise<T>) => (): Promise<T> => f().catch(() => new 
 }), 800); }));
 type Later = Awaited<ReturnType<typeof later>>;
 const page = <K extends keyof Later>(k: K) => lazy(open(() => later().then(m => ({ default: m[k] }))));
-const CartPage = page('CartPage'), CheckoutPage = page('CheckoutPage'), ConfirmationPage = page('ConfirmationPage'), AccountPage = page('AccountPage'), TrackPage = page('TrackPage'), ReorderPage = page('ReorderPage'), PaymentResultPage = page('PaymentResultPage'), DownloadsPage = page('DownloadsPage');
+const CartPage = page('CartPage'), CheckoutPage = page('CheckoutPage'), ConfirmationPage = page('ConfirmationPage'), AccountPage = page('AccountPage'), TrackPage = page('TrackPage'), ReorderPage = page('ReorderPage'), PaymentResultPage = page('PaymentResultPage'), DownloadsPage = page('DownloadsPage'), ReviewFormPage = page('ReviewFormPage'), ReviewsPage = page('ReviewsPage');
 if (connected) dropBase();
 
 function Router() {
@@ -70,6 +70,8 @@ function Router() {
     case 'about': page = <AboutPage />; break;
     case 'contact': page = <ContactPage />; break;
     case 'faq': page = <FaqPage />; break;
+    case 'review': page = <ReviewFormPage token={r[1] ?? ''} />; break;
+    case 'reviews': page = <ReviewsPage />; break;
     case 'designer': page = <DesignerPage />; break;
     case 'quote': page = <QuotePage token={r[1] ?? ''} key={r[1]} />; break;
     case 'terms': case 'delivery': case 'privacy': case 'artwork': page = <PolicyPage id={r[0]} key={r[0]} />; break;

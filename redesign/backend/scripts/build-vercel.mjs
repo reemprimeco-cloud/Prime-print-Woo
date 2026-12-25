@@ -80,7 +80,7 @@ writeFileSync(join(out, 'config.json'), JSON.stringify({
     { src: '^/admin$', status: 308, headers: { Location: '/admin/' } },
     { src: '^/admin/$', dest: '/admin/index.html' },
     { handle: 'filesystem' },
-    { src: '^/(job|feeds|robots.txt|sitemap.xml|pf|unsubscribe|visit|contact|saved-cart|app|designer-api|client-logos|uploads|quickbooks|products|categories|photo|price|quotes|geo|orders|auth|me|staff|test|health|config|payments|downloads|marketing|internal|product|product-category|ar|shop|cart|checkout|my-account|my-account-2|privacy-policy|terms-conditions|terms-conditions-2|contact-us|about-us-2|our-profile|logo-design|design-editor|image-lab|home|home-2|enquiry-cart)(/.*)?$', dest: '/api' },
+    { src: '^/(api|job|feeds|robots.txt|sitemap.xml|pf|unsubscribe|visit|contact|saved-cart|app|designer-api|client-logos|uploads|quickbooks|products|categories|photo|price|quotes|geo|orders|auth|me|staff|test|health|config|payments|downloads|marketing|internal|product|product-category|ar|shop|cart|checkout|my-account|my-account-2|privacy-policy|terms-conditions|terms-conditions-2|contact-us|about-us-2|our-profile|logo-design|design-editor|image-lab|home|home-2|enquiry-cart)(/.*)?$', dest: '/api' },
   ],
 }, null, 2));
 console.log('Build output ready at', out);
