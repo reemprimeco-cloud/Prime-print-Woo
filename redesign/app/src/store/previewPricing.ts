@@ -56,10 +56,10 @@ export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
     const total = kwd(Math.max(raw, SELL.paper.minOrder));
     return { ok: true, total, unit: total / i.qty, d: { minApplied: raw < SELL.paper.minOrder, sheets: n.sheets, sheetPrice: set ? kwd(sum / n.sheets) : price, sheetSum: kwd(sum), lamination: kwd(lam) } };
   }
-  const { big, small, base } = n.pp!, k = SELL.pp;
+  const { big, small } = n.pp!, k = SELL.pp, base = set ? n.pp!.base : Math.max(n.pp!.base, i.qty * k.minPiece);
   const lam = !i.extra ? 0 : set ? big * k.setLaminationBig + small * k.setLamination : big * k.laminationBig + small * k.lamination, raw = base + lam;
   const total = Math.max(k.minOrder, kwd(Math.round(raw * 100) / 100));
-  return { ok: true, total, unit: total / i.qty, d: { sheets: n.sheets, big, small, minApplied: raw < k.minOrder, baseCost: kwd(base), lamination: kwd(lam), large: i.qty > k.largeOrderQty } };
+  return { ok: true, total, unit: total / i.qty, d: { sheets: n.sheets, big, small, level: base > n.pp!.base, minApplied: raw < k.minOrder, baseCost: kwd(base), lamination: kwd(lam), large: i.qty > k.largeOrderQty } };
 }
 
 /** The most sheets that cost the same as `qty` of them (the free places on the printing sheet, or the film already paid for). */

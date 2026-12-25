@@ -264,7 +264,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
             : set_ ? <>{t(`One printing sheet fits ${nest.slots} × ${set_}`, `شيت الطباعة يتسع لـ ${nest.slots} × ${set_}`)} · <b className="num">{nest.sheets}</b> {t(nest.sheets === 1 ? 'printing sheet' : 'printing sheets', 'شيت طباعة')} <span className="muted">({nest.sheetW} × {nest.sheetH} {t('cm', 'سم')})</span></>
             : <><b className="num">{nest.slots}</b> {t('per sheet', 'في الشيت')} · <b className="num">{nest.sheets}</b> {nest.sheets === 1 ? t('sheet', 'شيت') : t('sheets', 'شيتات')} <span className="muted">({t(`usable area ${nest.sheetW} × ${nest.sheetH} cm`, `منطقة الطباعة ${nest.sheetW} × ${nest.sheetH} سم`)})</span></>}
         </p>
-        {!!nest.pp?.big && <small className="muted">{t('We moved you to the large sheet: it costs less for this size and quantity.', 'نقلناك إلى الشيت الكبير لأنه أوفر لهذا المقاس وهذه الكمية.')}</small>}
+        {!!nest.pp?.big && !d.level && <small className="muted">{t('We moved you to the large sheet: it costs less for this size and quantity.', 'نقلناك إلى الشيت الكبير لأنه أوفر لهذا المقاس وهذه الكمية.')}</small>}
         {nest.rotated && !set_ && <small className="muted">{t('Turned 90° because more of them fit on the sheet.', 'مُدارة 90° ليتسع الشيت لعدد أكبر.')}</small>}
         {nest.kind === 'sheet' && nest.sheets > 1 && <small className="muted">{t('Showing the first sheet. The rest are laid out the same way.', 'نعرض الشيت الأول، وباقي الشيتات بنفس التوزيع.')}</small>}
         {nest.kind === 'roll' && nest.sheetH > nest.sheetW * 3 && <small className="muted">{t('Showing the start of the roll.', 'نعرض بداية الرول.')}</small>}

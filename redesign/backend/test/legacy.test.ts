@@ -33,10 +33,11 @@ test('paper stickers match the old calculator (size × quantity × lamination), 
 });
 test('PP stickers: one small sheet is the minimum order; a bigger order goes on the large sheet and never costs more than before, and more pieces never cost less', () => {
   const at = (w: number, h: number, qty: number, lamination = false) => priceLine(prod('pp_sticker'), { productId: 1, qty, sticker: { w, h, lamination } }); let same = 0, less = 0;
-  for (const x of gold.pp as Row[]) if (x.r.pieces_per_sheet >= 1) { const t = at(x.w, x.h, x.qty, !!x.lam).total, old = Number(x.r.total); assert.ok(t <= old, `${x.w}x${x.h} ${x.qty}: ${t} > ${old}`); if (x.r.sheets === 1) assert.equal(t, 5); if (t === old) same++; else less++; }
+  for (const x of gold.pp as Row[]) if (x.r.pieces_per_sheet >= 1) { const t = at(x.w, x.h, x.qty, !!x.lam).total, old = Number(x.r.total); assert.ok(t <= Math.max(old, x.qty * 0.05 + (x.lam ? 0.96 * x.r.sheets : 0)) + 0.01, `${x.w}x${x.h} ${x.qty}: ${t} > ${old}`); if (x.r.sheets === 1 && x.qty <= 80) assert.equal(t, 5); if (t === old) same++; else less++; }
   assert.ok(same > 50 && less > 50, `${same} ${less}`);
   for (const [w, h] of [[10, 10], [25, 25], [21, 29.7], [60, 90]]) for (const lam of [false, true]) { let last = 0; for (let q = 1; q < 700; q++) { const t = at(w, h, q, lam).total; if (!lam) assert.ok(t >= last, `${w}x${h} ${q}`); last = t; } }
   assert.deepEqual([at(25, 25, 3), at(25, 25, 4), at(25, 25, 99), at(25, 25, 100), at(60, 90, 1)].map(l => [l.total, l.detail!.bigSheets, l.detail!.smallSheets]), [[5, 0, 1], [5, 1, 0], [29.55, 8, 1], [30.61, 9, 0], [5, 1, 0]]);
+  assert.deepEqual([at(5, 5, 100), at(5, 5, 500), at(5, 5, 1000), at(6, 6, 1000), at(10, 10, 500)].map(l => l.total), [5, 25, 50, 50, 26.15]);   // never under 50 fils each (Reem, December 2026)
   assert.throws(() => at(90, 120, 1));
 });
 test('UV DTF matches the live calculator, with and without cutting', () => {

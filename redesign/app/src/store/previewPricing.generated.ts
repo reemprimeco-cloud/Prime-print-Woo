@@ -37,6 +37,7 @@ export const SELL = {
     "laminationBig": 0.96,
     "setLamination": 0.256,
     "setLaminationBig": 0.768,
+    "minPiece": 0.05,
     "minOrder": 5,
     "largeOrderQty": 1000
   },

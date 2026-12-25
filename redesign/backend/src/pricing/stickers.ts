@@ -24,9 +24,10 @@ export const PAPER_STICKER: PaperStickerConfig = {
 };
 export type PpStickerConfig = {
   /** lamination of one small and one large cutter sheet, for single stickers and for ready sheets */ lamination: number; laminationBig: number; setLamination: number; setLaminationBig: number;
+  /** the least one single sticker costs, whatever the quantity, before lamination */ minPiece: number;
   /** the least an order costs */ minOrder: number; largeOrderQty: number;
 };
-export const PP_STICKER: PpStickerConfig = { lamination: 0.32, laminationBig: 0.96, setLamination: 0.256, setLaminationBig: 0.768, minOrder: 5, largeOrderQty: 1000 };
+export const PP_STICKER: PpStickerConfig = { lamination: 0.32, laminationBig: 0.96, setLamination: 0.256, setLaminationBig: 0.768, minPiece: 0.05, minOrder: 5, largeOrderQty: 1000 };
 /** The shop's TX-3100 calculator (KWD): PP and lamination by the metre of roll, ink by the cutter sheet, two minutes of cutting. Costs: never sent to the browser. */
 export const PP_COST = { materialPerM: 0.53, laminationPerM: 0.32, inkPerSheet: 0.65, cutMinutes: 2, cutPerHour: 465 / (26 * 8), markup: { piece: 1.5, set: 1 } };
 export const ppSell = (kind: 'piece' | 'set', metres: number, k = PP_COST) => ({
@@ -77,7 +78,7 @@ export function pricePaperSticker(p: CatalogProduct, input: LineInput): PricedLi
 export function pricePpSticker(p: CatalogProduct, input: LineInput): PricedLine {
   const c = cfg(p, PP_STICKER), i = inputs(input, 'pp_sticker'), set = !!input.sticker?.set, n = nestPp(i.w, i.h, i.qty, set ? PP_SET_RATES : PP_RATES);
   if (!n.pp) throw new PricingError('BAD_SIZE', 'That size is bigger than our largest sheet (80 × 109 cm to print). Try a smaller sticker, or ask for a custom quote.', 'size');
-  const { big, small, base } = n.pp, pieces = n.slots, sheets = big + small;
+  const { big, small } = n.pp, base = set ? n.pp.base : Math.max(n.pp.base, i.qty * c.minPiece), pieces = n.slots, sheets = big + small;
   const lamination = !i.lamination ? 0 : set ? big * c.setLaminationBig + small * c.setLamination : big * c.laminationBig + small * c.lamination, raw = base + lamination;
   const total = Math.max(c.minOrder, kwd(Math.round(raw * 100) / 100));   // to 10 fils, like the calculator
   // Above the reference's "large order" size the live site shows a notice, not a block: same here.
