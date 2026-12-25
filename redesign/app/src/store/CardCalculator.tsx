@@ -1,3 +1,4 @@
+import NumberInput from '../shared/NumberInput';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Info, Layers, Ruler } from 'lucide-react';
 import { useLang, useMoney } from '../shared/i18n';
@@ -56,7 +57,7 @@ export default function CardCalculator({ card, onChange, initial }: { card: Card
         <div className="bag-qty">
           <label className={`bag-num big ${r.ok ? '' : 'bad'}`} htmlFor="card-q"><span className="sr">{t('Number of pieces', 'عدد القطع')}</span>
             <span className="bag-num-in" dir="ltr"><button type="button" onClick={() => set({ qty: Math.max(card.minQty, (i.qty || 0) - 10) })} aria-label="−10">−</button>
-              <input id="card-q" type="number" inputMode="numeric" min={card.minQty} max={max} value={Number.isFinite(i.qty) ? i.qty : ''} onChange={e => set({ qty: parseInt(e.target.value, 10) })} aria-invalid={!r.ok} />
+              <NumberInput id="card-q" keep inputMode="numeric" min={card.minQty} max={max} value={Number.isFinite(i.qty) ? i.qty : ''} onChange={e => set({ qty: parseInt(e.target.value, 10) })} aria-invalid={!r.ok} />
               <button type="button" onClick={() => set({ qty: Math.max(card.minQty, (i.qty || 0) + 10) })} aria-label="+10">+</button></span></label>
           <div className="qchips">{chips.map(q => <button key={q} type="button" className={i.qty === q ? 'chip on' : 'chip'} onClick={() => set({ qty: q })}><span className="num">{q}</span></button>)}</div>
         </div>

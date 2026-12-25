@@ -1,3 +1,4 @@
+import NumberInput from '../../shared/NumberInput';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, FileText, Pencil, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { api, ApiError } from '../../shared/api';
@@ -61,7 +62,7 @@ function Editor({ row, onChange }: { row: Row; onChange: (e: Row['edit']) => voi
       <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div>
         <div className="bag-num big"><span className="bag-num-in" dir="ltr">
           <button type="button" onClick={() => setQty(from.qty - 1)} aria-label={t('One less', 'إنقاص واحد')}>−</button>
-          <input type="number" inputMode="numeric" min={1} value={from.qty} aria-label={t('Quantity', 'الكمية')} onChange={e => setQty(parseInt(e.target.value, 10))} />
+          <NumberInput keep inputMode="numeric" min={1} value={from.qty} aria-label={t('Quantity', 'الكمية')} onChange={e => setQty(parseInt(e.target.value, 10))} />
           <button type="button" onClick={() => setQty(from.qty + 1)} aria-label={t('One more', 'زيادة واحد')}>+</button></span></div>
       </div>);
   }

@@ -9,7 +9,7 @@ export const TRACE_PX = 400;         // the longest side of the copy that is rea
 export type Trace = { points: P[]; box: { x: number; y: number; w: number; h: number } };   // mm: the outline and the picture's place, inside a card of w x h
 
 /** Exact distance (px) from every pixel to the nearest pixel where `on` is 1. */
-function distance(on: Uint8Array, w: number, h: number): Float32Array {
+export function distance(on: Uint8Array, w: number, h: number): Float32Array {
   const INF = 1e12, f = new Float64Array(w * h); for (let i = 0; i < f.length; i++) f[i] = on[i] ? 0 : INF;
   const n = Math.max(w, h), g = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
   const line = (at: number, step: number, len: number) => {
@@ -29,7 +29,7 @@ function distance(on: Uint8Array, w: number, h: number): Float32Array {
 }
 
 /** Closed outlines where the field crosses zero (positive inside), as smooth points. */
-function outlines(f: Float32Array, w: number, h: number): P[][] {
+export function outlines(f: Float32Array, w: number, h: number): P[][] {
   const next = new Map<number, [number, P]>(), id = (x: number, y: number, vertical: boolean) => (y * w + x) * 2 + (vertical ? 1 : 0);
   const cross = (a: number, b: number) => a / (a - b);
   for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
@@ -52,10 +52,10 @@ function outlines(f: Float32Array, w: number, h: number): P[][] {
   }
   return out;
 }
-const area = (p: P[]) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
+export const area = (p: P[]) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
 
 /** Fewer points, never more than `eps` off the line. */
-function simplify(p: P[], eps: number): P[] {
+export function simplify(p: P[], eps: number): P[] {
   const keep = new Uint8Array(p.length), half = Math.floor(p.length / 2); keep[0] = keep[half] = 1;
   const walk = (a: number, b: number) => {
     const A = p[a], B = p[b % p.length], dx = B[0] - A[0], dy = B[1] - A[1], len = Math.hypot(dx, dy) || 1e-9; let far = 0, at = -1;
@@ -67,7 +67,7 @@ function simplify(p: P[], eps: number): P[] {
 }
 
 /** Averages each point with its neighbours where that hardly moves it: the steps of the pixels go, real corners stay. */
-function evened(p: P[], reach = 4, most = 0.75): P[] {
+export function evened(p: P[], reach = 4, most = 0.75): P[] {
   const n = p.length; if (n < 4 * reach) return p;
   return p.map((q, i) => { let x = 0, y = 0; for (let k = -reach; k <= reach; k++) { const a = p[(i + k + n) % n]; x += a[0]; y += a[1]; } x /= 2 * reach + 1; y /= 2 * reach + 1; return Math.hypot(x - q[0], y - q[1]) <= most ? [x, y] : q; });
 }

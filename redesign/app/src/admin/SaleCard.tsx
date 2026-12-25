@@ -1,3 +1,4 @@
+import NumberInput from '../shared/NumberInput';
 import { useLang, useMoney } from '../shared/i18n';
 import type { Product } from '../shared/data';
 import { kuwaitToday, salePercent, salePrice, saleRunning, type Sale } from '../../../backend/src/pricing/sale.ts';
@@ -22,7 +23,7 @@ export default function SaleCard({ product, normal, single, onChange }: { produc
       {s && <div className="form" style={{ marginTop: 14 }}>
         {single && <Field label={t('Discount type', 'نوع الخصم')} wide>
           <div className="seg-sm">{([['percent', t('Percentage', 'نسبة مئوية')], ['fixed', t('Sale price', 'سعر العرض')]] as const).map(([k, l]) => <button key={k} type="button" className={s.kind === k ? 'on' : ''} aria-pressed={s.kind === k} onClick={() => set({ kind: k, value: k === 'percent' ? Math.min(95, pct || 20) : salePrice({ ...s, endsOn: null }, normal, true) })}>{l}</button>)}</div></Field>}
-        <Field label={s.kind === 'percent' ? t('Percent off', 'نسبة الخصم %') : t('Sale price (KWD)', 'سعر العرض (د.ك)')}><input className="inp num" type="number" min={0} max={s.kind === 'percent' ? 95 : undefined} step={s.kind === 'percent' ? 1 : 0.001} value={s.value || ''} onChange={e => { const n = Math.max(0, +e.target.value || 0); set({ value: s.kind === 'percent' ? Math.min(95, n) : n }); }} /></Field>
+        <Field label={s.kind === 'percent' ? t('Percent off', 'نسبة الخصم %') : t('Sale price (KWD)', 'سعر العرض (د.ك)')}><NumberInput className="inp num" min={0} max={s.kind === 'percent' ? 95 : undefined} step={s.kind === 'percent' ? 1 : 0.001} value={s.value || ''} onChange={e => { const n = Math.max(0, +e.target.value || 0); set({ value: s.kind === 'percent' ? Math.min(95, n) : n }); }} /></Field>
         <Field label={t('Last day of the sale', 'آخر يوم للعرض')} wide hint={s.endsOn ? undefined : t('Leave empty to keep it on until you turn it off.', 'اتركه فارغاً ليستمر حتى توقفه.')}><input className="inp num" type="date" min={today} value={s.endsOn ?? ''} onChange={e => set({ endsOn: e.target.value || null })} /></Field>
         <div className="presets" style={{ gridColumn: '1 / -1' }}>{quick.map(d => <button key={d} type="button" className="chip-btn" onClick={() => set({ endsOn: d })}>{t('Until', 'حتى')} {day(d)}</button>)}</div>
       </div>}

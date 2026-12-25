@@ -1,3 +1,4 @@
+import NumberInput from '../../shared/NumberInput';
 import { useCallback, useEffect, useState } from 'react';
 import { Copy, Mail, Phone, Send } from 'lucide-react';
 import { api, ApiError } from '../../shared/api';
@@ -37,8 +38,8 @@ function QuoteCard({ q, reload }: { q: Quote; reload: () => Promise<void> }) {
         <p className="small qt-c"><a className="link" href={`tel:${q.phone}`} dir="ltr"><Phone size={14} /> {q.phone}</a><a className="link" href={`mailto:${q.email}`} dir="ltr"><Mail size={14} /> {q.email}</a></p>
         {!edit && q.total != null && <p className="qt-t"><b className="num">{money(q.total)}</b>{q.validUntil && q.state !== 'paid' && <span className="muted small"> · {t('until', 'حتى')} {date(q.validUntil)}</span>}{q.order && <A to={`orders/${q.order.id}`} className="link num"> {q.order.number}</A>}</p>}
         {edit && q.state !== 'paid' && <div className="form">
-          <Field label={t('Total price (KWD)', 'السعر الإجمالي (د.ك)')}><input className="inp num" type="number" min={0} step={0.5} value={total} onChange={e => setTotal(e.target.value)} /></Field>
-          <Field label={t('Valid for (days)', 'صالح لمدة (أيام)')}><input className="inp num" type="number" min={1} max={90} value={days} onChange={e => setDays(e.target.value)} /></Field>
+          <Field label={t('Total price (KWD)', 'السعر الإجمالي (د.ك)')}><NumberInput className="inp num" min={0} step={0.5} value={total} onChange={e => setTotal(e.target.value)} /></Field>
+          <Field label={t('Valid for (days)', 'صالح لمدة (أيام)')}><NumberInput className="inp num" min={1} max={90} value={days} onChange={e => setDays(e.target.value)} /></Field>
           <Field label={t('Note to the customer (optional)', 'ملاحظة للعميل (اختياري)')} wide><textarea className="inp" rows={2} maxLength={1000} value={note} onChange={e => setNote(e.target.value)} /></Field>
         </div>}
         {err && <p className="small bad-t" role="alert">{err}</p>}

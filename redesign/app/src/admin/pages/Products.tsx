@@ -1,3 +1,4 @@
+import NumberInput from '../../shared/NumberInput';
 import SaleCard from '../SaleCard';
 import DigitalFile from '../DigitalFile';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -536,7 +537,7 @@ export function ProductEditor({ id }: { id: string }) {
                   </div>
                   <div className="form">
                     <Field label={t('Category', 'الفئة')}><select className="inp" value={p.cat} onChange={e => up({ cat: e.target.value })}>{categories.map(c => <option key={c.id} value={c.id}>{tx(c.name)}</option>)}</select></Field>
-                    {kind !== 'digital' && (<Field label={t('Ready in (working days after proof)', 'الجاهزية (أيام عمل بعد البروفة)')}><input className="inp num" type="number" min={1} value={p.turnaround} onChange={e => up({ turnaround: +e.target.value })} /></Field>)}
+                    {kind !== 'digital' && (<Field label={t('Ready in (working days after proof)', 'الجاهزية (أيام عمل بعد البروفة)')}><NumberInput className="inp num" min={1} value={p.turnaround} onChange={e => up({ turnaround: +e.target.value })} /></Field>)}
                     {kind !== 'digital' && <Field label={t('Pre-order: ready on', 'طلب مسبق: جاهز بتاريخ')} hint={t('Optional. Until this day, customers see this date and orders count down to it. Leave it empty for the usual working days.', 'اختياري. حتى هذا اليوم يشاهد العملاء هذا التاريخ وتُحسب الطلبات عليه. اتركه فارغاً لأيام العمل المعتادة.')}><input className="inp num" type="date" value={p.readyOn ?? ''} onChange={e => up({ readyOn: e.target.value || undefined })} /></Field>}
                   </div>
                   {existing && (
@@ -631,9 +632,9 @@ export function ProductEditor({ id }: { id: string }) {
                                 <option value="add">{t('+ fixed KWD per order', '+ مبلغ ثابت للطلب')}</option>
                                 {!ownElsewhere && <option value="own">{t('Own price per quantity', 'سعر خاص لكل كمية')}</option>}
                               </select>
-                              {eff === 'unit' && <input className="inp num sm" type="number" min={0} step={0.005} value={v.unit ?? 0} onChange={e => setV({ ...v, unit: Math.max(0, +e.target.value || 0) })} aria-label={t('KWD per piece', 'د.ك للحبة')} />}
-                              {eff === 'mult' && <input className="inp num sm" type="number" step={5} value={Math.round(((v.mult ?? 1) - 1) * 100)} onChange={e => setV({ ...v, mult: 1 + +e.target.value / 100 })} aria-label="%" />}
-                              {eff === 'add' && <input className="inp num sm" type="number" step={0.5} value={v.add} onChange={e => setV({ ...v, add: +e.target.value })} aria-label="KWD" />}
+                              {eff === 'unit' && <NumberInput className="inp num sm" min={0} step={0.005} value={v.unit ?? 0} onChange={e => setV({ ...v, unit: Math.max(0, +e.target.value || 0) })} aria-label={t('KWD per piece', 'د.ك للحبة')} />}
+                              {eff === 'mult' && <NumberInput className="inp num sm" step={5} value={Math.round(((v.mult ?? 1) - 1) * 100)} onChange={e => setV({ ...v, mult: 1 + +e.target.value / 100 })} aria-label="%" />}
+                              {eff === 'add' && <NumberInput className="inp num sm" step={0.5} value={v.add} onChange={e => setV({ ...v, add: +e.target.value })} aria-label="KWD" />}
                             </div>
                             <button type="button" className={`btn ghost sm ${v.details?.en || v.details?.ar ? 'has' : ''}`} aria-expanded={open} onClick={() => setOpenSpecs(s => (open ? s.filter(x => x !== key) : [...s, key]))}>{t('Description', 'الوصف')}{(v.details?.en || v.details?.ar) && <Check size={13} />}</button>
                             <button type="button" className="ibtn" aria-label={t('Remove value', 'حذف القيمة')} disabled={g.values.length < 2} onClick={() => setGroup(gi, { ...g, values: g.values.filter((_, k) => k !== vi) })}><X size={15} /></button>
@@ -645,7 +646,7 @@ export function ProductEditor({ id }: { id: string }) {
                                 const total = v.tiers?.find(x => x[0] === q)?.[1] ?? 0;
                                 return (
                                   <label key={q} className="vp"><span className="num">{q.toLocaleString('en-US')} {t('pcs', 'حبة')}</span>
-                                    <input className="inp num sm" type="number" min={0} step={0.005} value={perPiece(q, total)} onChange={e => setV({ ...v, tiers: p.tiers.map(([qq, b]) => [qq, qq === q ? r3(qq * (+e.target.value || 0)) : v.tiers?.find(x => x[0] === qq)?.[1] ?? b] as [number, number]) })} />
+                                    <NumberInput className="inp num sm" min={0} step={0.005} value={perPiece(q, total)} onChange={e => setV({ ...v, tiers: p.tiers.map(([qq, b]) => [qq, qq === q ? r3(qq * (+e.target.value || 0)) : v.tiers?.find(x => x[0] === qq)?.[1] ?? b] as [number, number]) })} />
                                     <small className="muted num">= {money(total)}</small></label>
                                 );
                               })}</div>
@@ -683,7 +684,7 @@ export function ProductEditor({ id }: { id: string }) {
           {tab === 'pricing' && single && (
             <div className="g-2-1 start">
               <Card title={t('Price', 'السعر')}>
-                <div className="form"><Field label={t('Price (KWD)', 'السعر (د.ك)')} hint={t('Three decimals, for example 4.500. Customers choose the quantity in the cart.', 'ثلاث خانات عشرية مثل 4.500. يختار العميل الكمية في السلة.')}><input className="inp num" type="number" min={0} step={0.001} value={price} onChange={e => up({ price: Math.max(0, +e.target.value || 0) })} /></Field></div>
+                <div className="form"><Field label={t('Price (KWD)', 'السعر (د.ك)')} hint={t('Three decimals, for example 4.500. Customers choose the quantity in the cart.', 'ثلاث خانات عشرية مثل 4.500. يختار العميل الكمية في السلة.')}><NumberInput className="inp num" min={0} step={0.001} value={price} onChange={e => up({ price: Math.max(0, +e.target.value || 0) })} /></Field></div>
               </Card>
               <SaleCard product={p} normal={price} single onChange={sale => up({ sale })} />
               <Card title={<span className="ar-title"><Sparkles size={17} />{t('Live preview', 'معاينة مباشرة')}</span>}>
@@ -697,8 +698,8 @@ export function ProductEditor({ id }: { id: string }) {
                 <Card title={t('Quantities and base price per piece', 'الكميات والسعر الأساسي للحبة')} action={<button type="button" className="btn ghost sm" onClick={() => up({ tiers: [...p.tiers, [p.tiers[p.tiers.length - 1][0] * 2, Math.round(p.tiers[p.tiers.length - 1][1] * 1.7 * 1000) / 1000]] })}><Plus size={14} />{t('Add tier', 'إضافة شريحة')}</button>}>
                   <div className="tiers">{p.tiers.map(([q, b], i) => (
                     <div key={i} className="tier">
-                      <Field label={t('Quantity', 'الكمية')}><input className="inp num" type="number" min={1} value={q} onChange={e => { const n = +e.target.value; up({ tiers: p.tiers.map((x, k) => (k === i ? [n, n > 0 && q > 0 ? r3(n * perPiece(q, b)) : x[1]] : x)) }); }} /></Field>
-                      <Field label={t('Base per piece (KWD)', 'الأساسي للحبة (د.ك)')} hint={i === 0 ? t('Keep 0 when the options carry the price.', 'اتركيه 0 إذا كانت الخيارات تحدد السعر.') : undefined}><input className="inp num" type="number" min={0} step={0.005} value={perPiece(q, b)} onChange={e => up({ tiers: p.tiers.map((x, k) => (k === i ? [x[0], r3(Math.max(1, x[0]) * (+e.target.value || 0))] : x)) })} /></Field>
+                      <Field label={t('Quantity', 'الكمية')}><NumberInput className="inp num" min={1} value={q} onChange={e => { const n = +e.target.value; up({ tiers: p.tiers.map((x, k) => (k === i ? [n, n > 0 && q > 0 ? r3(n * perPiece(q, b)) : x[1]] : x)) }); }} /></Field>
+                      <Field label={t('Base per piece (KWD)', 'الأساسي للحبة (د.ك)')} hint={i === 0 ? t('Keep 0 when the options carry the price.', 'اتركيه 0 إذا كانت الخيارات تحدد السعر.') : undefined}><NumberInput className="inp num" min={0} step={0.005} value={perPiece(q, b)} onChange={e => up({ tiers: p.tiers.map((x, k) => (k === i ? [x[0], r3(Math.max(1, x[0]) * (+e.target.value || 0))] : x)) })} /></Field>
                       <div className="tier-total"><small className="muted">{t('Total', 'الإجمالي')}</small><b className="num">{money(b)}</b></div>
                       <button type="button" className="ibtn" aria-label={t('Remove tier', 'حذف الشريحة')} disabled={p.tiers.length < 2} onClick={() => up({ tiers: p.tiers.filter((_, k) => k !== i) })}><Trash2 size={15} /></button>
                     </div>

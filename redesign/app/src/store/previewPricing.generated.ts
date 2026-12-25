@@ -33,7 +33,7 @@ export const SELL = {
     }
   },
   "pp": {
-    "perSheet": 5,
+    "laminationBig": 0.7,
     "bulkQty": 10,
     "bulkPct": 0.1,
     "lamination": 0.5,

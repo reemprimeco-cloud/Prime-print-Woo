@@ -1,3 +1,4 @@
+import NumberInput from '../shared/NumberInput';
 import { useEffect, useState } from 'react';
 import { Check, FileUp } from 'lucide-react';
 import { api, ApiError, connected } from '../shared/api';
@@ -54,8 +55,8 @@ export default function DigitalFile({ id, digital, onChange, name }: { id: numbe
             <label className={`btn ghost ${pct !== null ? 'disabled' : ''}`}>{saved?.file ? <Check size={16} /> : <FileUp size={16} />}<bdi>{pct !== null ? t(`Uploading… ${pct}%`, `جارٍ الرفع… ${pct}%`) : saved?.file ? `${saved.file}${saved.size ? ` · ${(saved.size / 1048576).toFixed(1)} MB` : ''}` : t('Upload the file', 'ارفع الملف')}</bdi>
               <input type="file" hidden disabled={pct !== null} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} /></label>
           </Field>
-          <Field label={t('Downloads allowed', 'عدد مرات التحميل')}><input className="inp num" type="number" min={1} max={50} value={d.downloadLimit} onChange={e => limits({ downloadLimit: Math.max(1, Math.round(+e.target.value) || 1) })} /></Field>
-          <Field label={t('Link valid for (days)', 'صلاحية الرابط (أيام)')}><input className="inp num" type="number" min={1} max={365} value={d.expiryDays} onChange={e => limits({ expiryDays: Math.max(1, Math.round(+e.target.value) || 1) })} /></Field>
+          <Field label={t('Downloads allowed', 'عدد مرات التحميل')}><NumberInput className="inp num" min={1} max={50} value={d.downloadLimit} onChange={e => limits({ downloadLimit: Math.max(1, Math.round(+e.target.value) || 1) })} /></Field>
+          <Field label={t('Link valid for (days)', 'صلاحية الرابط (أيام)')}><NumberInput className="inp num" min={1} max={365} value={d.expiryDays} onChange={e => limits({ expiryDays: Math.max(1, Math.round(+e.target.value) || 1) })} /></Field>
         </div>
         {msg && <p className={`small ${msg.ok ? 'ok-t' : 'bad-t'}`} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
         {connected && saved && !saved.file && !msg && <p className="small warn-t">{t('No file yet: a paid order waits in Received until you upload it, then the customer is emailed.', 'لا يوجد ملف بعد: يبقى الطلب المدفوع في «تم الاستلام» حتى ترفعه، ثم يُرسل للعميل.')}</p>}

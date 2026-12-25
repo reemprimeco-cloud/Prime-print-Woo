@@ -1,3 +1,4 @@
+import NumberInput from '../../shared/NumberInput';
 import { useState } from 'react';
 import { Check, Copy, Eye, EyeOff, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
@@ -126,16 +127,16 @@ export function SettingsPage({ tab = 'general' }: { tab?: string }) {
             <Toggle checked={s.proofReq} onChange={v => set('proofReq', v)} label={t('Send a proof on every order', 'إرسال بروفة لكل طلب')} sub={t('Off by default. Proof and customer approval are optional: turn them on per product, or ask for one on a single order when needed.', 'متوقفة افتراضياً. البروفة وموافقة العميل اختياريتان: فعّلهما لمنتج محدد، أو اطلبهما لطلب واحد عند الحاجة.')} />
             <div className="form">
               <Field label={t('Accepted artwork files', 'صيغ الملفات المقبولة')}><input className="inp" dir="ltr" defaultValue="pdf, ai, eps, tiff, png, jpg" /></Field>
-              <Field label={t('Max upload size (MB)', 'أقصى حجم للرفع (ميغابايت)')}><input className="inp num" type="number" defaultValue={200} /></Field>
-              <Field label={t('Default turnaround (days)', 'مدة التجهيز الافتراضية (أيام)')}><input className="inp num" type="number" defaultValue={2} /></Field>
+              <Field label={t('Max upload size (MB)', 'أقصى حجم للرفع (ميغابايت)')}><NumberInput className="inp num" defaultValue={200} /></Field>
+              <Field label={t('Default turnaround (days)', 'مدة التجهيز الافتراضية (أيام)')}><NumberInput className="inp num" defaultValue={2} /></Field>
             </div>
           </Card>}
 
           {tab === 'shipping' && <Card title={t('Delivery zones and fees', 'مناطق التوصيل والرسوم')} pad={false}>
             <div className="tscroll"><table className="tbl"><thead><tr><th>{t('Governorate', 'المحافظة')}</th><th>{t('Areas', 'المناطق')}</th><th className="end">{t('Fee', 'الرسوم')}</th></tr></thead>
-              <tbody>{governorates.map(g => <tr key={g.id}><td><b>{tx(g.name)}</b></td><td className="small muted">{g.areas.length} {t('areas', 'مناطق')}</td><td className="end"><input className="inp num sm" type="number" step={0.5} value={fees[g.id]} onChange={e => setFees(f => ({ ...f, [g.id]: +e.target.value }))} aria-label={`${g.name.en} fee`} /> <span className="muted small">{t('KWD', 'د.ك')}</span></td></tr>)}</tbody></table></div>
+              <tbody>{governorates.map(g => <tr key={g.id}><td><b>{tx(g.name)}</b></td><td className="small muted">{g.areas.length} {t('areas', 'مناطق')}</td><td className="end"><NumberInput className="inp num sm" step={0.5} value={fees[g.id]} onChange={e => setFees(f => ({ ...f, [g.id]: +e.target.value }))} aria-label={`${g.name.en} fee`} /> <span className="muted small">{t('KWD', 'د.ك')}</span></td></tr>)}</tbody></table></div>
             <div className="card-b">
-              <div className="form"><Field label={t('Free delivery over (KWD)', 'توصيل مجاني للطلبات فوق (د.ك)')}><input className="inp num" type="number" value={s.freeOver} onChange={e => set('freeOver', +e.target.value)} /></Field></div>
+              <div className="form"><Field label={t('Free delivery over (KWD)', 'توصيل مجاني للطلبات فوق (د.ك)')}><NumberInput className="inp num" value={s.freeOver} onChange={e => set('freeOver', +e.target.value)} /></Field></div>
               <Toggle checked={s.pickup} onChange={v => set('pickup', v)} label={t('Allow pick up from the shop', 'السماح بالاستلام من المحل')} />
               <p className="muted small">{t('Currently', 'حالياً')}: {money(fees.hawalli)} {t('to Hawalli, free over', 'لحولي، ومجاني فوق')} {money(s.freeOver)}</p>
             </div>

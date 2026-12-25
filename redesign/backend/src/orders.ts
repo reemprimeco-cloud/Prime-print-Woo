@@ -1,4 +1,5 @@
 import { cupSpec } from './print/cupMock.ts';
+import { setSize } from './pricing/geometry.ts';
 import { standLine, standSize } from './print/stand.ts';
 import { calSpec } from './print/photoCal.ts';
 import type { Db } from './db/types.ts';
@@ -99,7 +100,8 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
       clean(input.customerNote) || null, !!input.whatsappOptin, proofRequired, input.idempotencyKey ?? null, now])).rows[0];
 
   for (let i = 0; i < input.lines.length; i++) {
-    const l = input.lines[i], p = catalog.get(l.productId)!, pl = priced.lines[i];
+    const sent = input.lines[i], p = catalog.get(sent.productId)!, pl = priced.lines[i], sheet = sent.sticker?.set;
+    const l = sheet ? { ...sent, sticker: { ...sent.sticker!, ...setSize(p.pricingModel, sheet) } } : sent;   // the size a ready sheet prints at depends on the product
     const spec: Awaited<ReturnType<typeof specOf>> = quoted.specs[i] ?? await specOf(db, l);
     for (const x of pl.lines.filter(x => (p.extras ?? []).some(f => (f.label.en || f.label.ar) === x.group))) {   // what the customer filled in for the extra fields
       const f = (p.extras ?? []).find(f => (f.label.en || f.label.ar) === x.group)!; const opt = f.options?.find(o => (o.label.en || o.label.ar) === x.value);

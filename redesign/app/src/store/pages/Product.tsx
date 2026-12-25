@@ -26,6 +26,7 @@ import NamePreview from '../NamePreview';
 import { cleanName, nameKind } from '../../../../backend/src/print/nameArt.ts';
 import PhotoCalendar, { type CalArt } from '../PhotoCalendar';
 import { calSpec } from '../../../../backend/src/print/photoCal.ts';
+import StickerPreview, { type SheetArt } from '../StickerPreview';
 import StandPreview, { ReadyStand, type StandArt } from '../StandPreview';
 import CardPreview, { type CardArt } from '../CardPreview';
 import UvBackground, { backgroundSpec } from '../UvBackground';
@@ -151,6 +152,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const [file, setFile] = useState<{ name: string; size: number; progress: number; blob?: File; resized?: { from: number; to: number; px: number }; uploadId?: string } | null>(null);
   const [cardArt, setCardArt] = useState<CardArt | null>(null);   // tags and bookmarks: the design placed on the shape and approved
   const [cupArt, setCupArt] = useState<CupArt | null>(null);   // printed cups: the design placed on the cup and approved
+  const [sheetArt, setSheetArt] = useState<SheetArt | null>(null);   // sticker sheets: the cut lines found and approved
   const [standArt, setStandArt] = useState<StandArt | null>(null);   // door stands: the shape found and approved
   const [calArt, setCalArt] = useState<CalArt | null>(null);   // photo calendar: the 12 pictures placed and approved
   const [uvBg, setUvBg] = useState<boolean | undefined>(undefined);   // UV DTF: with the background or without; the customer has to say
@@ -193,9 +195,9 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const dc = st?.api?.diecut as { w?: number; h?: number; shape?: string; sides?: string; hole?: boolean } | undefined;
   // tags and bookmarks have one size; a die-cut card is previewed at the size and shape entered, from 2 cm up to what fits the sheet
   const cardSize = p.card ?? (p.calc === 'diecut_cards' && dc && st?.valid && Math.min(Number(dc.w), Number(dc.h)) * 10 >= CARD_MIN_MM && cardLayout({ w: Number(dc.w) * 10, h: Number(dc.h) * 10, bleed: bleedFor('') }, 1) ? { shape: String(dc.shape), w: Math.round(Number(dc.w) * 100) / 10, h: Math.round(Number(dc.h) * 100) / 10 } : null);
-  const onCup = !!p.cup && art === 'upload', onWrap = !!p.wrap && art === 'upload', onBox = !!p.box && art === 'upload', onStand = !!p.stand && !ready && art === 'upload', onCal = !!p.photoCal && art === 'upload';
+  const onCup = !!p.cup && art === 'upload', onWrap = !!p.wrap && art === 'upload', onBox = !!p.box && art === 'upload', onStand = !!p.stand && !ready && art === 'upload', onCal = !!p.photoCal && art === 'upload', onSheet = setOf && art === 'upload';
   const onCard = !!cardSize && art === 'upload', uvFile = p.calc === 'uv_dtf' && !noFile && art !== 'designer';
-  const canAdd = noFile || (onCal ? !!calArt?.ready : onStand ? !!standArt?.ready : onCup ? !!cupArt?.ready : onCard || onWrap || onBox ? !!cardArt?.ready : art === 'designer' ? designOk : art !== 'upload' || (file && file.progress >= 100));
+  const canAdd = noFile || (onCal ? !!calArt?.ready : onSheet ? !!sheetArt?.ready : onStand ? !!standArt?.ready : onCup ? !!cupArt?.ready : onCard || onWrap || onBox ? !!cardArt?.ready : art === 'designer' ? designOk : art !== 'upload' || (file && file.progress >= 100));
   const onAdd = () => {
     const miss = fields.find(f => f.required && !filled(f));
     if (miss) { setErr(t(`Please fill in: ${miss.label.en}`, `يرجى تعبئة: ${miss.label.ar}`)); document.getElementById(`ex-${miss.key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
@@ -209,12 +211,12 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
     if (calc && st && !st.valid) { setErr(st.error); return; }
     if (isBag && bag && !bag.valid) { setErr(t('Check the bag size: it is outside the limits.', 'راجع مقاس الكيس، فهو خارج الحدود المسموحة.')); return; }
     if (!canAdd) {
-      setErr(onStand ? standArt?.error ?? '' : onCard || onBox ? cardArt?.error ?? '' : art === 'designer' ? t('Design it and approve it first, then add it to the cart.', 'صمّمه واعتمده أولاً، ثم أضفه إلى السلة.') : t('Upload your file first, or choose “Design it online” or “Send it later”.', 'ارفع ملفك أولاً، أو اختر «صمّمه أونلاين» أو «أرسله لاحقاً».'));
+      setErr(onSheet ? sheetArt?.error ?? '' : onStand ? standArt?.error ?? '' : onCard || onBox ? cardArt?.error ?? '' : art === 'designer' ? t('Design it and approve it first, then add it to the cart.', 'صمّمه واعتمده أولاً، ثم أضفه إلى السلة.') : t('Upload your file first, or choose “Design it online” or “Send it later”.', 'ارفع ملفك أولاً، أو اختر «صمّمه أونلاين» أو «أرسله لاحقاً».'));
       window.setTimeout(() => document.getElementById(studio && art === 'upload' ? 'studio-err' : 'artwork')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 60);
       return;
     }
     if (uvFile && uvBg === undefined) { setErr(''); setUvAsk(true); document.getElementById('uv-bg')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
-    add(p, sel, ready ? { kind: 'later' } : onStand && standArt ? { kind: 'upload', file: standArt.file, uploadId: standArt.uploadId } : (onCard || onBox) && cardArt ? { kind: 'upload', file: cardArt.file, uploadId: cardArt.uploadId, back: cardArt.back, sides: cardArt.sides, top: cardArt.top, base: cardArt.base } : p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }, isBag && bag ? { total: price0.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: price0.total, qty: st.qty, spec: uvFile ? [...st.spec, backgroundSpec(!!uvBg)] : st.spec, api: uvFile ? { ...st.api, sticker: { ...(st.api.sticker as object), background: !!uvBg } } : onCard && cardArt?.design ? { ...st.api, design: cardArt.design } : st.api } : Object.keys(exClean).length || (onBox && cardArt?.design) || (onStand && standArt?.stand) ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec, ...(onStand && standArt?.stand ? [standText(standArt.stand)] : [])], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), ...(Object.keys(exClean).length ? { extras: exClean } : {}), ...(onBox && cardArt?.design ? { design: cardArt.design } : {}), ...(onStand && standArt?.stand ? { stand: standArt.stand } : {}) } } : undefined);
+    add(p, sel, ready ? { kind: 'later' } : onSheet && sheetArt ? { kind: 'upload', file: sheetArt.file, uploadId: sheetArt.uploadId } : onStand && standArt ? { kind: 'upload', file: standArt.file, uploadId: standArt.uploadId } : (onCard || onBox) && cardArt ? { kind: 'upload', file: cardArt.file, uploadId: cardArt.uploadId, back: cardArt.back, sides: cardArt.sides, top: cardArt.top, base: cardArt.base } : p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }, isBag && bag ? { total: price0.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: price0.total, qty: st.qty, spec: uvFile ? [...st.spec, backgroundSpec(!!uvBg)] : st.spec, api: uvFile ? { ...st.api, sticker: { ...(st.api.sticker as object), background: !!uvBg } } : onSheet && sheetArt?.approved ? { ...st.api, sticker: { ...(st.api.sticker as object), approved: true } } : onCard && cardArt?.design ? { ...st.api, design: cardArt.design } : st.api } : Object.keys(exClean).length || (onBox && cardArt?.design) || (onStand && standArt?.stand) ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec, ...(onStand && standArt?.stand ? [standText(standArt.stand)] : [])], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), ...(Object.keys(exClean).length ? { extras: exClean } : {}), ...(onBox && cardArt?.design ? { design: cardArt.design } : {}), ...(onStand && standArt?.stand ? { stand: standArt.stand } : {}) } } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -240,7 +242,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const better = betterRun(p, sel);
   const saleNote = price.total < price.was && <p className="sale-end"><Tag size={14} />{p.sale?.endsOn ? t(`Sale ends ${date(`${p.sale.endsOn}T12:00:00Z`)}`, `ينتهي العرض ${date(`${p.sale.endsOn}T12:00:00Z`)}`) : t('On sale now', 'عرض خاص الآن')}</p>;
 
-  const studio = !!p.nameArt || !noFile && modes.includes('upload') && !!(p.cup || p.wrap || p.box || p.stand || p.photoCal || cardSize);   // the design is shown on the product, in a wide part of its own under the options
+  const studio = !!p.nameArt || !noFile && modes.includes('upload') && !!(p.cup || p.wrap || p.box || p.stand || p.photoCal || cardSize || setOf);   // the design is shown on the product, in a wide part of its own under the options
   const help = kind !== 'digital' && <div className="pdp-help">
             {!quoteMode && <p className="small muted only-m">{deemaHint}</p>}
             {!quoteMode && <div className="quote-row"><span><b>{bigJob ? t('Want to talk numbers first?', 'تريد التأكد من السعر أولاً؟') : t('Another size or a large quantity?', 'مقاس آخر أو كمية كبيرة؟')}</b><small className="muted">{t('We email you a price with a link to pay here.', 'نرسل لك السعر على الإيميل مع رابط للدفع هنا.')}</small></span><QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn ghost sm">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton></div>}
@@ -388,7 +390,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
 
               {uvFile && <UvBackground id="uv-bg" value={uvBg} missing={uvAsk && uvBg === undefined} onChange={setUvBg} />}
               <AnimatePresence mode="wait" initial={false}>
-                {art === 'upload' && !cardSize && !p.cup && !p.wrap && !p.box && !p.stand && (
+                {art === 'upload' && !cardSize && !setOf && !p.cup && !p.wrap && !p.box && !p.stand && (
                   <motion.div key="up" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     {!file ? (
                       <div className={`drop ${drag ? 'over' : ''} ${err ? 'bad' : ''}`} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
@@ -458,6 +460,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           {p.photoCal && <PhotoCalendar key={p.id} onChange={a => { setCalArt(a); setErr(''); }} />}
           {p.cup && <CupPreview key={p.id} pieces={qty1 * (p.cup.pieces || 1)} onChange={a => { setCupArt(a); if (a.ready) setErr(''); }} />}
           {p.wrap && <PaperCupPreview key={p.id} size={p.wrap.size} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
+          {setOf && <StickerPreview key={p.id} size={(st!.api.sticker as { set: 'A4' | 'A5' | 'A6' }).set} uv={p.calc === 'uv_dtf'} onChange={a => { setSheetArt(a); if (a.ready) setErr(''); }} />}
           {p.stand && !ready && <StandPreview key={p.id} onChange={a => { setStandArt(a); if (a.ready) setErr(''); }} />}
           {p.box && <BoxPreview key={p.id} kind={p.box} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
           {cardSize && <CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
@@ -485,7 +488,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             {quoteMode
               ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary block lg">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
               : <>
-                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design and approve first', 'صمّم واعتمد أولاً') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add your 12 pictures', 'أضف صورك الـ12')) : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
+                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design and approve first', 'صمّم واعتمد أولاً') : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add your 12 pictures', 'أضف صورك الـ12')) : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
               </>}
             {bigJob && <QuoteButton p={p} line={quoteLine} spec={specTxt}>{t('Ask for a quote first', 'اطلب عرض سعر أولاً')}</QuoteButton>}
             {!quoteMode && kind !== 'digital' && price.total < DEEMA_MIN && <p className="xsmall muted">{deemaHint}</p>}
@@ -507,7 +510,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
         <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <>{price.total < price.was && <s className="num was">{money(price.was, { bare: true })}</s>}<Price value={price.total} className="bb-price" /></>}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         {quoteMode
           ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
-          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add pictures', 'أضف الصور')) : t('Upload file', 'ارفع الملف')}</button>}
+          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? t('Design first', 'صمّم أولاً') : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add pictures', 'أضف الصور')) : t('Upload file', 'ارفع الملف')}</button>}
       </div>
 
       <section className="sec">

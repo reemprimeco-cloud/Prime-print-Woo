@@ -1,3 +1,4 @@
+import NumberInput from '../../shared/NumberInput';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Copy, MessageCircle, Plus, Tag } from 'lucide-react';
 import { useDate, useLang, useMoney } from '../../shared/i18n';
@@ -159,10 +160,10 @@ export function OffersPage() {
         <div className="form">
           <Field label={t('Code', 'الكود')}><input className="inp" dir="ltr" value={f.code} maxLength={40} onChange={e => setF({ ...f, code: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '') })} placeholder="EID15" /></Field>
           <Field label={t('Type', 'النوع')}><select className="inp" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value as Draft['kind'] })}><option value="percent">{t('Percent off', 'نسبة خصم')}</option><option value="fixed">{t('Amount off (KWD)', 'مبلغ خصم (د.ك)')}</option></select></Field>
-          <Field label={f.kind === 'percent' ? t('Percent', 'النسبة %') : t('Amount (KWD)', 'المبلغ (د.ك)')}><input className="inp num" type="number" min={0} step={f.kind === 'percent' ? 1 : 0.5} value={f.amount} onChange={e => setF({ ...f, amount: +e.target.value })} /></Field>
-          <Field label={t('Minimum order (KWD, 0 = none)', 'الحد الأدنى للطلب (د.ك، 0 = بدون)')}><input className="inp num" type="number" min={0} value={f.minSubtotal} onChange={e => setF({ ...f, minSubtotal: +e.target.value })} /></Field>
-          <Field label={t('Uses per customer (0 = unlimited)', 'مرات الاستخدام لكل عميل (0 = بلا حد)')}><input className="inp num" type="number" min={0} value={f.perCustomer} onChange={e => setF({ ...f, perCustomer: Math.max(0, Math.round(+e.target.value)) })} /></Field>
-          <Field label={t('Total uses (0 = unlimited)', 'إجمالي مرات الاستخدام (0 = بلا حد)')}><input className="inp num" type="number" min={0} value={f.maxUses} onChange={e => setF({ ...f, maxUses: Math.max(0, Math.round(+e.target.value)) })} /></Field>
+          <Field label={f.kind === 'percent' ? t('Percent', 'النسبة %') : t('Amount (KWD)', 'المبلغ (د.ك)')}><NumberInput className="inp num" min={0} step={f.kind === 'percent' ? 1 : 0.5} value={f.amount} onChange={e => setF({ ...f, amount: +e.target.value })} /></Field>
+          <Field label={t('Minimum order (KWD, 0 = none)', 'الحد الأدنى للطلب (د.ك، 0 = بدون)')}><NumberInput className="inp num" min={0} value={f.minSubtotal} onChange={e => setF({ ...f, minSubtotal: +e.target.value })} /></Field>
+          <Field label={t('Uses per customer (0 = unlimited)', 'مرات الاستخدام لكل عميل (0 = بلا حد)')}><NumberInput className="inp num" min={0} value={f.perCustomer} onChange={e => setF({ ...f, perCustomer: Math.max(0, Math.round(+e.target.value)) })} /></Field>
+          <Field label={t('Total uses (0 = unlimited)', 'إجمالي مرات الاستخدام (0 = بلا حد)')}><NumberInput className="inp num" min={0} value={f.maxUses} onChange={e => setF({ ...f, maxUses: Math.max(0, Math.round(+e.target.value)) })} /></Field>
           <Field label={t('Last day (optional)', 'آخر يوم (اختياري)')}><input className="inp" type="date" value={f.endsAt} onChange={e => setF({ ...f, endsAt: e.target.value })} /></Field>
         </div>
         <div className="ct-wrap"><span className="ct-label">{t('Applies to', 'ينطبق على')}</span>

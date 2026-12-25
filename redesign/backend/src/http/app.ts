@@ -50,6 +50,7 @@ import { checkStaffFileLink, staffFileLink } from '../staffFileLink.ts';
 import { preparePopFiles } from '../popPrep.ts';
 import { cardPreview, prepareCardFiles } from '../cardPrep.ts';
 import { cupPreview, prepareCupFiles } from '../cupPrep.ts';
+import { prepareStickerFiles, stickerPreview } from '../stickerPrep.ts';
 import { CUP_MAX_DESIGNS } from '../print/cupMock.ts';
 import { STAND, STAND_MAX_POINTS } from '../print/stand.ts';
 import { prepareStandFiles } from '../standPrep.ts';
@@ -114,8 +115,8 @@ const line = z.object({
   options: z.record(z.string(), z.string()).optional(),
   extras: z.record(z.string().max(60), z.union([z.string().max(600), z.array(z.string().max(80)).max(30)])).optional(),
   bag: z.object({ w: z.number(), h: z.number(), d: z.number(), paper: z.string(), handle: z.string() }).optional(),
-  sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional(), background: z.boolean().optional(), set: z.enum(['A4', 'A5', 'A6']).optional(), lay: z.enum(['up', 'side']).optional() })
-    .transform(s => (s.set ? { ...SET_SIZES[s.set], set: s.set, lamination: s.lamination, background: s.background, ...(s.lay ? { lay: s.lay } : {}) } : s)).optional(),   // a ready sheet: its size is ours, whatever the browser sent
+  sticker: z.object({ w: z.number(), h: z.number(), lamination: z.boolean().optional(), cutting: z.boolean().optional(), shape: z.string().max(30).optional(), background: z.boolean().optional(), set: z.enum(['A4', 'A5', 'A6']).optional(), lay: z.enum(['up', 'side']).optional(), approved: z.literal(true).optional() })
+    .transform(s => (s.set ? { ...SET_SIZES[s.set], set: s.set, lamination: s.lamination, background: s.background, ...(s.lay ? { lay: s.lay } : {}), ...(s.approved ? { approved: s.approved } : {}) } : s)).optional(),   // a ready sheet: its size is ours, whatever the browser sent
   diecut: z.object({ w: z.number(), h: z.number(), lamination: z.enum(['', 'matt', 'gloss']).optional(), sides: z.enum(['single', 'double']).optional(), shape: z.string().max(30).optional(), hole: z.boolean().optional() }).optional(),
   cup: z.object({ outside: cupFace.optional(), inside: cupFace.optional(), approved: z.literal(true), count: z.number().int().min(1).max(10_000).optional(),
     more: z.array(z.object({ outside: cupFace.optional(), inside: cupFace.optional(), count: z.number().int().min(1).max(10_000) }).strict().refine(c => c.outside || c.inside, 'No design')).max(CUP_MAX_DESIGNS - 1).optional() }).strict().refine(c => c.outside || c.inside, 'No design').optional(),
@@ -1048,7 +1049,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const o = (await pool.query<OrderRow & { contact_phone: string | null; customer_note: string | null }>(`SELECT ${ORDER_COLUMNS}, contact_phone, customer_note FROM orders WHERE id = $1`, [Number(c.req.param('id'))])).rows[0];
     if (!o) throw new FlowError('NOT_FOUND', 'Order not found');
     if (ofStore) await prepareNameFiles(pool, ofStore, o.id, retention);   // made when paid; an order from before that gets them here
-    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (i.config->\'sticker\'->>\'background\')::boolean AS uv_background, (p.print_prep = \'pop_box\') AS pop_item, (p.pricing_model::text = \'diecut_cards\') AS card_item, coalesce(p.pricing_config ? \'cup\', false) AS cup_item, coalesce(p.pricing_config ? \'wrap\', false) AS wrap_item, coalesce(p.pricing_config ? \'box\', false) AS box_item, coalesce(p.pricing_config ? \'stand\', false) AS stand_item, coalesce(p.pricing_config ? \'photoCal\', false) AS cal_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows
+    const files = (await pool.query('SELECT f.id, f.original_name, f.check_status, f.check_note, f.expires_at, (f.purged_at IS NOT NULL) AS expired, i.id AS item_id, f.kind, f.source_id, f.meta, f.bytes, (p.pricing_model::text = \'uv_dtf\') AS uv_item, (i.config->\'sticker\'->>\'background\')::boolean AS uv_background, (p.print_prep = \'pop_box\') AS pop_item, (p.pricing_model::text = \'diecut_cards\') AS card_item, coalesce(p.pricing_config ? \'cup\', false) AS cup_item, coalesce(p.pricing_config ? \'wrap\', false) AS wrap_item, coalesce(p.pricing_config ? \'box\', false) AS box_item, coalesce(p.pricing_config ? \'stand\', false) AS stand_item, (p.pricing_model::text IN (\'paper_sticker\', \'pp_sticker\') AND i.config->\'sticker\' ? \'set\') AS sheet_item, coalesce(p.pricing_config ? \'photoCal\', false) AS cal_item FROM order_files f JOIN order_items i ON i.id = f.order_item_id LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = $1 ORDER BY f.id', [o.id])).rows
       .map((f: { id: number; original_name: string; expired: boolean }) => ({ ...f, url: f.expired ? null : staffFileLink(config.codePepper, f.id, f.original_name) }));
     const events = (await pool.query('SELECT e.at, e.kind, e.from_stage, e.to_stage, e.note, e.data, s.name AS staff FROM order_events e LEFT JOIN staff s ON s.id = e.actor_staff WHERE e.order_id = $1 ORDER BY e.at, e.id', [o.id])).rows;
     const shipment = (await pool.query('SELECT s.status, d.name AS driver, d.phone AS driver_phone FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id WHERE s.order_id = $1 ORDER BY s.id LIMIT 1', [o.id])).rows[0] ?? null;
@@ -1657,7 +1658,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       await new Promise(r => setTimeout(r, 1200));
       if ((await pool.query("SELECT 1 FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' AND purged_at IS NULL AND id > $2", [itemId, fileId])).rowCount) return;
     }
-    for (const make of [prepareCardFiles, preparePaperCupFiles, prepareBoxFiles, prepareStandFiles, prepareCalFiles, prepareCupFiles]) if ((await make(pool, st, itemId)).status !== 'skipped') return;
+    for (const make of [prepareCardFiles, preparePaperCupFiles, prepareBoxFiles, prepareStandFiles, prepareCalFiles, prepareStickerFiles, prepareCupFiles]) if ((await make(pool, st, itemId)).status !== 'skipped') return;
   };
   /** A paid order whose print files were never made (the work after an answer was cut short): made now. Products without print files are skipped quickly. */
   const missingPrints = async (orderId: number) => {
@@ -1739,11 +1740,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   app.post('/uploads/card-preview', async c => {
     if (limited(c, 'cardpreview', 40)) return tooMany(c);
     if (!ofStore) throw new FlowError('BAD_TRANSITION', 'File upload is not set up on this server');
-    const b = z.object({ key: z.string().min(1).max(300), token: z.string().min(10).max(100), page: z.number().int().min(1).max(50).optional(), cup: z.boolean().optional() }).strict().parse(await c.req.json());
+    const b = z.object({ key: z.string().min(1).max(300), token: z.string().min(10).max(100), page: z.number().int().min(1).max(50).optional(), cup: z.boolean().optional(), sheet: z.enum(['A4', 'A5', 'A6']).optional() }).strict().parse(await c.req.json());
     if (!b.key.startsWith(INCOMING) || b.key.includes('..') || !tokenOk(b.key, b.token)) throw new FlowError('FORBIDDEN', 'Unknown file');
     const raw = await ofStore.read(b.key, 60 * 1024 * 1024);
     if (!raw) throw new FlowError('NOT_FOUND', 'The file is missing or larger than 60 MB');
-    try { return c.json(b.cup ? await cupPreview(raw, b.key) : await cardPreview(raw, b.key, b.page)); }
+    try { return c.json(b.sheet ? await stickerPreview(raw, b.key, b.sheet) : b.cup ? await cupPreview(raw, b.key) : await cardPreview(raw, b.key, b.page)); }
     catch (e) { if (e instanceof CardError || e instanceof PdfError || e instanceof UvTiffError) throw new FlowError('BAD_TRANSITION', e.message); throw e; }
   });
   /** Order again: the design files of an earlier order item are copied to this one (each order keeps its own copy, so deleting the old ones changes nothing here). */
@@ -1876,6 +1877,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (limited(c, 'card', 20)) return tooMany(c);
     const item = (await pool.query<{ order_item_id: number }>('SELECT order_item_id FROM order_files WHERE id = $1', [f.id])).rows[0].order_item_id, r = await prepareCardFiles(pool, st, item);
     if (r.status !== 'skipped') return c.json(r);
+    const sticker = await prepareStickerFiles(pool, st, item); if (sticker.status !== 'skipped') return c.json(sticker);
     let w: { status: string } = await preparePaperCupFiles(pool, st, item); if (w.status === 'skipped') w = await prepareBoxFiles(pool, st, item); if (w.status === 'skipped') w = await prepareStandFiles(pool, st, item); if (w.status === 'skipped') { const cal = await prepareCalFiles(pool, st, item); if (cal.status !== 'skipped' || cal.reason !== 'Not a photo calendar') w = cal.status === 'skipped' ? { ...cal, status: 'failed' } : cal; }
     return c.json(w.status === 'skipped' ? await prepareCupFiles(pool, st, item) : w);
   });

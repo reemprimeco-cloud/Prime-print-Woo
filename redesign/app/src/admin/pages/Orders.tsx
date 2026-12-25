@@ -163,8 +163,8 @@ export function OrdersPage() {
 }
 
 /* ============================== ORDER DETAIL ============================== */
-type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof' | 'print_pdf' | 'cut_file' | 'proof'; source_id: number | null; bytes: number | null; uv_item: boolean; uv_background: boolean | null; pop_item: boolean; card_item: boolean; wrap_item?: boolean; box_item?: boolean; stand_item?: boolean; cal_item?: boolean; cup_item: boolean;
-  meta: { side?: 'front' | 'back' | 'sides' | 'base' | 'top'; design?: number; face?: 'outside' | 'inside'; copies?: number; card?: { status: string; reason: string }; sheet?: string; sheets?: number; perSheet?: number; drawers?: number; sides?: number; approved?: boolean; laterFiles?: number; name?: string | null; dpi?: number | null; widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; marginMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
+type OrderFile = { id: number; original_name: string; expired: boolean; url?: string | null; item_id: number; kind: 'artwork' | 'uv_tiff' | 'pop_print' | 'pop_diecut' | 'pop_proof' | 'print_pdf' | 'cut_file' | 'proof'; source_id: number | null; bytes: number | null; uv_item: boolean; uv_background: boolean | null; pop_item: boolean; card_item: boolean; wrap_item?: boolean; box_item?: boolean; stand_item?: boolean; sheet_item?: boolean; cal_item?: boolean; cup_item: boolean;
+  meta: { side?: 'front' | 'back' | 'sides' | 'base' | 'top'; design?: number; face?: 'outside' | 'inside'; copies?: number; shapes?: number; dropped?: number; stroke?: boolean; padded?: boolean; card?: { status: string; reason: string }; sheet?: string; sheets?: number; perSheet?: number; drawers?: number; sides?: number; approved?: boolean; laterFiles?: number; name?: string | null; dpi?: number | null; widthCm?: number; heightCm?: number; sourceDpi?: number; lowResolution?: boolean; croppedMm?: number; marginMm?: number; uv?: { status: string; reason: string }; pop?: { status: string; reason: string }; window?: 'traced' | 'plain'; layout?: 'flat' | 'transparent'; background?: boolean; hadTransparency?: boolean; backgroundRemoved?: boolean; windowMm?: [number, number]; nameScale?: number } | null };
 /** The customer's files, each with a download. On UV DTF lines the print-ready TIFF made from the artwork sits under it, and can be made again. */
 function OrderFiles({ orderId }: { orderId: number }) {
   const { t } = useLang();
@@ -235,14 +235,24 @@ function OrderFiles({ orderId }: { orderId: number }) {
             {tif?.meta?.lowResolution && <p className="xs warn-t">{t(`Low resolution for this size: about ${tif.meta.sourceDpi} DPI. Ask the customer for a larger image.`, `الدقة منخفضة لهذا المقاس: نحو ${tif.meta.sourceDpi} DPI. اطلبي من العميل صورة أكبر.`)}</p>}
             {tif && (tif.meta?.croppedMm ?? 0) > 1 && <p className="xs muted">{t(`The image was cropped by ${tif.meta!.croppedMm} mm to fill the ordered size.`, `قُصّت الصورة ${tif.meta!.croppedMm} ملم لتملأ المقاس المطلوب.`)}</p>}
             {!tif && f.meta?.uv && <p className="xs muted">{t('No print file', 'لا يوجد ملف طباعة')}: {f.meta.uv.reason}</p>}
-            {sheet && (
-              <div className="ofile-row sub">
+            {f.sheet_item && files.filter(x => x.kind === 'print_pdf' && x.source_id === f.id && !x.expired).map(x => (
+              <div key={x.id} className="ofile-row sub">
+                <Printer size={17} /><span className="ofile-n" dir="ltr">{x.original_name}</span>
+                <small className="muted">CMYK · {x.meta?.sheet} {t('cm', 'سم')} · {t(`print ${x.meta?.sheets}, ${x.meta?.perSheet} per sheet`, `اطبعي ${x.meta?.sheets} شيت، ${x.meta?.perSheet} في الشيت`)} · {t(`${x.meta?.shapes} stickers in each`, `${x.meta?.shapes} ملصق في كل واحد`)} · {mb(x.bytes)}</small>
+                <a className="btn primary sm" href={href(x)}><Download size={15} />{t('Print + cut', 'طباعة وقص')}</a>
+                {cuts.filter(y => y.meta?.sheet === x.meta?.sheet).map(y => <a key={y.id} className="btn ghost sm" href={href(y)}><Scissors size={15} />{t('Cut only', 'القص فقط')}</a>)}
+              </div>
+            ))}
+            {f.sheet_item && (cproof?.meta?.dropped ?? 0) > 0 && <p className="xs warn-t">{t(`${cproof!.meta!.dropped} tiny shape(s) are not cut: they would fall off.`, `${cproof!.meta!.dropped} شكل صغير جداً ما ينقص لأنه يطيح من الشيت.`)}</p>}
+            {f.sheet_item && cproof?.meta?.stroke === false && <p className="xs muted">{t('The stickers have no white edge, so the line runs just outside the drawing.', 'الملصقات ما لها حد أبيض، فخط القص برّا الرسمة بشوي.')}</p>}
+            {f.sheet_item && cproof?.meta?.padded && <p className="xs muted">{t('The file had other proportions: it was centred on the sheet, not stretched.', 'أبعاد الملف تختلف عن الشيت، فانحط في النص بدون تمديد.')}</p>}
+            {sheet && !f.sheet_item && (              <div className="ofile-row sub">
                 <Printer size={17} /><span className="ofile-n" dir="ltr">{sheet.original_name}</span>
                 <small className="muted">CMYK · {sheet.meta?.sheet ?? '33 × 48'} {t('cm', 'سم')} · {t(`print ${sheet.meta?.sheets} sheets, ${sheet.meta?.perSheet} per sheet`, `اطبعي ${sheet.meta?.sheets} شيت، ${sheet.meta?.perSheet} حبة في الشيت`)}{f.cal_item ? ` · ${t(`3 pages, print each ${sheet.meta?.copies} times. Cut along the marks, then stack 1-2-3, 4-5-6, 7-8-9, 10-11-12.`, `3 صفحات، اطبعي كل صفحة ${sheet.meta?.copies} مرة. القص على العلامات.`)}` : ''}{sheet.meta?.drawers ? ` · ${t(`page 1 the sleeves, page 2 the drawer: print ${sheet.meta.drawers} of page 2`, `صفحة 1 الغلاف، وصفحة 2 الدرج: اطبعي منها ${sheet.meta.drawers} شيت`)}` : ''}{sheet.meta?.sides === 2 ? ` · ${t('page 1 front, page 2 back (turn on the long edge)', 'صفحة 1 الوجه، صفحة 2 الظهر (القلب على الطول)')}` : ''} · {mb(sheet.bytes)}</small>
                 <a className="btn primary sm" href={href(sheet)}><Download size={15} />{t('Print file', 'ملف الطباعة')}</a>
               </div>
             )}
-            {cuts.length > 0 && (
+            {cuts.length > 0 && !f.sheet_item && (
               <div className="ofile-row sub">
                 <Scissors size={17} /><span className="ofile-n">{t('Cut file, with registration marks', 'ملف القص، مع علامات التسجيل')}</span>
                 {cuts.map(x => <a key={x.id} className="btn ghost sm" href={href(x)}><Download size={15} />{x.original_name.split('.').pop()?.toUpperCase()}</a>)}
@@ -258,7 +268,7 @@ function OrderFiles({ orderId }: { orderId: number }) {
               </div>
             )}
             {!sheet && !tif && f.meta?.card && <p className="xs warn-t">{t('No print files', 'لا توجد ملفات طباعة')}: {f.meta.card.reason}</p>}
-            {(f.card_item || f.cup_item || f.wrap_item || f.box_item || f.stand_item || f.cal_item) && lastArt && !f.expired && <button type="button" className="linkbtn xs" disabled={busy === f.id} onClick={() => { void makeCard(f); }}>{busy === f.id ? t('Preparing…', 'جارٍ التحضير…') : f.cup_item ? t('Make the UV files and the proof again', 'أعيدي تحضير ملفات UV والبروفة') : f.cal_item ? t('Make the print file', 'حضّري ملف الطباعة') : files.some(x => x.kind === 'print_pdf' && x.item_id === f.item_id && !x.expired) ? t('Make the print and cut files again', 'أعيدي تحضير ملفات الطباعة والقص') : t('Make the print and cut files', 'حضّري ملفات الطباعة والقص')}</button>}
+            {(f.card_item || f.cup_item || f.wrap_item || f.box_item || f.stand_item || f.sheet_item || f.cal_item) && lastArt && !f.expired && <button type="button" className="linkbtn xs" disabled={busy === f.id} onClick={() => { void makeCard(f); }}>{busy === f.id ? t('Preparing…', 'جارٍ التحضير…') : f.cup_item ? t('Make the UV files and the proof again', 'أعيدي تحضير ملفات UV والبروفة') : f.cal_item ? t('Make the print file', 'حضّري ملف الطباعة') : files.some(x => x.kind === 'print_pdf' && x.item_id === f.item_id && !x.expired) ? t('Make the print and cut files again', 'أعيدي تحضير ملفات الطباعة والقص') : t('Make the print and cut files', 'حضّري ملفات الطباعة والقص')}</button>}
             {pdf && (
               <div className="ofile-row sub">
                 <Printer size={17} /><span className="ofile-n" dir="ltr">{pdf.original_name}</span><small className="muted">CMYK · 33 × 70 {t('cm', 'سم')} · {mb(pdf.bytes)}</small>

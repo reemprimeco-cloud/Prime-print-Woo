@@ -265,7 +265,7 @@ export function CheckoutPage() {
         const at = (id: number, what: string) => `/orders/${encodeURIComponent(order.number)}/items/${id}/${what}?token=${encodeURIComponent(order.accessToken)}`;
         const send = async ({ l, i, u, part, extra }: (typeof toSend)[number]) => {
           const item = (order.items as { id: number }[] | undefined)?.[i], name = (extra ? extra.file : part ? l.artwork[part]?.file : l.artwork.file) ?? u?.name ?? '';
-          const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = extra ? { side: extra.side, design: extra.design } : l.custom?.api?.design || l.custom?.api?.stand || l.custom?.api?.months || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
+          const cup = l.custom?.api?.cup as { outside?: unknown } | undefined, side = extra ? { side: extra.side, design: extra.design } : l.custom?.api?.design || l.custom?.api?.stand || l.custom?.api?.months || (l.custom?.api?.sticker as { approved?: boolean } | undefined)?.approved || cup ? { side: part || (cup && !cup.outside ? 'back' : 'front') } : {};   // tags and bookmarks: which side this file is
           if (!item) { failed.push(name); return; }
           if (l.artwork.kind === 'designer' && l.artwork.designId) {   // Prime Designer: the approved print file goes to the order line
             try { await api.post(at(item.id, 'design'), { designId: l.artwork.designId, session: designerSession() }); }

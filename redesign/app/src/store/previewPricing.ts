@@ -56,16 +56,16 @@ export function previewPrice(model: CalcModel, i: CalcInput): CalcOut {
     const total = kwd(Math.max(raw, SELL.paper.minOrder));
     return { ok: true, total, unit: total / i.qty, d: { minApplied: raw < SELL.paper.minOrder, sheets: n.sheets, sheetPrice: set ? kwd(sum / n.sheets) : price, sheetSum: kwd(sum), lamination: kwd(lam) } };
   }
-  const base = n.sheets * SELL.pp.perSheet;
-  const disc = n.sheets >= SELL.pp.bulkQty ? base * SELL.pp.bulkPct : 0;
-  const lam = i.extra ? n.sheets * SELL.pp.lamination : 0;
-  const total = kwd(base - disc + lam);
-  return { ok: true, total, unit: total / i.qty, d: { sheets: n.sheets, baseCost: kwd(base), discount: kwd(disc), lamination: kwd(lam), large: i.qty > SELL.pp.largeOrderQty } };
+  const { big, small, base, discount } = n.pp!;
+  const lam = i.extra ? big * SELL.pp.laminationBig + small * SELL.pp.lamination : 0;
+  const total = kwd(base - discount + lam);
+  return { ok: true, total, unit: total / i.qty, d: { sheets: n.sheets, big, small, baseCost: kwd(base), discount: kwd(discount), lamination: kwd(lam), large: i.qty > SELL.pp.largeOrderQty } };
 }
 
 /** The most sheets that cost the same as `qty` of them (the free places on the printing sheet, or the film already paid for). */
 export function sameTotal(model: CalcModel, i: CalcInput): number {
   const first = previewPrice(model, i); if (!first.ok) return i.qty;
+  if (model === 'paper_sticker' || model === 'pp_sticker') return (i.set ? nestSet(model, i.set, i.qty) : nestSticker(model, i.w, i.h, i.qty)).room ?? i.qty;   // the free places on the sheets
   let q = i.qty;
   for (let k = 0; k < 60; k++) { const n = previewPrice(model, { ...i, qty: q + 1 }); if (!n.ok || Math.abs(n.total - first.total) > .0005) break; q++; }
   return q;

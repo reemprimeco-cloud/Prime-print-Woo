@@ -31,9 +31,13 @@ test('paper stickers match the old calculator (size × quantity × lamination), 
   assert.deepEqual([at(1), at(50, true), at(85), at(85, true)], [5, 5, 6, 6.1]);   // one sheet: the minimum; two sheets: the sheet price
   assert.ok(r.priced > 250 && r.refused > 0, JSON.stringify(r));
 });
-test('PP stickers match the live calculator', () => {
-  const r = run('pp_sticker', gold.pp, 'lam', x => x.r.pieces_per_sheet >= 1);
-  assert.ok(r.priced > 300 && r.refused > 0, JSON.stringify(r));
+test('PP stickers: one small sheet costs what it did; a bigger order goes on the large sheet (7 KWD) and never costs more than before, and more pieces never cost less', () => {
+  const at = (w: number, h: number, qty: number, lamination = false) => priceLine(prod('pp_sticker'), { productId: 1, qty, sticker: { w, h, lamination } }); let same = 0, less = 0;
+  for (const x of gold.pp as Row[]) if (x.r.pieces_per_sheet >= 1) { const t = at(x.w, x.h, x.qty, !!x.lam).total, old = Number(x.r.total); assert.ok(t <= old, `${x.w}x${x.h} ${x.qty}: ${t} > ${old}`); if (x.r.sheets === 1) assert.equal(t, old); if (t === old) same++; else less++; }
+  assert.ok(same > 100 && less > 50, `${same} ${less}`);
+  for (const [w, h] of [[10, 10], [25, 25], [21, 29.7], [60, 90]]) for (const lam of [false, true]) { let last = 0; for (let q = 1; q < 700; q++) { const t = at(w, h, q, lam).total; if (!lam) assert.ok(t >= last, `${w}x${h} ${q}`); last = t; } }
+  assert.deepEqual([at(25, 25, 3), at(25, 25, 4), at(25, 25, 99), at(25, 25, 100), at(60, 90, 1)].map(l => [l.total, l.detail!.bigSheets, l.detail!.smallSheets]), [[5, 0, 1], [7, 1, 0], [61, 8, 1], [63, 9, 0], [7, 1, 0]]);
+  assert.throws(() => at(90, 120, 1));
 });
 test('UV DTF matches the live calculator, with and without cutting', () => {
   const r = run('uv_dtf', gold.uvdtf, 'cut', () => true);
@@ -62,7 +66,7 @@ test('UV DTF cutting is added after the 5 KWD minimum', () => {
 test('nesting geometry agrees with the prices (same pieces per sheet, same sheet count, same film length)', async () => {
   const { nestSticker } = await import('../src/pricing/index.ts');
   for (const x of gold.paper as Row[]) { const n = nestSticker('paper_sticker', x.w, x.h, x.qty); assert.equal(n.fits ? n.slots : 0, x.r.pieces_per_sheet); if (n.fits) assert.equal(n.sheets, x.r.sheets); }
-  for (const x of gold.pp as Row[]) { const n = nestSticker('pp_sticker', x.w, x.h, x.qty); assert.equal(n.fits ? n.slots : 0, x.r.pieces_per_sheet); if (n.fits) assert.equal(n.sheets, x.r.sheets); }
+  for (const x of gold.pp as Row[]) { const n = nestSticker('pp_sticker', x.w, x.h, x.qty); if (n.pp) assert.ok(n.pp.perSmall >= Number(x.r.pieces_per_sheet) && n.pp.big * n.pp.perBig + n.pp.small * n.pp.perSmall >= x.qty); else assert.equal(x.r.pieces_per_sheet, 0); }
   for (const x of gold.uvdtf as Row[]) { const n = nestSticker('uv_dtf', x.w, x.h, x.qty); assert.equal(n.sheetH, x.r.sheet_length_cm); }
 });
 

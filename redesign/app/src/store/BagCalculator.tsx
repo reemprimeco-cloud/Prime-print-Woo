@@ -1,3 +1,4 @@
+import NumberInput from '../shared/NumberInput';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Ruler } from 'lucide-react';
 import { useLang, useMoney } from '../shared/i18n';
@@ -35,7 +36,7 @@ export function Num({ id, label, value, onChange, lim, err, step = 1, hint }: { 
       <span>{label}</span>
       <span className="bag-num-in" dir="ltr">
         <button type="button" onClick={() => onChange(Math.max(lim[0], Math.round(((value || 0) - step) * 100) / 100))} aria-label={t(`Decrease ${label}`, `إنقاص ${label}`)}>−</button>
-        <input id={id} type="number" inputMode="decimal" step={0.5} min={lim[0]} max={lim[1]} value={Number.isFinite(value) ? value : ''} onChange={e => onChange(parseFloat(e.target.value))} aria-invalid={err} />
+        <NumberInput id={id} keep inputMode="decimal" step={0.5} min={lim[0]} max={lim[1]} value={Number.isFinite(value) ? value : ''} onChange={e => onChange(parseFloat(e.target.value))} aria-invalid={err} />
         <button type="button" onClick={() => onChange(Math.min(lim[1], Math.round(((value || 0) + step) * 100) / 100))} aria-label={t(`Increase ${label}`, `زيادة ${label}`)}>+</button>
       </span>
       <small className="muted num">{hint ?? `${lim[0]}–${lim[1]} ${t('cm', 'سم')}`}</small>
@@ -88,7 +89,7 @@ export default function BagCalculator({ onChange, initial }: { onChange: (r: Bag
         <div className="bag-qty">
           <label className={`bag-num big ${errs.qty ? 'bad' : ''}`} htmlFor="bag-q"><span className="sr">{t('Number of bags', 'عدد الأكياس')}</span>
             <span className="bag-num-in" dir="ltr"><button type="button" onClick={() => set({ qty: Math.max(1, (i.qty || 1) - 10) })} aria-label="−10">−</button>
-              <input id="bag-q" type="number" inputMode="numeric" min={1} value={Number.isFinite(i.qty) ? i.qty : ''} onChange={e => set({ qty: parseInt(e.target.value, 10) })} />
+              <NumberInput id="bag-q" keep inputMode="numeric" min={1} value={Number.isFinite(i.qty) ? i.qty : ''} onChange={e => set({ qty: parseInt(e.target.value, 10) })} />
               <button type="button" onClick={() => set({ qty: (i.qty || 0) + 10 })} aria-label="+10">+</button></span></label>
           <div className="qchips">{qtyChips.map(q => <button key={q} type="button" className={i.qty === q ? 'chip on' : 'chip'} onClick={() => set({ qty: q })}><span className="num">{q}</span></button>)}</div>
         </div>

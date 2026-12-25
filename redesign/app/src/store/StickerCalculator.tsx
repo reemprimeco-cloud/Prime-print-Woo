@@ -1,8 +1,9 @@
+import NumberInput from '../shared/NumberInput';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Layers, Ruler } from 'lucide-react';
 import { img } from '../shared/data';
 import { useLang, useMoney } from '../shared/i18n';
-import { isSetSize, nestSet, nestSticker, SET_SIZES, type Nesting, type SetLay, type SetSize } from '../../../backend/src/pricing/geometry.ts';
+import { isSetSize, nestSet, PP_BIG, PP_SHEET, nestSticker, SET_SIZES, setSize, type Nesting, type SetLay, type SetSize } from '../../../backend/src/pricing/geometry.ts';
 import { DIECUT_MIN_QTY, nextSheet, PAPER_STEPS, previewPrice, sameTotal, type CalcModel } from './previewPricing';
 import type { SheetList } from '../../../backend/src/pricing/cardPrice.ts';
 import { Num } from './BagCalculator';
@@ -82,7 +83,7 @@ type StickerInput = { w: number; h: number; qty: number; shape: ShapeId; extra: 
 export function stickerInitial(model: StickerModel, api: Record<string, unknown>, qty: number): Partial<StickerInput> {
   const s = (api.sticker ?? api.diecut ?? {}) as { w?: number; h?: number; shape?: string; set?: string; lay?: string; cutting?: boolean; lamination?: boolean | '' | 'matt' | 'gloss'; sides?: 'single' | 'double' };
   const known = (model === 'diecut_cards' ? DIE_SHAPES : SHAPES).find(x => x.id === s.shape);
-  return { qty, ...(isSetSize(s.set) ? { set: s.set, ...(s.lay === 'up' || s.lay === 'side' ? { lay: s.lay } : {}) } : {}), ...(s.w ? { w: Number(s.w) } : {}), ...(s.h ? { h: Number(s.h) } : {}), ...(known ? { shape: known.id as ShapeId } : {}),
+  return { qty, ...(isSetSize(s.set) ? { set: s.set, ...(s.lay === 'up' || s.lay === 'side' ? { lay: s.lay } : {}) } : {}), ...(s.w ? { w: Number(s.w) } : {}), ...(s.h ? { h: Number(s.h) } : {}), ...(isSetSize(s.set) ? setSize(model, s.set) : {}), ...(known ? { shape: known.id as ShapeId } : {}),
     ...(model === 'diecut_cards' ? { lamination: (s.lamination || '') as StickerInput['lamination'], sides: s.sides ?? 'single' } : { extra: model === 'uv_dtf' ? !!s.cutting : !!s.lamination }) };
 }
 
@@ -101,7 +102,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
   const choose = (size: '' | SetSize) => setI(x => {
     if (!size) return { ...x, ...piece, set: '' };
     if (!x.set) setPiece({ w: x.w, h: x.h, qty: x.qty });
-    return { ...x, set: size, ...SET_SIZES[size], lay: '', qty: fill(size, 1, x.extra, '') };
+    return { ...x, set: size, ...setSize(model, size), lay: '', qty: fill(size, 1, x.extra, '') };
   });
   /** Circle, square, star and heart keep their ratio: width and height are one value (diameter, side, or overall size). */
   const locked = (sh: string) => ['circle', 'round', 'square', 'star', 'heart'].includes(sh);
@@ -126,10 +127,10 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
   const res = useMemo(() => previewPrice(model, { w: i.w, h: i.h, qty: i.qty, extra: i.extra, sides: i.sides, lamination: i.lamination, list, set: set_ || undefined, lay: i.lay || undefined }), [model, i, list, set_]);
   const nest = useMemo(() => (set_ ? nestSet(model as 'uv_dtf', set_, lastGood.qty, i.lay || undefined) : nestSticker(model, lastGood.w, lastGood.h, lastGood.qty)), [model, lastGood, set_, i.lay]);
   // so many for the same price: the free places on the printing sheet, or the rest of the row on the film
-  const free = !qtyOk ? 0 : set_ ? fill(set_, i.qty) : uv && sizeOk ? sameTotal(model, { w: i.w, h: i.h, qty: i.qty, extra: i.extra }) : 0;
+  const free = !qtyOk ? 0 : set_ ? fill(set_, i.qty) : !die && sizeOk ? sameTotal(model, { w: i.w, h: i.h, qty: i.qty, extra: i.extra }) : 0;
   const film = (lay: SetLay) => previewPrice('uv_dtf', { w: 1, h: 1, qty: i.qty, set: set_ || undefined, lay });
   const turns = uv && set_ && qtyOk ? { up: film('up'), side: film('side') } : null, best = turns && turns.up.ok && turns.side.ok && Math.abs(turns.up.total - turns.side.total) > .0005 ? (turns.up.total < turns.side.total ? 'up' : 'side') : '';
-  const bigMsg = model === 'diecut_cards' ? t('That size is bigger than our 33 × 48 cm sheet. Ask us for a custom quote.', 'هذا المقاس أكبر من شيتنا 33 × 48 سم. اطلب عرض سعر خاص.')
+  const bigMsg = model === 'pp_sticker' ? t('That size is bigger than our largest sheet (80 × 109 cm to print). Try a smaller sticker, or ask us for a custom quote.', 'هذا المقاس أكبر من أكبر شيت لدينا (منطقة الطباعة 80 × 109 سم). جرّب مقاساً أصغر، أو اطلب عرض سعر خاص.') : model === 'diecut_cards' ? t('That size is bigger than our 33 × 48 cm sheet. Ask us for a custom quote.', 'هذا المقاس أكبر من شيتنا 33 × 48 سم. اطلب عرض سعر خاص.')
     : t(`That size is bigger than the printing area (${nest.sheetW} × ${nest.sheetH} cm). Try a smaller sticker, or ask us for a custom quote.`, `هذا المقاس أكبر من منطقة الطباعة (${nest.sheetW} × ${nest.sheetH} سم). جرّب مقاساً أصغر، أو اطلب عرض سعر خاص.`);
   const lastSheet = list ? list.upTo[list.upTo.length - 1] : 0;
   const error = res.ok ? '' : res.code === 'SIZE' ? t('Enter a width and height of at least 0.1 cm.', 'أدخل عرضاً وارتفاعاً لا يقلان عن 0.1 سم.')
@@ -156,6 +157,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
     { l: t('Minimum order applies', 'يُطبَّق الحد الأدنى للطلب'), v: money(5) },
   ] : [
     // lamination has no price of its own on the page: it is part of the amount for the sheets
+    d.big !== undefined ? { l: [Number(d.big) > 0 && t(`${d.big} large sheet(s)`, `${d.big} شيت كبير`), Number(d.small) > 0 && t(`${d.small} small sheet(s)`, `${d.small} شيت صغير`)].filter(Boolean).join(' + '), v: money(res.total + Number(d.discount ?? 0)) } :
     steps || i.extra ? { l: set_ ? t(`${d.sheets} printing sheet(s)`, `${d.sheets} شيت طباعة`) : t(`${d.sheets} sheet(s)`, `${d.sheets} شيت`), v: money(res.total + Number(d.discount ?? 0)) } :
     { l: t(set_ ? `${d.sheets} printing sheet(s) × ${money(perSheet)}` : `${d.sheets} sheet(s) × ${money(perSheet)}`, set_ ? `${d.sheets} شيت طباعة × ${money(perSheet)}` : `${d.sheets} شيت × ${money(perSheet)}`), v: money(Number(d.sheetSum ?? d.baseCost)) },
     ...(Number(d.discount) > 0 ? [{ l: t('Bulk discount', 'خصم الكمية'), v: `−${money(Number(d.discount))}` }] : []),
@@ -196,6 +198,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
           {best && best !== (nest.rotated ? 'side' : 'up') && <button type="button" className="linkbtn set-free" onClick={() => set({ lay: best })}>{best === 'up' ? t(`Vertical uses less film and costs less for ${i.qty}`, `الطولي يستهلك فيلماً أقل وسعره أقل لعدد ${i.qty}`) : t(`Horizontal uses less film and costs less for ${i.qty}`, `العرضي يستهلك فيلماً أقل وسعره أقل لعدد ${i.qty}`)}</button>}
         </>}
         {uv ? <p className="size-note red" role="note"><AlertCircle size={18} aria-hidden /><span><b>{t('Important', 'مهم')}</b>
+          <span>{t(`${set_} prints at ${num(i.w)} × ${num(i.h)} cm, in the same proportions, to fit the roll.`, `شيت ${set_} يُطبع بمقاس ${num(i.w)} × ${num(i.h)} سم بنفس النسبة ليناسب الرول.`)}</span>
           <span>{t('The design must have no background (transparent).', 'يجب أن يكون التصميم بدون خلفية (مفرّغ).')}</span>
           <span>{t('The stickers come uncut on the sheet: you cut each one and apply it yourself.', 'تصلك الملصقات داخل الشيت بدون قص: تقصّ كل ملصق وتلصقه بنفسك.')}</span>
           <span>{t('If the background cannot be removed, we will contact you before printing.', 'إذا تعذّرت إزالة الخلفية، سنتواصل معك قبل الطباعة.')}</span></span></p>
@@ -232,7 +235,7 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
         <div className="bag-qty">
           <label className={`bag-num big ${!qtyOk || (die && i.qty < DIECUT_MIN_QTY) ? 'bad' : ''}`} htmlFor="st-q"><span className="sr">{set_ ? t('Number of sheets', 'عدد الشيتات') : t('Number of pieces', 'عدد القطع')}</span>
             <span className="bag-num-in" dir="ltr"><button type="button" onClick={() => set({ qty: Math.max(1, (i.qty || 1) - step) })} aria-label={`−${step}`}>−</button>
-              <input id="st-q" type="number" inputMode="numeric" min={1} value={Number.isFinite(i.qty) ? i.qty : ''} onChange={e => set({ qty: parseInt(e.target.value, 10) })} aria-invalid={!qtyOk} />
+              <NumberInput id="st-q" keep inputMode="numeric" min={1} value={Number.isFinite(i.qty) ? i.qty : ''} onChange={e => set({ qty: parseInt(e.target.value, 10) })} aria-invalid={!qtyOk} />
               <button type="button" onClick={() => set({ qty: (i.qty || 0) + step })} aria-label={`+${step}`}>+</button></span></label>
           <div className="qchips">{qtyChips.map(q => <button key={q} type="button" className={i.qty === q ? 'chip on' : 'chip'} onClick={() => set({ qty: q })}><span className="num">{q}</span></button>)}</div>
         </div>
@@ -256,10 +259,12 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
         <p className="nest-read" aria-live="polite">
           {nest.kind === 'roll'
             ? <><b className="num">{nest.cols}</b> {t('across', 'بالعرض')} · <b className="num">{nest.rows}</b> {t('rows', 'صفوف')} · <b className="num">{nest.sheetH}</b> {t('cm of film', 'سم من الفيلم')} <span className="muted">({t(`${nest.sheetW} cm roll`, `رول ${nest.sheetW} سم`)})</span></>
+            : nest.pp ? <><b className="num">{nest.slots}</b> {nest.pp.big ? t('on a large sheet', 'في الشيت الكبير') : t('on a small sheet', 'في الشيت الصغير')} <span className="muted" dir="auto">({(nest.pp.big ? PP_BIG : PP_SHEET).label} {t('cm', 'سم')})</span> · {[nest.pp.big > 0 && t(`${nest.pp.big} large`, `${nest.pp.big} كبير`), nest.pp.small > 0 && t(`${nest.pp.small} small`, `${nest.pp.small} صغير`)].filter(Boolean).join(' + ')}</>
             : set_ ? <>{t(`One printing sheet fits ${nest.slots} × ${set_}`, `شيت الطباعة يتسع لـ ${nest.slots} × ${set_}`)} · <b className="num">{nest.sheets}</b> {t(nest.sheets === 1 ? 'printing sheet' : 'printing sheets', 'شيت طباعة')} <span className="muted">({nest.sheetW} × {nest.sheetH} {t('cm', 'سم')})</span></>
             : <><b className="num">{nest.slots}</b> {t('per sheet', 'في الشيت')} · <b className="num">{nest.sheets}</b> {nest.sheets === 1 ? t('sheet', 'شيت') : t('sheets', 'شيتات')} <span className="muted">({t(`usable area ${nest.sheetW} × ${nest.sheetH} cm`, `منطقة الطباعة ${nest.sheetW} × ${nest.sheetH} سم`)})</span></>}
         </p>
-        {nest.rotated && !set_ && <small className="muted">{t('Turned 90° because it fits more cards on the sheet.', 'مُدارة 90° لأنها تتسع لبطاقات أكثر في الشيت.')}</small>}
+        {!!nest.pp?.big && <small className="muted">{t('We moved you to the large sheet: it costs less for this size and quantity.', 'نقلناك إلى الشيت الكبير لأنه أوفر لهذا المقاس وهذه الكمية.')}</small>}
+        {nest.rotated && !set_ && <small className="muted">{t('Turned 90° because more of them fit on the sheet.', 'مُدارة 90° ليتسع الشيت لعدد أكبر.')}</small>}
         {nest.kind === 'sheet' && nest.sheets > 1 && <small className="muted">{t('Showing the first sheet. The rest are laid out the same way.', 'نعرض الشيت الأول، وباقي الشيتات بنفس التوزيع.')}</small>}
         {nest.kind === 'roll' && nest.sheetH > nest.sheetW * 3 && <small className="muted">{t('Showing the start of the roll.', 'نعرض بداية الرول.')}</small>}
         <div className="nest-key"><span><i className="k-piece" />{set_ ? t('Your sheets', 'شيتاتك') : t('Your pieces', 'قطعك')}</span>{nest.kind === 'sheet' && <span><i className="k-ghost" />{t('Free space', 'مساحة فارغة')}</span>}</div>
