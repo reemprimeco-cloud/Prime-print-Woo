@@ -224,9 +224,8 @@ export function CheckoutPage() {
   // the fee depends on the governorate: the one chosen here, or the saved address's
   const govAt = governorates.findIndex(g => g.id === (useSaved === 'new' ? f.gov : addresses.find(a => a.id === useSaved)?.governorate));
   const { subtotal, discount, delivery, total, fees } = useDisplayTotals(cart, coupon, digitalOnly ? 'digital' : pickup ? 'pickup' : 'delivery', { subtotal: localSub, discount: localDisc }, !pickup && govAt >= 0 ? govAt + 1 : undefined);
-  const others = Object.entries(fees.by).filter(([, v]) => v !== fees.base), dearer = new Map<number, string[]>();
-  for (const [id, v] of others) { const g = governorates[Number(id) - 1]; if (g) dearer.set(v, [...(dearer.get(v) ?? []), tx(g.name)]); }
-  const feeNote = [...dearer].map(([v, n]) => t(`${n.join(' and ')}: ${money(v)}`, `${n.join(' و')}: ${money(v)}`)).join(' · ');
+  // the fee shows once the governorate is known (2 or 3 KWD); until then nothing is promised and the total is without it
+  const feeOpen = !digitalOnly && !pickup && govAt < 0, fee = govAt >= 0 ? fees.by[String(govAt + 1)] ?? fees.base : null, dueNow = feeOpen ? Math.round((total - delivery) * 1000) / 1000 : total;
 
   /** Connected site: the order is created on the server, which prices it again from the catalogue. */
   const placeOrder = async () => {
@@ -400,7 +399,7 @@ export function CheckoutPage() {
               {!user && <A to="account" className="link small">{t('Log in now', 'سجّل الدخول الآن')}</A>}
             </div></div>}
             {!digitalOnly && <div className="ship-opts" role="radiogroup" aria-label={t('Delivery method', 'طريقة الاستلام')}>
-              <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Delivery', 'التوصيل')}</b><small className="muted">{t('Anywhere in Kuwait', 'لكل مناطق الكويت')}{feeNote && <><br />{feeNote}</>}</small></span><b className="num">{!pickup && !delivery ? t('Free', 'مجاناً') : money(!pickup ? delivery : fees.by[String(govAt + 1)] ?? fees.base)}</b></button>
+              <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Delivery', 'التوصيل')}</b><small className="muted">{t('Anywhere in Kuwait', 'لكل مناطق الكويت')}</small></span><b className="num">{fee == null ? t('By governorate', 'حسب المحافظة') : money(fee)}</b></button>
               <button type="button" role="radio" aria-checked={pickup} className={pickup ? 'on' : ''} onClick={() => setPickup(true)}><Store size={20} /><span><b>{t('Pick up from Prime', 'الاستلام من برايم')}</b><small className="muted">{t('We message you when it is ready', 'نراسلك عندما يجهز الطلب')}</small></span><b>{t('Free', 'مجاناً')}</b></button>
             </div>}
 
@@ -430,7 +429,7 @@ export function CheckoutPage() {
                       {differs && <p className="small pin-diff" role="status">{t(`Your pin is in ${mapName}, not the area written below.`, `الموقع على الخريطة في ${mapName}، وليس في المنطقة المكتوبة أدناه.`)} <button type="button" className="linkbtn" onClick={takeMap}>{t('Use the map’s address', 'استخدم عنوان الخريطة')}</button></p>}
                       <p className="small muted addr-must">{t('All of these are required. You can edit anything the map filled in.', 'كل الخانات التالية إلزامية، ويمكنك تعديل ما عبّأته الخريطة.')}</p>
                       <div className="fgrid addr">
-                        <Field id="f-gov" label={t('Governorate', 'المحافظة')} error={errors.gov}>
+                        <Field id="f-gov" label={t('Governorate', 'المحافظة')} error={errors.gov} hint={fee == null ? undefined : t(`Delivery: ${money(fee)}`, `التوصيل: ${money(fee)}`)}>
                           <select id="f-gov" value={f.gov} onChange={e => { set('gov', e.target.value); set('area', ''); }} aria-invalid={!!errors.gov}>
                             <option value="">{t('Select…', 'اختر…')}</option>
                             {governorates.map(g => <option key={g.id} value={g.id}>{tx(g.name)}</option>)}
@@ -483,14 +482,14 @@ export function CheckoutPage() {
                 <span className="pay-txt"><b>{t('KNET, card or Apple Pay', 'كي نت أو بطاقة أو Apple Pay')}</b><small className="muted">{t('Pay in full securely with UPayments', 'ادفع المبلغ كاملاً بأمان عبر UPayments')}</small></span>
                 <span className="pay-logos"><img src={img('upayments.svg')} alt="UPayments" className="upay" /><span className="knet">KNET</span><span>VISA</span><span>MC</span></span>
               </button>
-              {total >= DEEMA_MIN ? <button type="button" role="radio" aria-checked={f.pay === 'deema'} className={`pay-row ${f.pay === 'deema' ? 'on' : ''}`} onClick={() => set('pay', 'deema')}>
+              {dueNow >= DEEMA_MIN ? <button type="button" role="radio" aria-checked={f.pay === 'deema'} className={`pay-row ${f.pay === 'deema' ? 'on' : ''}`} onClick={() => set('pay', 'deema')}>
                 <span className="radio" />
-                <span className="pay-txt"><b>{t('Pay in 4 with Deema', 'قسّطها على 4 مع ديما')}</b><small className="muted"><span className="num">{money(total / 4)}</span> {t('today, then 3 monthly payments. No interest.', 'اليوم، ثم 3 دفعات شهرية بدون فوائد.')}</small></span>
+                <span className="pay-txt"><b>{t('Pay in 4 with Deema', 'قسّطها على 4 مع ديما')}</b><small className="muted"><span className="num">{money(dueNow / 4)}</span> {t('today, then 3 monthly payments. No interest.', 'اليوم، ثم 3 دفعات شهرية بدون فوائد.')}</small></span>
                 <span className="pay-logos"><img src={img('deema.png')} alt="Deema" className="deema-l" /></span>
               </button> : <p className="muted xsmall">{t(`Pay in 4 with Deema is available on orders of ${money(DEEMA_MIN)} or more.`, `التقسيط مع ديما متاح للطلبات من ${money(DEEMA_MIN)} فأكثر.`)}</p>}
             </div>
             {errors.pay && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.pay}</p>}
-            {f.pay === 'deema' && total >= DEEMA_MIN && <Deema total={total} />}
+            {f.pay === 'deema' && dueNow >= DEEMA_MIN && <Deema total={dueNow} />}
             <label className={`check ${errors.terms ? 'has-err' : ''}`}><input id="f-terms" type="checkbox" checked={f.terms} onChange={e => set('terms', e.target.checked)} aria-invalid={!!errors.terms} /><span>{t('I agree to the', 'أوافق على')} <PolicyLink id="terms">{t('terms and conditions', 'الشروط والأحكام')}</PolicyLink>{digitalOnly ? '.' : t(' and confirm my artwork is mine to print.', ' وأؤكد أن لدي حق طباعة التصميم.')}</span></label>
             {errors.terms && <p className="field-err" role="alert"><AlertCircle size={14} />{errors.terms}</p>}
             {!connected && <label className="demo-toggle"><input type="checkbox" checked={payFail} onChange={e => setPayFail(e.target.checked)} /> {t('Prototype: simulate a declined payment', 'للنموذج: محاكاة رفض الدفع')}</label>}
@@ -503,13 +502,13 @@ export function CheckoutPage() {
           <dl className="totals">
             <div><dt>{t('Subtotal', 'المجموع الفرعي')}</dt><dd className="num">{money(subtotal)}</dd></div>
             {discount > 0 && <div className="disc"><dt>{t('Discount', 'الخصم')}</dt><dd className="num">−{money(discount)}</dd></div>}
-            {!digitalOnly && <div><dt>{pickup ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{delivery ? money(delivery) : t('Free', 'مجاناً')}</dd></div>}
-            <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(total)}</dd></div>
+            {!digitalOnly && <div><dt>{pickup ? t('Pick up', 'الاستلام') : t('Delivery', 'التوصيل')}</dt><dd className="num">{feeOpen ? t('By governorate', 'حسب المحافظة') : delivery ? money(delivery) : t('Free', 'مجاناً')}</dd></div>}
+            <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(dueNow)}</dd></div>
           </dl>
           {cart.filter(l => askBg.includes(l.key)).map(l => { const p = productById(l.productId); return p && (
             <div key={l.key}><b className="small">{tx(p.name)}</b><UvBackground id={`uv-${l.key}`} value={(l.custom?.api?.sticker as { background?: boolean } | undefined)?.background} missing={bgNote && unsure.some(x => x.key === l.key)} onChange={on => setBackground(l.key, on)} /></div>); })}
           <button type="submit" className="btn primary block lg" disabled={busy}>
-            {busy ? <span className="spinner" aria-label={t('Processing', 'جارٍ المعالجة')} /> : testCode ? <><FlaskConical size={16} />{t('Place test order', 'إرسال طلب تجريبي')}</> : <><Lock size={16} />{f.pay === 'deema' ? t(`Pay ${money(total / 4)} with Deema`, `ادفع ${money(total / 4)} مع ديما`) : t(`Pay ${money(total)}`, `ادفع ${money(total)}`)}</>}
+            {busy ? <span className="spinner" aria-label={t('Processing', 'جارٍ المعالجة')} /> : testCode ? <><FlaskConical size={16} />{t('Place test order', 'إرسال طلب تجريبي')}</> : <><Lock size={16} />{f.pay === 'deema' ? t(`Pay ${money(dueNow / 4)} with Deema`, `ادفع ${money(dueNow / 4)} مع ديما`) : t(`Pay ${money(dueNow)}`, `ادفع ${money(dueNow)}`)}</>}
           </button>
           {pending.length > 0 && (
             <div id="upload-wait" className={waitNote ? 'upload-wait' : 'upload-wait quiet'} role={waitNote ? 'alert' : 'status'}>
