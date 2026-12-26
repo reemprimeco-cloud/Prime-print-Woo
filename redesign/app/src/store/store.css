@@ -672,7 +672,7 @@ input[type=range] { width: 100%; accent-color: var(--navy); }
 .stickercalc { display: grid; gap: 18px; --nest-bg: var(--surface-2, #F3F7FA); }
 .bag-dims.two { grid-template-columns: 1fr 1fr; }
 .check-row { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding: 10px 2px; cursor: pointer; }
-.check-row input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--navy); }
+.check-row input { flex: none; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--navy); }
 .nest-box { background: var(--nest-bg); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: grid; place-items: center; }
 .nest { width: 100%; max-height: 360px; display: block; }
 .nest.is-roll { max-height: 420px; }
