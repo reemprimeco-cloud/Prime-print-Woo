@@ -1,3 +1,4 @@
+import { IN_STOCK } from './stock.ts';
 import { lightPhoto } from './photo.ts';
 import { SALE_SQL } from './catalog.ts';
 import { salePrice, type Sale } from './pricing/sale.ts';
@@ -44,7 +45,7 @@ export function renderLanding(shell: string, l: Landing): string {
 
 export async function productLanding(pool: Pool, slug: string): Promise<Landing | null> {
   const p = (await pool.query<{ id: number; slug_en: string; name_en: string; name_ar: string | null; short_en: string | null; description_en: string | null; in_stock: boolean; category: string | null; kind: string; sale: Sale | null }>(
-    `SELECT p.id, p.slug_en, p.name_en, p.name_ar, p.short_en, p.description_en, p.in_stock, c.name_en AS category, p.kind::text AS kind, ${SALE_SQL}
+    `SELECT p.id, p.slug_en, p.name_en, p.name_ar, p.short_en, p.description_en, ${IN_STOCK} AS in_stock, c.name_en AS category, p.kind::text AS kind, ${SALE_SQL}
        FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE (p.slug_en = $1 OR $1 = ANY(p.old_slugs)) AND p.status = 'published' ORDER BY (p.slug_en = $1) DESC LIMIT 1`, [slug])).rows[0];
   if (!p) return null;
   const img = (await pool.query<{ ref: string }>(

@@ -1,3 +1,4 @@
+import { returnStock, takeStock } from './stock.ts';
 import type { Db } from './db/types.ts';
 import { can, type Role } from './auth/permissions.ts';
 import { flowFor, isFinal, nextStage, type Stage } from './flow.ts';
@@ -161,6 +162,7 @@ export async function cancelOrder(db: Db, actor: Actor, orderId: number, reason?
     if (o.stage !== 'new') throw new FlowError('BAD_TRANSITION', 'We have started on this order. Contact us to cancel.');
   }
   const paid = await isPaid(db, o);
+  await returnStock(db, o.id);
   await db.query("UPDATE orders SET stage = 'cancelled', cancelled_at = now() WHERE id = $1", [o.id]);
   await event(db, o, actor, 'cancelled', { from: o.stage, to: 'cancelled', note: reason, data: paid ? { refundDue: true } : undefined });
   return { refundDue: paid };
@@ -170,6 +172,7 @@ async function settle(db: Db, o: OrderRow, a: Actor, kind: string, note: string 
   const r = await db.query("UPDATE payments SET status = 'paid', paid_at = now() WHERE order_id = $1 AND status = 'pending'", [o.id]);
   if (!r.rowCount) throw new FlowError('BAD_TRANSITION', 'There is no pending payment on this order');
   await event(db, o, a, kind, { note: note ?? undefined });
+  for (const s of await takeStock(db, o.id)) await event(db, o, a, 'stock_short', { note: `Sold ${s.sold} × ${s.name}, but only ${s.had} were left in stock` });
   // Paid downloads get their links now. An order of downloads only is complete as soon as it is paid.
   await db.query(
     `INSERT INTO downloads (order_item_id, max_downloads, expires_at)

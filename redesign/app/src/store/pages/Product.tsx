@@ -1,4 +1,5 @@
 import { ProductReviews } from '../reviewBlocks';
+import { isOut, leftText } from '../stockText';
 import { packLine, packOf, qtyText, unitText, workDays } from '../qtyText';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { UPLOAD_MAX_MB, limitLabel, shrinkToHeight, sizeLabel } from '../uploadArtwork';
@@ -10,7 +11,7 @@ import { haptic } from '../nativeApp';
 import { DesignerModal, DesignPicture, sizeKey, type DesignDone, type DesignSize } from '../designerHost';
 import { AlertCircle, Check, FileDown, ChevronDown, Clock, FileCheck2, FileUp, PenTool, Share, ShieldCheck, Truck, Upload, Tag } from 'lucide-react';
 import { useLang, useMoney } from '../../shared/i18n';
-import { betterRun, byPiece, categories, defaultSelection, readyDesign, img, priceOf, products, type OptionValue, type Selection, fromPrice, onSale } from '../../shared/data';
+import { betterRun, byPiece, categories, defaultSelection, readyDesign, img, MAX_PIECES, priceOf, products, type OptionValue, type Selection, fromPrice, onSale } from '../../shared/data';
 import { QuoteButton, type QuoteLine } from './Quote';
 import { DEEMA_MIN } from '../../shared/config';
 import { A, Deema, Price, ProductCard, QtyStep, Rail, Segmented, SaleBubble } from '../ui';
@@ -231,6 +232,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const specTxt = price.lines.map(l => tx(l.value)).join(' · ');
   // a quote asked for on the site: the choices made here go with it, the price comes back with a link to pay
   const { qty: _q, ...picks } = sel as Record<string, string>;
+  const out = isOut(p), left = leftText(p, t), most = Math.min(MAX_PIECES, p.stockQty ?? MAX_PIECES);   // counted stock: no more than what is left
   const packTxt = p.noPrice ? '' : packLine(lang, p, money(price.unit));
   const unitLine = p.noPrice ? '' : unitText(lang, p, price.qty, money(price.unit));
   const quoteLine: QuoteLine = { productId: p.id, qty: Math.max(1, price.qty || 1), ...(calc ? (st?.api ?? {}) : isBag && bag ? { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } : single ? {} : { options: picks }), ...(Object.keys(exClean).length ? { extras: exClean } : {}) };
@@ -285,14 +287,14 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           {saleNote}
           <p className="lead muted">{tx(p.short)}</p>
           <ul className="pdp-meta">
-            {kind !== 'digital' && <li><Clock size={16} />{readyDay ? t(`Pre-order: ready by ${readyDay}`, `طلب مسبق: جاهز بتاريخ ${readyDay}`) : p.proof ? t(`Ready ${workDays('en', p.turnaround)} after proof approval`, `جاهز خلال ${workDays('ar', p.turnaround)} من الموافقة على البروفة`)  : noFile ? t(`Ready within ${workDays('en', p.turnaround)}`, `جاهز خلال ${workDays('ar', p.turnaround)}`) : t(`Ready ${workDays('en', p.turnaround)} after we check your file`, `جاهز خلال ${workDays('ar', p.turnaround)} من مراجعة ملفك`)}</li>}
+            {out ? <li className="out"><AlertCircle size={16} />{t('Sold out for now', 'غير متوفر حالياً')}</li> : kind !== 'digital' && <li><Clock size={16} />{readyDay ? t(`Pre-order: ready by ${readyDay}`, `طلب مسبق: جاهز بتاريخ ${readyDay}`)  : !p.turnaround ? (noFile ? t('In stock, ready for delivery', 'متوفر وجاهز للتوصيل') : t('Made the same day we check your file', 'يُجهَّز في نفس يوم مراجعة ملفك')) : p.proof ? t(`Ready ${workDays('en', p.turnaround)} after proof approval`, `جاهز خلال ${workDays('ar', p.turnaround)} من الموافقة على البروفة`)  : noFile ? t(`Ready within ${workDays('en', p.turnaround)}`, `جاهز خلال ${workDays('ar', p.turnaround)}`) : t(`Ready ${workDays('en', p.turnaround)} after we check your file`, `جاهز خلال ${workDays('ar', p.turnaround)} من مراجعة ملفك`)}</li>}
             {kind === 'digital' ? <li><FileDown size={16} />{t('Download right after payment', 'تحميل مباشرة بعد الدفع')}</li> : <li><Truck size={16} />{t('Delivery anywhere in Kuwait, or pick up', 'توصيل لكل مناطق الكويت، أو استلام من المحل')}</li>}
           </ul>
 
           <div className="opts">
             {single ? (kind === 'digital'
               ? <div className="info-card"><FileDown size={20} /><div><b>{t('Instant download', 'تحميل فوري')}</b><p className="muted small">{t(`You get the download link on the order page right after payment. Valid for ${p.digital?.expiryDays ?? 30} days, up to ${p.digital?.downloadLimit ?? 5} downloads. Nothing is printed or delivered.`, `يظهر رابط التحميل في صفحة الطلب مباشرة بعد الدفع، وهو صالح ${p.digital?.expiryDays ?? 30} يوماً وحتى ${p.digital?.downloadLimit ?? 5} مرات تحميل. لا طباعة ولا توصيل.`)}</p></div></div>
-              : <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div><QtyStep value={qty1} onChange={setQty1} />{packTxt && <p className="pack-line">{packTxt}</p>}</div>)
+              : <div className="opt"><div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div><QtyStep value={qty1} max={Math.max(1, most)} onChange={setQty1} />{left && <p className="stock-left">{left}</p>}{packTxt && <p className="pack-line">{packTxt}</p>}</div>)
             : p.card ? <CardCalculator key={p.id} card={p.card} onChange={setSt} /> : calc ? <StickerCalculator key={p.id} model={calc} list={p.sheetList} onChange={setSt} /> : isBag ? <BagCalculator onChange={setBag} /> : <>
             <div className="cfg" role="list">
               {p.options.map(o => {
@@ -366,13 +368,13 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
 
             <div className="opt">
               <div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div>
-              {byPiece(p) ? <QtyStep value={Number(sel.qty) || 1} onChange={q => setSel(s => ({ ...s, qty: String(q) }))} /> : <>
+              {byPiece(p) ? <QtyStep value={Number(sel.qty) || 1} max={Math.max(1, most)} onChange={q => setSel(s => ({ ...s, qty: String(q) }))} /> : <>
               <div className="qty-grid" role="radiogroup" aria-label={t('Quantity', 'الكمية')}>
                 {p.tiers.filter(([q], i) => moreQty || i < 4 || sel.qty === String(q)).map(([q]) => {
                   const pr = priceOf(p, { ...sel, qty: String(q) });
                   const on = sel.qty === String(q);
                   return (
-                    <button key={q} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => setSel(s => ({ ...s, qty: String(q) }))}>
+                    <button key={q} type="button" role="radio" aria-checked={on} disabled={p.stockQty != null && q > p.stockQty} className={on ? 'on' : ''} onClick={() => setSel(s => ({ ...s, qty: String(q) }))}>
                       <b className="num">{q.toLocaleString('en-US')}</b>
                       <span className="num">{money(pr.total)}</span>
                       <small className="num muted">{money(pr.unit, { bare: true })} / {!packOf(p) ? t('pc', 'قطعة') : p.packIn === 'carton' ? t('carton', 'كرتون') : t('pack', 'باكج')}</small>
@@ -383,11 +385,12 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               {p.tiers.length > 4 && !moreQty && !p.tiers.slice(4).some(([q]) => sel.qty === String(q)) && (
                 <button type="button" className="linkbtn qty-more" onClick={() => setMoreQty(true)}>{t(`Larger runs: ${p.tiers.slice(4).map(x => x[0].toLocaleString('en-US')).join(', ')}`, `كميات أكبر: ${p.tiers.slice(4).map(x => x[0].toLocaleString('en-US')).join('، ')}`)}</button>
               )}
-              {p.anyQty && <div className="qty-any"><span>{t('Or any number', 'أو اختر أي عدد')}</span><QtyStep value={Number(sel.qty) || 1} onChange={q => setSel(s => ({ ...s, qty: String(q) }))} />
+              {p.anyQty && <div className="qty-any"><span>{t('Or any number', 'أو اختر أي عدد')}</span><QtyStep value={Number(sel.qty) || 1} max={Math.max(1, most)} onChange={q => setSel(s => ({ ...s, qty: String(q) }))} />
                 {better && <button type="button" className="linkbtn" onClick={() => setSel(s => ({ ...s, qty: String(better.qty) }))}>{t(`${better.qty} pieces cost ${money(better.total)}: take them instead`, `${better.qty} قطعة بسعر ${money(better.total)}، خذها بدلاً من ذلك`)}</button>}</div>}
               {p.tiers.length > 1 && priceOf(p, { ...sel, qty: String(p.tiers[p.tiers.length - 1][0]) }).unit < priceOf(p, { ...sel, qty: String(p.tiers[0][0]) }).unit - .0005 && <small className="muted">{t('Bigger runs cost less per piece.', 'كلما زادت الكمية قلّ سعر القطعة.')}</small>}
               </>}
               {packTxt && <p className="pack-line">{packTxt}</p>}
+              {left && <p className="stock-left">{left}</p>}
             </div>
             </>}
 
@@ -515,7 +518,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             {quoteMode
               ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary block lg">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
               : <>
-                <button type="button" className="btn primary block lg" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? (waiting ? t('Approve your design', 'اعتمد تصميمك') : t('Design and approve first', 'صمّم واعتمد أولاً')) : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add your 12 pictures', 'أضف صورك الـ12')) : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
+                <button type="button" className="btn primary block lg" disabled={out} onClick={onAdd}>{out ? t('Sold out', 'غير متوفر') : canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? (waiting ? t('Approve your design', 'اعتمد تصميمك') : t('Design and approve first', 'صمّم واعتمد أولاً')) : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add your 12 pictures', 'أضف صورك الـ12')) : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
               </>}
             {bigJob && <QuoteButton p={p} line={quoteLine} spec={specTxt}>{t('Ask for a quote first', 'اطلب عرض سعر أولاً')}</QuoteButton>}
             {!quoteMode && kind !== 'digital' && price.total < DEEMA_MIN && <p className="xsmall muted">{deemaHint}</p>}
@@ -537,7 +540,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
         <div>{p.noPrice ? <b className="bb-price">{t('Price on request', 'السعر عند الطلب')}</b> : <>{price.total < price.was && <s className="num was">{money(price.was, { bare: true })}</s>}<Price value={price.total} className="bb-price" /></>}{!!packOf(p) && <small className="muted">{qtyText(lang, p, price.qty)}</small>}{price.total >= DEEMA_MIN && <small className="muted num">{money(price.total / 4)} × 4 {t('with Deema', 'مع ديما')}</small>}</div>
         {quoteMode
           ? <QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn primary">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton>
-          : <button type="button" className="btn primary" onClick={onAdd}>{canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? (waiting ? t('Approve design', 'اعتمد التصميم') : t('Design first', 'صمّم أولاً')) : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add pictures', 'أضف الصور')) : t('Upload file', 'ارفع الملف')}</button>}
+          : <button type="button" className="btn primary" disabled={out} onClick={onAdd}>{out ? t('Sold out', 'غير متوفر') : canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? (waiting ? t('Approve design', 'اعتمد التصميم') : t('Design first', 'صمّم أولاً')) : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add pictures', 'أضف الصور')) : t('Upload file', 'ارفع الملف')}</button>}
       </div>
 
       <section className="sec">

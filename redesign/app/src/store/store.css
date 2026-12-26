@@ -1136,3 +1136,7 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 .pack-line { margin: 10px 0 0; font-weight: 600; }
 /* the online design on the product page */
 .ds-pic { display: block; max-width: 100%; max-height: 260px; margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+/* counted stock */
+.stock-left { margin: 10px 0 0; font-weight: 600; color: #a4271f; }
+.pdp-meta .out { color: #a4271f; font-weight: 600; }
+.qty-grid button:disabled { opacity: .45; cursor: not-allowed; }

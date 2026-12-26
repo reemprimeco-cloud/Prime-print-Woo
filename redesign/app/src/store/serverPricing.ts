@@ -10,6 +10,8 @@ export function toOrderLine(l: CartLine) {
   return { productId: l.productId, qty: Number(qty), options, artwork: art };
 }
 
+/** Why the server could not price the cart; for stock, `field` is the product's id. */
+export type CartError = { code: string; message: string; field?: string };
 export type Totals = { subtotal: number; discount: number; delivery: number; total: number };
 
 /**
@@ -18,14 +20,14 @@ export type Totals = { subtotal: number; discount: number; delivery: number; tot
  */
 export function useDisplayTotals(cart: CartLine[], coupon: string | null, method: 'delivery' | 'pickup' | 'digital', local: { subtotal: number; discount: number; delivery: number }) {
   const [srv, setSrv] = useState<Totals | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<CartError | null>(null);
   const body = useMemo(() => JSON.stringify({ lines: cart.map(toOrderLine), couponCode: coupon ?? undefined, delivery: method }), [cart, coupon, method]);
   useEffect(() => {
     if (!connected || !cart.length) { setSrv(null); return; }
     let live = true;
     const timer = window.setTimeout(() => {
-      api.post('/price', JSON.parse(body)).then(r => { if (live) { setSrv(r.totals); setError(r.totals ? null : (r.lines.find((l: { error?: { message: string } }) => l.error)?.error?.message ?? null)); } })
-        .catch(e => { if (live) { setSrv(null); setError(e instanceof ApiError ? e.message : null); } });
+      api.post('/price', JSON.parse(body)).then(r => { if (live) { setSrv(r.totals); if (r.totals) setError(null); else { const k = r.lines.findIndex((l: { error?: CartError }) => l.error), er = r.lines[k]?.error as CartError | undefined; setError(er ? { ...er, field: String(cart[k]?.productId ?? '') } : null); } } })
+        .catch(e => { if (live) { setSrv(null); setError(e instanceof ApiError ? { code: e.code, message: e.message, field: e.field } : null); } });
     }, 250);
     return () => { live = false; window.clearTimeout(timer); };
   }, [body, cart.length]);

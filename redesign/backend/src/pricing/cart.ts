@@ -114,6 +114,10 @@ export function priceCart(
 ) {
   if (!inputs.length) throw new PricingError('EMPTY_CART', 'The cart is empty');
   const lines = inputs.map((i, k) => opts.fixed?.[k] ?? priceLine(catalog.get(i.productId), i));
+  // counted stock: all lines of a product together (two designs of the same planner share one shelf). A quote was agreed by hand.
+  const wanted = new Map<number, number>();
+  lines.forEach((l, k) => { if (!opts.fixed?.[k]) wanted.set(inputs[k].productId, (wanted.get(inputs[k].productId) ?? 0) + l.qty); });
+  for (const [id, qty] of wanted) { const left = catalog.get(id)?.stockQty; if (left != null && qty > left) throw new PricingError('OUT_OF_STOCK', left > 0 ? `Only ${left} left` : 'Sold out', String(id)); }
   const quoteLine = lines.find(l => l.quote);
   if (quoteLine) throw new PricingError('QUOTE_ONLY', 'This run is priced by hand. Ask for a quote.', 'qty');
   const subtotal = kwd(lines.reduce((s, l) => s + l.total, 0));

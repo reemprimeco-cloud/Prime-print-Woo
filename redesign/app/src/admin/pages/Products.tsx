@@ -146,7 +146,7 @@ export function ProductsPage() {
           <h2 id={`pg-${g.id}`} className={`pgroup-h ${by === 'all' ? 'sr-only' : ''}`}>{g.img && <img src={img(g.img)} alt="" className="pgroup-img" />}{tx(g.name)} <span className="count num">{g.items.length}</span></h2>
           {view === 'list' ? (
           <div className="tscroll"><table className="tbl plist">
-            <thead><tr><th style={{ width: 36 }}><input type="checkbox" aria-label={t('Select all shown', 'تحديد كل المعروض')} checked={sel.length > 0 && list.every(p => sel.includes(p.id))} onChange={e => setSel(e.target.checked ? list.map(p => p.id) : [])} /></th><th>{t('Product', 'المنتج')}</th><th>{t('Category', 'الفئة')}</th><th>{t('Type', 'النوع')}</th><th className="end">{t('From', 'يبدأ من')}</th><th className="end">{t('Sold', 'المبيع')}</th><th>{t('Status', 'الحالة')}</th><th>{t('Arabic', 'العربي')}</th></tr></thead>
+            <thead><tr><th style={{ width: 36 }}><input type="checkbox" aria-label={t('Select all shown', 'تحديد كل المعروض')} checked={sel.length > 0 && list.every(p => sel.includes(p.id))} onChange={e => setSel(e.target.checked ? list.map(p => p.id) : [])} /></th><th>{t('Product', 'المنتج')}</th><th>{t('Category', 'الفئة')}</th><th>{t('Type', 'النوع')}</th><th className="end">{t('From', 'يبدأ من')}</th><th className="end">{t('Stock', 'المخزون')}</th><th className="end">{t('Sold', 'المبيع')}</th><th>{t('Status', 'الحالة')}</th><th>{t('Arabic', 'العربي')}</th></tr></thead>
             <tbody>{g.items.map(p => (
               <tr key={p.id}>
                 <td><input type="checkbox" checked={sel.includes(p.id)} onChange={e => setSel(x => (e.target.checked ? [...x, p.id] : x.filter(i => i !== p.id)))} aria-label={t(`Select ${p.name.en}`, `تحديد ${p.name.ar}`)} /></td>
@@ -154,6 +154,7 @@ export function ProductsPage() {
                 <td>{tx(categories.find(c => c.id === p.cat)?.name ?? '')}</td>
                 <td>{p.kind === 'digital' ? t('Digital', 'رقمي') : p.kind === 'simple' ? t('Simple', 'بسيط') : t('Variable', 'متعدد الخيارات')}</td>
                 <td className="end num">{money(p.tiers[0][1])}</td>
+                <td className="end num">{p.stockQty == null ? <span className="muted">—</span> : p.stockQty === 0 ? <Pill tone="warn">0</Pill> : p.stockQty.toLocaleString('en-US')}</td>
                 <td className="end num">{p.sold.toLocaleString('en-US')}</td>
                 <td><StatusSwitch product={p} compact /></td>
                 <td><DeleteProduct product={p} /></td>
@@ -170,7 +171,7 @@ export function ProductsPage() {
           <div className="pitem-t"><b>{tx(p.name)}</b>{p.kind === 'digital' && <Pill tone="info">{t('Digital', 'رقمي')}</Pill>}{p.kind === 'simple' && <Pill tone="muted">{t('Simple', 'بسيط')}</Pill>}</div>
           <small className="muted">{by === 'all' && <>{tx(categories.find(c => c.id === p.cat)?.name ?? '')} · </>}{t('from', 'من')} <span className="num">{money(p.tiers[0][1])}</span></small>
           <div className="pitem-f">
-            <span className="muted small num">{p.sold.toLocaleString('en-US')} {t('sold', 'مبيع')}</span>
+            <span className="muted small num">{p.sold.toLocaleString('en-US')} {t('sold', 'مبيع')}{p.stockQty != null && <> · {p.stockQty === 0 ? t('sold out', 'خلص') : t(`${p.stockQty} left`, `باقي ${p.stockQty}`)}</>}</span>
             <span className={`ar-badge ${p.arStatus}`}><Languages size={13} />{p.arStatus === 'auto' ? t('Arabic: auto', 'العربي: تلقائي') : p.arStatus === 'edited' ? t('Arabic: edited', 'العربي: معدّل') : t('Arabic: reviewed', 'العربي: تمت مراجعته')}</span>
           </div>
         </div>
@@ -366,6 +367,8 @@ export function ProductEditor({ id }: { id: string }) {
   const [dirty, setDirty] = useState(false);
   const [openSpecs, setOpenSpecs] = useState<string[]>([]);
   const calcPriced = !!(p.calc || p.bag || (p.pricingModel && p.pricingModel !== 'tiered'));
+  const counts = kind !== 'digital' && !calcPriced;   // sold by the piece, so the stock can be counted
+  const stock0 = useRef(p.stockQty);   // what the server has: sent only when changed here, so a sale made meanwhile is not undone
   const [slugIn, setSlugIn] = useState(existing?.slug ?? '');
   // a product made a moment ago (or in another tab) is not in the list yet: load it
   useEffect(() => { if (live && id !== 'new' && !existing) void refresh(); }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -402,7 +405,7 @@ export function ProductEditor({ id }: { id: string }) {
           await api.post(`/staff/products/${made.id}/texts`, { name: saved.name, short: saved.short, description: { en: saved.desc?.en ?? '', ar: saved.desc?.ar ?? '' }, arStatus: saved.arStatus });
           const cat = categories.some(c => c.id === saved.cat) ? saved.cat : null;
           const r = await api.post<{ prices: 'saved' | 'calculator' | 'unchanged' }>(`/staff/products/${made.id}/details`, {
-            ...(!isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), readyOn: saved.readyOn || null, ...(kind !== 'digital' ? { pack: saved.pack && saved.pack > 1 ? Math.round(saved.pack) : null, packUnit: (saved.pack && saved.pack > 1 && saved.packUnit) || null, packIn: (saved.pack && saved.pack > 1 && saved.packIn) || null } : {}), designer: !!saved.designer, upload: saved.upload !== false, later: saved.later !== false, ...(kind === 'simple' ? { allowArtwork: !!saved.allowArtwork } : {}), proof: !!saved.proof, inStock: saved.stock === 'in', tags: saved.tags ?? [], sale: saved.sale && saved.sale.value > 0 ? saved.sale : null,
+            ...(!isNew ? { kind } : {}), category: cat, turnaround: Math.max(0, Math.round(saved.turnaround || 0)), readyOn: saved.readyOn || null, ...(kind !== 'digital' ? { pack: saved.pack && saved.pack > 1 ? Math.round(saved.pack) : null, packUnit: (saved.pack && saved.pack > 1 && saved.packUnit) || null, packIn: (saved.pack && saved.pack > 1 && saved.packIn) || null } : {}), designer: !!saved.designer, upload: saved.upload !== false, later: saved.later !== false, ...(kind === 'simple' ? { allowArtwork: !!saved.allowArtwork } : {}), proof: !!saved.proof, inStock: saved.stock === 'in', ...(counts && saved.stockQty !== stock0.current ? { stockQty: saved.stockQty ?? null } : {}), tags: saved.tags ?? [], sale: saved.sale && saved.sale.value > 0 ? saved.sale : null,
             tiers: saved.tiers.filter(x => x[0] >= 1).map(x => [Math.round(x[0]), Math.max(0, +x[1] || 0)]),
           });
           // choices (attributes): table-priced variable products. Generated ids are not sent, so the server names them from the English label.
@@ -428,7 +431,7 @@ export function ProductEditor({ id }: { id: string }) {
             slugNow = r2.slug; saved.oldSlugs = r2.oldSlugs;
           }
           saved.slug = slugNow; setSlugIn(slugNow);
-          saveProduct(saved); setP(saved); setDirty(false);
+          saveProduct(saved); setP(saved); setDirty(false); stock0.current = saved.stockQty;
           if (optsSaved) void refresh();   // server-made keys for new options
           if (slugNow !== made.slug) go(`products/${slugNow}`);
           notify(isNew ? t('Product created as a draft. Add its photos, then publish it from the status button.', 'أُنشئ المنتج كمسودة. أضيفي صوره ثم انشريه من زر الحالة.') : r.prices === 'calculator' ? t('Saved. This product is priced by its calculator, so its prices were not changed.', 'تم الحفظ. هذا المنتج يُسعَّر بحاسبته، فلم تتغير أسعاره.') : t('Saved', 'تم الحفظ'));
@@ -480,7 +483,7 @@ export function ProductEditor({ id }: { id: string }) {
                   </div>
                   <div className="form">
                     <Field label={t('Category', 'الفئة')}><select className="inp" value={p.cat} onChange={e => up({ cat: e.target.value })}>{categories.map(c => <option key={c.id} value={c.id}>{tx(c.name)}</option>)}</select></Field>
-                    {kind !== 'digital' && (<Field label={t('Ready in (working days after proof)', 'الجاهزية (أيام عمل بعد البروفة)')}><NumberInput className="inp num" min={1} value={p.turnaround} onChange={e => up({ turnaround: +e.target.value })} /></Field>)}
+                    {kind !== 'digital' && (<Field label={t('Ready in (working days)', 'الجاهزية (أيام عمل)')} hint={t('0 = in stock, ready for delivery.', '0 = متوفر وجاهز للتوصيل.')}><NumberInput className="inp num" min={0} value={p.turnaround} onChange={e => up({ turnaround: +e.target.value })} /></Field>)}
                     {kind !== 'digital' && <Field label={t('Sold as a pack of', 'ينباع بالباكج: كم فيه')} hint={t('Optional. Customers see it beside the price, for example “Pack of 4 pieces”. Leave it empty if the product is a single item.', 'اختياري. يطلع للعميل عند السعر، مثل «باكج من 4 قطع». خله فاضي إذا المنتج حبة وحدة.')}><span style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}><select className="inp" aria-label={t('Packed in', 'نوع التغليف')} value={p.packIn ?? ''} onChange={e => up({ packIn: e.target.value === 'carton' ? 'carton' : undefined })}><option value="">{t('Pack', 'باكج')}</option><option value="carton">{t('Carton', 'كرتون')}</option></select><NumberInput aria-label={t('How many', 'العدد')} className="inp num" min={0} max={10000} value={p.pack ?? ''} onChange={e => up({ pack: +e.target.value || undefined })} /><select className="inp" aria-label={t('Counted in', 'العدد بـ')} value={p.packUnit ?? ''} onChange={e => up({ packUnit: (e.target.value || undefined) as 'set' | 'cup' | undefined })}><option value="">{t('pieces', 'قطعة')}</option><option value="set">{t('sets', 'طقم')}</option><option value="cup">{t('cups', 'كوب')}</option></select></span></Field>}
                     {kind !== 'digital' && <Field label={t('Pre-order: ready on', 'طلب مسبق: جاهز بتاريخ')} hint={t('Optional. Until this day, customers see this date and orders count down to it. Leave it empty for the usual working days.', 'اختياري. حتى هذا اليوم يشاهد العملاء هذا التاريخ وتُحسب الطلبات عليه. اتركه فارغاً لأيام العمل المعتادة.')}><input className="inp num" type="date" value={p.readyOn ?? ''} onChange={e => up({ readyOn: e.target.value || undefined })} /></Field>}
                   </div>
@@ -493,7 +496,9 @@ export function ProductEditor({ id }: { id: string }) {
                     </div>
                   )}
                   {kind !== 'digital' && <Toggle checked={!!p.proof} onChange={v => up({ proof: v })} label={t('Send a proof for the customer to approve', 'إرسال بروفة لموافقة العميل')} sub={t('Optional. Off: we check the file and print. On: printing waits for the customer’s approval. You can still ask for a proof on any single order.', 'اختياري. إيقاف: نراجع الملف ونطبع. تشغيل: تنتظر الطباعة موافقة العميل. ويمكنك طلب بروفة لأي طلب منفرد.')} />}
-                  <Toggle checked={p.stock === 'in'} onChange={v => up({ stock: v ? 'in' : 'out' })} label={t('Available to order', 'متاح للطلب')} sub={t('Turn off to hide the Add to cart button', 'أوقفه لإخفاء زر الإضافة للسلة')} />
+                  <Toggle checked={p.stock === 'in'} onChange={v => up({ stock: v ? 'in' : 'out' })} label={t('Available to order', 'متاح للطلب')} sub={t('Turn off to stop selling it for now', 'أوقفه لإيقاف البيع مؤقتاً')} />
+                  {counts && <Toggle checked={p.stockQty != null} onChange={v => up({ stockQty: v ? stock0.current ?? 0 : undefined })} label={t('Count the stock', 'حساب المخزون')} sub={t('Goes down with every paid order and back up if one is cancelled. At 0 the product shows “Sold out”.', 'ينقص مع كل طلب مدفوع ويرجع إذا انلغى الطلب. عند 0 يطلع المنتج «غير متوفر».')} />}
+                  {counts && p.stockQty != null && <div className="form"><Field label={kind === 'variable' ? t('Pieces left (all choices together)', 'العدد المتوفر (كل الخيارات مع بعض)') : t('Quantity left', 'العدد المتوفر')}><NumberInput className="inp num" inputMode="numeric" min={0} max={100000} value={p.stockQty} onChange={e => up({ stockQty: Math.max(0, Math.round(+e.target.value || 0)) })} /></Field></div>}
                 </Card>
                 {kind !== 'digital' && (
                   <Card title={t('Customer design', 'تصميم العميل')}>

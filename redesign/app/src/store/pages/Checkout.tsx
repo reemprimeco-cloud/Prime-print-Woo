@@ -8,6 +8,7 @@ import { governorates, img, type Address, readyDesign, takesFile } from '../../s
 import { go } from '../../shared/router';
 import { plural } from '../../shared/plural';
 import { qtyText } from '../qtyText';
+import { stockError } from '../stockText';
 import { A, Arrow, Deema, Empty } from '../ui';
 import LocationPin, { type Pin } from '../LocationPin';
 import { haptic, linkOrderToPhone } from '../nativeApp';
@@ -44,7 +45,7 @@ export function CartPage() {
   const upload = useUploads();
   const money = useMoney();
   const { cart, remove, subtotal: localSub, coupon, setCoupon, testCode, setTestCode, discount: localDisc } = useStore();
-  const { subtotal, discount } = useDisplayTotals(cart, coupon, 'delivery', { subtotal: localSub, discount: localDisc, delivery: 0 });
+  const { subtotal, discount, error: cartErr } = useDisplayTotals(cart, coupon, 'delivery', { subtotal: localSub, discount: localDisc, delivery: 0 });
   const [code, setCode] = useState(coupon ?? '');
   const [cErr, setCErr] = useState('');
   // A code saved from a link is checked against the server once the cart is open: expired, or already used by this customer, and it is dropped with the reason.
@@ -62,7 +63,7 @@ export function CartPage() {
     if (COUPONS[c]) { setCoupon(c); setCErr(''); } else setCErr(t('That code is not valid or has expired.', 'الكود غير صالح أو منتهي الصلاحية.'));
   };
   if (!cart.length) return <div className="wrap page"><Empty title={t('Your cart is empty', 'سلتك فارغة')} body={t('Start with business cards or stickers. Prices update live as you choose.', 'ابدأ ببطاقات الأعمال أو الملصقات، والأسعار تتحدّث مباشرة مع اختياراتك.')} action={<A to="shop" className="btn primary">{t('Browse products', 'تصفّح المنتجات')}</A>} /></div>;
-  const total = subtotal - discount;
+  const total = subtotal - discount, stop = stockError(cartErr, t, tx);
   return (
     <div className="wrap page">
       <div className="page-h"><h1>{t('Your cart', 'سلتك')}</h1><p className="muted"><span className="num">{plural(lang, cart.length, ['item', 'items'], { one: 'منتج واحد', two: 'منتجان', few: 'منتجات', many: 'منتجاً' })}</span></p></div>
@@ -110,7 +111,8 @@ export function CartPage() {
             <div className="grand"><dt>{t('Total', 'الإجمالي')}</dt><dd className="num">{money(total)}</dd></div>
           </dl>
           <Deema total={total} compact />
-          <A to="checkout" className="btn primary block lg">{t('Checkout', 'إتمام الطلب')}<Arrow /></A>
+          {stop && <p className="field-err" role="alert"><AlertCircle size={15} />{stop}</p>}
+          {stop ? <button type="button" className="btn primary block lg" disabled>{t('Checkout', 'إتمام الطلب')}<Arrow /></button> : <A to="checkout" className="btn primary block lg">{t('Checkout', 'إتمام الطلب')}<Arrow /></A>}
           <p className="muted xsmall center"><Lock size={12} /> {t('Secure payment by UPayments and Deema', 'دفع آمن عبر UPayments وديما')}</p>
         </aside>
       </div>
@@ -301,7 +303,7 @@ export function CheckoutPage() {
       setBusy(false); setStep('');
       const err = e as ApiError, map: Record<string, keyof Errors> = { email: 'email', name: 'name', phone: 'phone', recipientPhone: 'phone', block: 'block', street: 'street', area: 'area', pay: 'pay' };
       const k = map[err.field ?? ''];
-      setErrors(k ? { [k]: err.message } : { pay: err.message });
+      setErrors(k ? { [k]: err.message } : { pay: stockError(err, t, tx) ?? err.message });
       document.getElementById(`f-${k ?? 'pay'}`)?.scrollIntoView({ block: 'center' });
     }
   };
@@ -537,7 +539,7 @@ export function ConfirmationPage() {
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
   useEffect(() => { forgetPublicConfig(); void publicConfig().then(setCfg); }, []);
   const gatewayOn = !!cfg?.payments[o.method === 'deema' ? 'deema' : 'upayments'];
-  const payNow = async () => { setPayErr(''); try { await payOnline(o.number, o.accessToken!); } catch (e) { setPayErr(e instanceof ApiError ? e.message : 'Could not start the payment'); } };
+  const payNow = async () => { setPayErr(''); try { await payOnline(o.number, o.accessToken!); } catch (e) { setPayErr(e instanceof ApiError ? stockError(e, t, tx) ?? e.message : 'Could not start the payment'); } };
   const testPay = async () => { try { await api.post(`/test/orders/${o.number}/pay?token=${o.accessToken}`); setPaid(true); } catch (e) { setPayErr(e instanceof ApiError ? e.message : 'Could not record the test payment'); } };
   const needsProof = o.lines.some(l => productById(l.productId).proof);
   const steps = useMemo(() => digitalOrder ? [

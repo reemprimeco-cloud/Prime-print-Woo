@@ -79,6 +79,7 @@ export type Product = {
   /** published: in the store. draft: being prepared. private: finished but hidden (for example a seasonal product). Hidden products cannot be bought. */
   status: 'published' | 'draft' | 'private';
   stock: 'in' | 'out';
+  stockQty?: number;   // pieces left to sell; missing = not counted
   sold: number;
   /** Arabic text status, produced on save from the English source. */
   arStatus: 'auto' | 'reviewed' | 'edited';

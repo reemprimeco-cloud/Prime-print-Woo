@@ -67,6 +67,7 @@ CREATE TABLE products (
   category_id     bigint REFERENCES categories(id) ON DELETE SET NULL,
   status          product_status NOT NULL DEFAULT 'draft',
   in_stock        boolean NOT NULL DEFAULT true,
+  stock_qty       int CHECK (stock_qty >= 0),           -- pieces left to sell; NULL = not counted. Goes down when an order is paid, back up when it is cancelled
   name_en         text NOT NULL,
   name_ar         text,
   short_en        text,
@@ -458,7 +459,8 @@ CREATE TABLE order_items (
   spec          jsonb NOT NULL DEFAULT '[]'::jsonb,        -- [{group, value}] in both languages, as the customer saw it
   config        jsonb NOT NULL DEFAULT '{}'::jsonb,        -- exact inputs (option keys, bag size, add-on text) so "Order again" rebuilds the same line
   artwork_kind  artwork_kind NOT NULL DEFAULT 'later',
-  position      int NOT NULL DEFAULT 0
+  position      int NOT NULL DEFAULT 0,
+  stock_taken   int NOT NULL DEFAULT 0                    -- pieces this line took from products.stock_qty when it was paid
 );
 CREATE INDEX order_items_order_idx ON order_items(order_id);
 

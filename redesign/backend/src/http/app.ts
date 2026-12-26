@@ -1,3 +1,4 @@
+import { leftMessage, stockShort, takeStock } from '../stock.ts';
 import { claudeAsk, translateProduct, TranslateError } from '../translate.ts';
 import { APP_BUNDLE_ID } from '../apns.ts';
 import { appleConsentUrl, appleKeys, appleRevoke, appleToken, readAppleToken, testApple } from '../auth/apple.ts';
@@ -689,6 +690,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
         await db.query('UPDATE orders SET is_test = true WHERE id = $1', [made.orderId]);
         await db.query("UPDATE payments SET method = 'other', gateway = 'test' WHERE order_id = $1 AND status = 'pending'", [made.orderId]);
       }
+      if (!test && !made.duplicate && made.total <= 0) await takeStock(db, made.orderId);   // nothing to pay: it is sold as soon as it is placed
       return made;
     });
     const items = (await pool.query<{ id: number }>('SELECT id FROM order_items WHERE order_id = $1 ORDER BY position, id', [out.orderId])).rows.map(r => ({ id: Number(r.id) }));   // the browser attaches the design files to these
@@ -1448,7 +1450,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const actor = await needProducts(c);
     const b = z.object({
       kind: z.enum(['simple', 'variable', 'digital']).optional(),
-      category: z.string().max(100).nullable().optional(), turnaround: z.number().int().min(0).max(120).optional(), /** a pre-order: the day it will be ready; null goes back to the working days */ readyOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d).nullable().optional(), /** pieces in one pack of a ready-made product, shown beside the price; null when it is a single item */ pack: z.number().int().min(2).max(10_000).nullable().optional(), packUnit: z.enum(['set', 'cup']).nullable().optional(), packIn: z.enum(['carton']).nullable().optional(), designer: z.boolean().optional(), upload: z.boolean().optional(), later: z.boolean().optional(), allowArtwork: z.boolean().optional(), proof: z.boolean().optional(), inStock: z.boolean().optional(),
+      category: z.string().max(100).nullable().optional(), turnaround: z.number().int().min(0).max(120).optional(), /** a pre-order: the day it will be ready; null goes back to the working days */ readyOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d).nullable().optional(), /** pieces in one pack of a ready-made product, shown beside the price; null when it is a single item */ pack: z.number().int().min(2).max(10_000).nullable().optional(), packUnit: z.enum(['set', 'cup']).nullable().optional(), packIn: z.enum(['carton']).nullable().optional(), designer: z.boolean().optional(), upload: z.boolean().optional(), later: z.boolean().optional(), allowArtwork: z.boolean().optional(), proof: z.boolean().optional(), inStock: z.boolean().optional(), /** pieces left to sell; null = not counted */ stockQty: z.number().int().min(0).max(100_000).nullable().optional(),
       tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
       tiers: z.array(z.tuple([z.number().int().min(1).max(1_000_000), z.number().min(0).max(100_000)])).min(1).max(40).optional(),
       /** null removes the sale. A fixed sale price is for products with one price; a percentage works on every product. */
@@ -1480,6 +1482,10 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
       if (b.allowArtwork !== undefined) add('allow_artwork = $#', b.allowArtwork);   // a simple product asks for the customer's design
       if (b.proof !== undefined) add('requires_proof = $#', b.proof);
       if (b.inStock !== undefined) add('in_stock = $#', b.inStock);
+      if (b.stockQty !== undefined) {
+        if (b.stockQty !== null && (cur.kind === 'digital' || cur.pricing_model !== 'tiered')) throw new FlowError('BAD_TRANSITION', 'Stock is counted only for products sold by the piece');
+        add('stock_qty = $#', b.stockQty);
+      }
       if (b.tags !== undefined) add('tags = $#::text[]', [...new Set(b.tags)].sort());
       if (sets.length) await db.query(`UPDATE products SET ${sets.join(', ')} WHERE id = $1`, vals);
       // prices: only products priced from a table. Calculator products (bags, stickers, UV DTF) keep their formula.
@@ -2108,6 +2114,8 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (!config.payments || !config.settings) return c.json({ error: 'PAYMENTS_OFF', message: 'Online payment is not switched on yet' }, 503);
     if (limited(c, 'pay', 15)) return tooMany(c);
     const { o } = await orderFor(c, c.req.param('number'), true);
+    const short = await stockShort(pool, o.id);
+    if (short) return c.json({ error: 'OUT_OF_STOCK', message: leftMessage(short.left), field: String(short.productId) }, 409);
     try { return c.json(await startPayment(pool, config.settings, config.payments, o.id)); }
     catch (e) {
       if (e instanceof GatewayError) { console.error('payment start failed', e.gateway, e.status, e.message); return c.json({ error: 'GATEWAY', message: e.status ? 'The payment provider did not accept the request. Try again or choose another method.' : e.message }, 502); }

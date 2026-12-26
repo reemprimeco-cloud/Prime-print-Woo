@@ -1,3 +1,4 @@
+import { isOut } from './stockText';
 import { haptic } from './nativeApp';
 import { DEEMA_MIN } from '../shared/config';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -136,7 +137,7 @@ export function ProductCard({ p }: { p: Product }) {
       <div className="pcard-ph">
         <img src={img(p.images[0])} alt="" loading="lazy" />
         {p.images[1] && <img className="alt" src={img(p.images[1])} alt="" loading="lazy" />}
-        {p.badge && <span className="badge">{tx(p.badge)}</span>}
+        {isOut(p) ? <span className="badge">{t('Sold out', 'غير متوفر')}</span> : p.badge && <span className="badge">{tx(p.badge)}</span>}
         <SaleBubble p={p} />
       </div>
       <div className="pcard-b">

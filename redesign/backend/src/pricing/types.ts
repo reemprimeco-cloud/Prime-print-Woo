@@ -24,6 +24,8 @@ export type CatalogProduct = {
   categoryId?: number | null;
   status: 'draft' | 'published' | 'archived';
   inStock: boolean;
+  /** pieces left when the stock is counted */
+  stockQty?: number | null;
   /** simple and digital products have one price; variable ones use options and quantity tiers. */
   kind?: 'simple' | 'variable' | 'digital';
   pricingModel: PricingModel;
@@ -75,7 +77,7 @@ export type PricedLine = {
 
 export type PricingErrorCode =
   | 'NO_PRICE' | 'PRODUCT_UNAVAILABLE' | 'BAD_QTY' | 'UNKNOWN_OPTION' | 'UNKNOWN_VALUE' | 'MISSING_OPTION'
-  | 'MODEL_NOT_SUPPORTED' | 'BAD_SIZE' | 'QUOTE_ONLY' | 'COUPON_INVALID' | 'EMPTY_CART';
+  | 'MODEL_NOT_SUPPORTED' | 'BAD_SIZE' | 'QUOTE_ONLY' | 'COUPON_INVALID' | 'EMPTY_CART' | 'OUT_OF_STOCK';
 
 export class PricingError extends Error {
   code: PricingErrorCode;
