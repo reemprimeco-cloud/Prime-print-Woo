@@ -1161,3 +1161,4 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 .auth.bare { display: block; min-height: 0; } .auth.bare .auth-card { max-width: none; } .auth.bare h1 { font-size: 22px; font-weight: 500; }
 .contact-msg { display: grid; gap: 14px; position: relative; }
 @media (max-width: 800px) { .contact.asking .contact-form { order: -1; } }
+.cp-ok.missing { border-color: #a4271f; box-shadow: 0 0 0 1px #a4271f; }
