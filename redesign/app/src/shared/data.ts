@@ -4,6 +4,7 @@
  * customers) closely enough that the mock can be swapped for real fetches.
  * Prices and names are sample data.
  */
+import type { Faces } from '../../../backend/src/print/faces.ts';
 import { salePercent, salePrice, saleRunning, type Sale } from '../../../backend/src/pricing/sale.ts';
 import type { L10n } from './i18n';
 
@@ -65,6 +66,7 @@ export type Product = {
   /** "Upload my file" and "Send it later" offered (missing = on). All three off: no design step. */
   upload?: boolean; later?: boolean;
   /** Size-and-quantity calculators priced on the server from the live site's own formulas. */
+  faces?: Faces;   // business cards: which choices hold the size and the sides, for the preview
   wrap?: { size: '8oz' | '4oz'; pieces: number };   // printed paper cups: the design is shown on the cup, and the sheet files are made from it
   box?: 'bukhour' | 'bukhour-rect' | 'slide-10x14' | 'gergean-bag' | 'gergean-box';   // the sliding boxes: the design is shown on the open template and on the finished box
   /** door stands: `option` is the choice that says which design; `upload` its value for the customer's own; `ready` the pictures of ours */

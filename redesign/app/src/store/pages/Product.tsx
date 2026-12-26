@@ -20,6 +20,7 @@ import CardCalculator from '../CardCalculator';
 import { bleedFor, cardLayout } from '../../../../backend/src/print/cardLayout.ts';
 import { CARD_MIN_MM, STICKER_MIN_MM } from '../../../../backend/src/print/cardDesign.ts';
 import { standLine, standSize, type StandPlan } from '../../../../backend/src/print/stand.ts';
+import { facesOf } from '../../../../backend/src/print/faces.ts';
 import { cupSpec } from '../../../../backend/src/print/cupMock.ts';
 import CupPreview, { type CupArt } from '../CupPreview';
 import PaperCupPreview from '../PaperCupPreview';
@@ -200,7 +201,8 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const dc = st?.api?.diecut as { w?: number; h?: number; shape?: string; sides?: string; hole?: boolean } | undefined;
   const onePiece = (p.calc === 'paper_sticker' || p.calc === 'pp_sticker') && !setOf && !!dz && !!st?.valid;   // paper and PP stickers by the piece: shown on their shape with the cut line
   // tags and bookmarks have one size; a die-cut card is previewed at the size and shape entered, from 2 cm up to what fits the sheet
-  const cardSize = p.card ?? (p.calc === 'diecut_cards' && dc && st?.valid && Math.min(Number(dc.w), Number(dc.h)) * 10 >= CARD_MIN_MM && cardLayout({ w: Number(dc.w) * 10, h: Number(dc.h) * 10, bleed: bleedFor('') }, 1) ? { shape: String(dc.shape), w: Math.round(Number(dc.w) * 100) / 10, h: Math.round(Number(dc.h) * 100) / 10 } : onePiece && Math.min(Number(dz!.w), Number(dz!.h)) * 10 >= STICKER_MIN_MM ? { shape: String(dz!.shape ?? 'rectangle'), w: Math.round(Number(dz!.w) * 100) / 10, h: Math.round(Number(dz!.h) * 100) / 10 } : null);
+  const flat = p.faces ? facesOf(p.faces, sel as Record<string, string>) : null;   // business cards: the size and the sides come from the choices above
+  const cardSize = p.card ?? (flat ? { shape: 'rectangle', w: flat.w, h: flat.h } : p.calc === 'diecut_cards' && dc && st?.valid && Math.min(Number(dc.w), Number(dc.h)) * 10 >= CARD_MIN_MM && cardLayout({ w: Number(dc.w) * 10, h: Number(dc.h) * 10, bleed: bleedFor('') }, 1) ? { shape: String(dc.shape), w: Math.round(Number(dc.w) * 100) / 10, h: Math.round(Number(dc.h) * 100) / 10 } : onePiece && Math.min(Number(dz!.w), Number(dz!.h)) * 10 >= STICKER_MIN_MM ? { shape: String(dz!.shape ?? 'rectangle'), w: Math.round(Number(dz!.w) * 100) / 10, h: Math.round(Number(dz!.h) * 100) / 10 } : null);
   const onCup = !!p.cup && art === 'upload', onWrap = !!p.wrap && art === 'upload', onBox = !!p.box && art === 'upload', onStand = !!p.stand && !ready && art === 'upload', onCal = !!p.photoCal && art === 'upload', onSheet = setOf && art === 'upload';
   const onCard = !!cardSize && art === 'upload', uvFile = p.calc === 'uv_dtf' && !noFile && art !== 'designer';
   const canAdd = noFile || (onCal ? !!calArt?.ready : onSheet ? !!sheetArt?.ready : onStand ? !!standArt?.ready : onCup ? !!cupArt?.ready : onCard || onWrap || onBox ? !!cardArt?.ready : art === 'designer' ? designOk : art !== 'upload' || (file && file.progress >= 100));
@@ -223,7 +225,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
       return;
     }
     if (uvFile && uvBg === undefined) { setErr(''); setUvAsk(true); document.getElementById('uv-bg')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return; }
-    add(p, sel, ready ? { kind: 'later' } : onSheet && sheetArt ? { kind: 'upload', file: sheetArt.file, uploadId: sheetArt.uploadId } : onStand && standArt ? { kind: 'upload', file: standArt.file, uploadId: standArt.uploadId } : (onCard || onBox) && cardArt ? { kind: 'upload', file: cardArt.file, uploadId: cardArt.uploadId, back: cardArt.back, sides: cardArt.sides, top: cardArt.top, base: cardArt.base } : p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }, isBag && bag ? { total: price0.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: price0.total, qty: st.qty, spec: uvFile ? [...st.spec, backgroundSpec(!!uvBg)] : st.spec, api: uvFile ? { ...st.api, sticker: { ...(st.api.sticker as object), background: !!uvBg } } : onSheet && sheetArt?.approved ? { ...st.api, sticker: { ...(st.api.sticker as object), approved: true } } : onCard && cardArt?.design ? { ...st.api, design: cardArt.design } : st.api } : Object.keys(exClean).length || (onBox && cardArt?.design) || (onStand && standArt?.stand) ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec, ...(onStand && standArt?.stand ? [standText(standArt.stand)] : [])], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), ...(Object.keys(exClean).length ? { extras: exClean } : {}), ...(onBox && cardArt?.design ? { design: cardArt.design } : {}), ...(onStand && standArt?.stand ? { stand: standArt.stand } : {}) } } : undefined);
+    add(p, sel, ready ? { kind: 'later' } : onSheet && sheetArt ? { kind: 'upload', file: sheetArt.file, uploadId: sheetArt.uploadId } : onStand && standArt ? { kind: 'upload', file: standArt.file, uploadId: standArt.uploadId } : (onCard || onBox) && cardArt ? { kind: 'upload', file: cardArt.file, uploadId: cardArt.uploadId, back: cardArt.back, sides: cardArt.sides, top: cardArt.top, base: cardArt.base } : p.readyMade ? { kind: 'later' } : art === 'later' && bigFile ? { kind: 'later', file: bigFile.name, tooBig: bigFile.size } : { kind: art, file: file?.name, blob: art === 'upload' ? file?.blob : undefined, designId: art === 'designer' ? design?.id : undefined, uploadId: art === 'upload' ? file?.uploadId : undefined }, isBag && bag ? { total: price0.total, qty: bag.qty, spec: price.lines.map(l => l.value), api: { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } } : calc && st ? { total: price0.total, qty: st.qty, spec: uvFile ? [...st.spec, backgroundSpec(!!uvBg)] : st.spec, api: uvFile ? { ...st.api, sticker: { ...(st.api.sticker as object), background: !!uvBg } } : onSheet && sheetArt?.approved ? { ...st.api, sticker: { ...(st.api.sticker as object), approved: true } } : onCard && cardArt?.design ? { ...st.api, design: cardArt.design } : st.api } : Object.keys(exClean).length || ((onBox || onCard) && cardArt?.design) || (onStand && standArt?.stand) ? { total: price.total, qty: price.qty, spec: [...price0.lines.map(l => l.value), ...extraSpec, ...(onStand && standArt?.stand ? [standText(standArt.stand)] : [])], api: { options: Object.fromEntries(Object.entries(sel).filter(([k]) => k !== 'qty')), ...(Object.keys(exClean).length ? { extras: exClean } : {}), ...((onBox || onCard) && cardArt?.design ? { design: cardArt.design } : {}), ...(onStand && standArt?.stand ? { stand: standArt.stand } : {}) } } : undefined);
     showToast(t('Added to cart', 'أُضيف إلى السلة'));
   };
 
@@ -328,7 +330,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
                 if (o.values.length <= 12) return (
                   <div className="cfg-row swatch-row" role="listitem" key={o.id}>
                     <div className="sw-h"><span className="cfg-l">{tx(o.label)}:</span> <b>{cur}</b></div>
-                    <div className={`swatches ${o.values.some(v => v.image) ? 'pics' : ''}`} role="radiogroup" aria-label={tx(o.label)}>
+                    <div className={`swatches ${o.values.some(v => v.image) ? 'pics' : o.values.length > 2 && o.values.some(v => tx(v.label).length > 18) ? 'long' : ''}`} role="radiogroup" aria-label={tx(o.label)}>
                       {o.values.map(v => {
                         const h = hintOf(v);
                         return (
@@ -369,7 +371,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
             <div className="opt">
               <div className="opt-h"><span>{t('Quantity', 'الكمية')}</span></div>
               {byPiece(p) ? <QtyStep value={Number(sel.qty) || 1} max={Math.max(1, most)} onChange={q => setSel(s => ({ ...s, qty: String(q) }))} /> : <>
-              <div className="qty-grid" role="radiogroup" aria-label={t('Quantity', 'الكمية')}>
+              <div className={`qty-grid ${p.tiers.length === 3 ? 'three' : ''}`} role="radiogroup" aria-label={t('Quantity', 'الكمية')}>
                 {p.tiers.filter(([q], i) => moreQty || i < 4 || sel.qty === String(q)).map(([q]) => {
                   const pr = priceOf(p, { ...sel, qty: String(q) });
                   const on = sel.qty === String(q);
@@ -493,7 +495,7 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
           {setOf && <StickerPreview key={p.id} size={(st!.api.sticker as { set: 'A4' | 'A5' | 'A6' }).set} uv={p.calc === 'uv_dtf'} onChange={a => { setSheetArt(a); if (a.ready) setErr(''); }} />}
           {p.stand && !ready && <StandPreview key={p.id} onChange={a => { setStandArt(a); if (a.ready) setErr(''); }} />}
           {p.box && <BoxPreview key={p.id} kind={p.box} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
-          {cardSize && <CardPreview key={p.id} card={cardSize} both={dc?.sides === 'double'} hole={!!dc?.hole} sticker={onePiece} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
+          {cardSize && <CardPreview key={p.id} card={cardSize} both={flat ? flat.both : dc?.sides === 'double'} hole={!!dc?.hole} sticker={onePiece} onChange={a => { setCardArt(a); if (a.ready) setErr(''); }} />}
           {err && (art === 'upload' || !!p.nameArt) && <p className="field-err" id="studio-err" role="alert"><AlertCircle size={15} />{err}</p>}
         </section>}
         {ready && p.stand?.ready?.[sel[p.stand.option] as string] && <section className={`pdp-studio ${bench && wide ? 'moved' : ''}`}><h2>{t('How it looks at the door', 'شكله عند الباب')}</h2><ReadyStand picture={p.stand.ready[sel[p.stand.option] as string]} /></section>}

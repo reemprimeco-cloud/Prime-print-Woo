@@ -88,7 +88,7 @@ export const str = (s: string) => `(${s.replace(/[^\x20-\x7e]/g, '').replace(/[\
 export type CardSheetFiles = { layout: SheetLayout; printPdf: Buffer; cutEps: Buffer; cutDxf: Buffer; proof: Buffer };
 
 /** What was approved, as one picture: each side with its bleed, the cut line and the hole (pink) and the safe area (dashed). Front on the left. */
-async function proofPng(s: CardSpec, faces: { W: number; H: number; rgb: Buffer }[]): Promise<Buffer> {
+export async function proofPng(s: CardSpec, faces: { W: number; H: number; rgb: Buffer }[]): Promise<Buffer> {
   const sharp = (await import('sharp')).default, gap = 60, { W, H } = faces[0], k = CARD_DPI / 25.4, b = s.bleed;
   const line = (s: CardSpec) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><g transform="scale(${k}) translate(${b} ${b})" fill="none"><path d="${svgPath(cutLines(s))}" stroke="#e0245e" stroke-width=".5"/>
     ${s.shape === 'custom' ? '' : `<path d="${svgPath(cardOutline(s))}" transform="${safeTransform(s)}" stroke="#10254a" stroke-width=".35" stroke-dasharray="2 1.4"/>`}</g></svg>`;

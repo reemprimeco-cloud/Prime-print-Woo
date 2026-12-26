@@ -1140,3 +1140,20 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 .stock-left { margin: 10px 0 0; font-weight: 600; color: #a4271f; }
 .pdp-meta .out { color: #a4271f; font-weight: 600; }
 .qty-grid button:disabled { opacity: .45; cursor: not-allowed; }
+/* a card that lies down. wide screens: its two sides one above the other. phones: side by side with the side being worked on larger, so the pinned preview never covers the tools */
+@media (min-width: 901px) {
+  .cp-stage.pair.stack, .cp-live .cp-stage.pair.stack { grid-template-columns: minmax(0, 1fr); }
+  .cp-stage.pair.stack .cp-svg, .cp-live .cp-stage.pair.stack .cp-svg { width: 100%; height: auto; max-height: min(24svh, 220px); }
+  .bench .vis-slot .cp-stage.pair.stack .cp-svg { height: auto; min-height: 0; max-height: min(calc(50svh - 190px), 330px); }
+  .cp-stage.pair.stack .cp-name { min-height: 36px; }
+}
+@media (max-width: 900px) {
+  .cp-stage.pair.stack, .cp-live .cp-stage.pair.stack { display: flex; align-items: center; gap: 8px; }
+  .cp-stage.pair.stack .cp-piece { flex: 1 1 0; min-width: 0; } .cp-stage.pair.stack .cp-piece.on { flex-grow: 1.8; }
+  .cp-stage.pair.stack .cp-svg, .cp-live .cp-stage.pair.stack .cp-svg { width: 100%; height: auto; max-height: 26svh; }
+}
+/* choices with long names: two even columns */
+.swatches.long { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.swatches.long .swc { text-align: center; padding-inline: 8px; }
+.qty-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.qty-grid.three button { padding: 10px 8px; }

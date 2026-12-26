@@ -199,7 +199,7 @@ export default function CardPreview({ card, both, hole = false, sticker = false,
       {!byHand && need.some(k => sides[k]?.art) && <Visual kind="design">
         <Segmented label={t('Preview', 'المعاينة')} value={view} onChange={setView} options={[{ id: 'cut', label: t('Cut lines', 'خطوط القص') }, { id: 'final', label: t('Final shape', 'الشكل النهائي') }]} />
         <Stage design={side && art && !follows ? side : null} min={Math.min(0.2, fit / 2)} max={most} onEdit={p => patch(p)}>
-        <div className={`cp-stage ${view} ${both ? 'pair' : ''}`}>
+        <div className={`cp-stage ${view} ${both ? 'pair' : ''} ${both && spec.w > spec.h * 1.2 ? 'stack' : ''}`}>
           {need.map(k => { const x = sides[k], name = k === 'front' ? t('Front', 'الوجه') : t('Back', 'الظهر'); return (
             <div key={k} className={`cp-piece ${both && k === which ? 'on' : ''}`} onPointerDown={() => { if (both) setOn(k); }}>
               {x?.art ? <View spec={k === 'back' ? fromBack(spec) : spec} side={x} final={view === 'final'} label={`${both ? `${name}: ` : ''}${view === 'final' ? sticker ? t('The sticker after cutting', 'الملصق بعد القص') : t('The card after cutting', 'البطاقة بعد القص') : t('Your design with the cut lines', 'تصميمك مع خطوط القص')}`}

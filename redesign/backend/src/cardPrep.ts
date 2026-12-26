@@ -5,6 +5,8 @@ import { pdfPagePng, PdfError } from './pdfRaster.ts';
 import { CARD_DPI, CardError, makeCardSheet, type CardFace } from './print/cardSheet.ts';
 import { CARD_MIN_DPI, fitDy, isFlat, place, readEdge, specFor, startZoom, stripFlat, type CardDesign, type CardSpec, type Edge, type FacePlan } from './print/cardDesign.ts';
 import { TRACE_PX, traceDesign } from './print/cardTrace.ts';
+import { FLAT_SHEET, facesOf, type Faces } from './print/faces.ts';
+import { makeFlatSheet } from './print/flatSheet.ts';
 import { COATED_ICC_B64 } from './data/coatedIcc.ts';
 
 export const MAX_SOURCE_BYTES = 60 * 1024 * 1024; const MAX_PIXELS = 200_000_000;
@@ -59,7 +61,7 @@ export async function makeFace(s: CardSpec, raw: Buffer, name: string, plan: Fac
 }
 
 export type CardPrepResult = { status: 'made'; files: string[]; sheets: number; perSheet: number; approved: boolean } | { status: 'skipped' | 'failed'; reason: string };
-type Item = { id: number; order_id: number; number: string; qty: number; model: string | null; card: { shape?: string; w: number; h: number } | null; config: { diecut?: { w?: number; h?: number; shape?: string; sides?: string; hole?: boolean }; design?: CardDesign } | null };
+type Item = { id: number; order_id: number; number: string; qty: number; model: string | null; card: { shape?: string; w: number; h: number } | null; faces: Faces | null; config: { options?: Record<string, string>; diecut?: { w?: number; h?: number; shape?: string; sides?: string; hole?: boolean }; design?: CardDesign } | null };
 type Art = { id: number; storage_key: string; original_name: string; expires_at: Date; purged: boolean; meta: { side?: 'front' | 'back' } | null };
 
 /**
@@ -75,13 +77,14 @@ export async function prepareCardFiles(pool: Pool, store: FileStore, itemId: num
   };
   try {
     const it = (await pool.query<Item>(
-      `SELECT i.id, i.order_id, o.number, i.qty, i.config, p.pricing_model::text AS model, p.pricing_config->'card' AS card
+      `SELECT i.id, i.order_id, o.number, i.qty, i.config, p.pricing_model::text AS model, p.pricing_config->'card' AS card, p.pricing_config->'faces' AS faces
          FROM order_items i JOIN orders o ON o.id = i.order_id LEFT JOIN products p ON p.id = i.product_id WHERE i.id = $1`, [itemId])).rows[0];
     const d = it?.config?.diecut;
-    const card = it?.card?.shape ? { shape: it.card.shape, w: it.card.w, h: it.card.h } : { shape: d?.shape ?? 'rectangle', w: Number(d?.w) * 10, h: Number(d?.h) * 10 };   // tags and bookmarks have one size; a die-cut card has the size and shape that were ordered
-    if (!it || it.model !== 'diecut_cards' || !(card.w > 0) || !(card.h > 0)) return { status: 'skipped', reason: 'Not a die-cut card' };
+    const flat = it?.faces ? facesOf(it.faces, it.config?.options) : null;   // business cards: size and sides are choices of the product, cut straight
+    const card = flat ? { shape: 'rectangle', w: flat.w, h: flat.h } : it?.card?.shape ? { shape: it.card.shape, w: it.card.w, h: it.card.h } : { shape: d?.shape ?? 'rectangle', w: Number(d?.w) * 10, h: Number(d?.h) * 10 };   // tags and bookmarks have one size; a die-cut card has the size and shape that were ordered
+    if (!it || (it.model !== 'diecut_cards' && !flat) || !(card.w > 0) || !(card.h > 0)) return { status: 'skipped', reason: 'Not a die-cut card' };
     const all = (await pool.query<Art>("SELECT id, storage_key, original_name, expires_at, (purged_at IS NOT NULL) AS purged, meta FROM order_files WHERE order_item_id = $1 AND kind = 'artwork' ORDER BY id", [itemId])).rows;
-    const arts = all.filter(f => !f.purged), both = it.config?.diecut?.sides === 'double', design = it.config?.design ?? null;
+    const arts = all.filter(f => !f.purged), both = flat ? flat.both : it.config?.diecut?.sides === 'double', design = it.config?.design ?? null;
     first = arts[0];
     if (!first) return { status: 'skipped', reason: 'The artwork is no longer stored' };
     const side = (s: 'front' | 'back') => arts.filter(f => f.meta?.side === s).at(-1);
@@ -113,13 +116,13 @@ export async function prepareCardFiles(pool: Pool, store: FileStore, itemId: num
     const f = await makeFace(spec, await read(front!), front!.original_name, plan, 1);
     const b = back ? await makeFace(spec, await read(back), back.original_name, approved ? design!.back! : null, backPage) : null;
     icc ??= Buffer.from(COATED_ICC_B64, 'base64');
-    const base = safeName(`${it.number}_${it.id}_${card.shape}_${it.qty}`);
-    const r = await makeCardSheet({ spec, front: f.face, back: b?.face ?? null, qty: it.qty, icc, name: base });
+    const base = safeName(`${it.number}_${it.id}_${flat ? `card-${Math.max(card.w, card.h)}x${Math.min(card.w, card.h)}mm` : card.shape}_${it.qty}`), ask = { spec, front: f.face, back: b?.face ?? null, qty: it.qty, icc, name: base };
+    const r = flat ? { ...(await makeFlatSheet(ask)), cutEps: null, cutDxf: null } : await makeCardSheet(ask);
     const dpis = [f.dpi, b?.dpi].filter((d): d is number => d != null), dpi = dpis.length ? Math.min(...dpis) : null;
-    const meta = { sheets: r.layout.sheets, perSheet: r.layout.perSheet, sides: b ? 2 : 1, approved, laterFiles: approved ? arts.filter(a => !a.meta?.side).length : 0, dpi, lowResolution: dpi != null && dpi < CARD_MIN_DPI, sha256: [front!, ...(back && back !== front ? [back] : [])].map(a => createHash('sha256').update(cache.get(a.id)!).digest('hex')) };
+    const meta = { ...(flat ? { sheet: `${FLAT_SHEET.h / 10} × ${FLAT_SHEET.w / 10}` } : {}), sheets: r.layout.sheets, perSheet: r.layout.perSheet, sides: b ? 2 : 1, approved, laterFiles: approved ? arts.filter(a => !a.meta?.side).length : 0, dpi, lowResolution: dpi != null && dpi < CARD_MIN_DPI, sha256: [front!, ...(back && back !== front ? [back] : [])].map(a => createHash('sha256').update(cache.get(a.id)!).digest('hex')) };
     const files = [
       { kind: 'print_pdf', name: `${base}.pdf`, mime: 'application/pdf', data: r.printPdf },
-      { kind: 'cut_file', name: `${base}_CUT.eps`, mime: 'application/postscript', data: r.cutEps }, { kind: 'cut_file', name: `${base}_CUT.dxf`, mime: 'application/dxf', data: r.cutDxf },
+      ...(r.cutEps && r.cutDxf ? [{ kind: 'cut_file', name: `${base}_CUT.eps`, mime: 'application/postscript', data: r.cutEps }, { kind: 'cut_file', name: `${base}_CUT.dxf`, mime: 'application/dxf', data: r.cutDxf }] : []),
       { kind: 'proof', name: `${base}_PROOF.png`, mime: 'image/png', data: r.proof },
     ].map(x => ({ ...x, key: `orders/${it.order_id}/${it.id}/card/${x.name}` }));
     await Promise.all(files.map(x => store.write(x.key, x.data, x.mime)));
