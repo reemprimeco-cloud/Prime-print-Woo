@@ -18,22 +18,27 @@ export type Totals = { subtotal: number; discount: number; delivery: number; tot
  * The numbers the customer will be charged, from the server (the preview computes them locally). While the server answers,
  * or when it cannot, the local figures are shown, so the page never goes blank. The order itself is always priced on the server.
  */
-export function useDisplayTotals(cart: CartLine[], coupon: string | null, method: 'delivery' | 'pickup' | 'digital', local: { subtotal: number; discount: number; delivery: number }) {
+/** Delivery in Kuwait: one fee, and the governorates (by number) that cost something else. The server's figures replace these as soon as they arrive. */
+export type Fees = { base: number; by: Record<string, number>; freeOver?: number | null };
+const FEES: Fees = { base: 2, by: { 5: 3, 6: 3 } };
+export function useDisplayTotals(cart: CartLine[], coupon: string | null, method: 'delivery' | 'pickup' | 'digital', local: { subtotal: number; discount: number; delivery?: number }, governorateId?: number) {
   const [srv, setSrv] = useState<Totals | null>(null);
+  const [fees, setFees] = useState<Fees>(FEES);
   const [error, setError] = useState<CartError | null>(null);
-  const body = useMemo(() => JSON.stringify({ lines: cart.map(toOrderLine), couponCode: coupon ?? undefined, delivery: method }), [cart, coupon, method]);
+  const body = useMemo(() => JSON.stringify({ lines: cart.map(toOrderLine), couponCode: coupon ?? undefined, delivery: method, governorateId }), [cart, coupon, method, governorateId]);
   useEffect(() => {
     if (!connected || !cart.length) { setSrv(null); return; }
     let live = true;
     const timer = window.setTimeout(() => {
-      api.post('/price', JSON.parse(body)).then(r => { if (live) { setSrv(r.totals); if (r.totals) setError(null); else { const k = r.lines.findIndex((l: { error?: CartError }) => l.error), er = r.lines[k]?.error as CartError | undefined; setError(er ? { ...er, field: String(cart[k]?.productId ?? '') } : null); } } })
+      api.post('/price', JSON.parse(body)).then(r => { if (live) { setSrv(r.totals); if (r.fees) setFees(r.fees); if (r.totals) setError(null); else { const k = r.lines.findIndex((l: { error?: CartError }) => l.error), er = r.lines[k]?.error as CartError | undefined; setError(er ? { ...er, field: String(cart[k]?.productId ?? '') } : null); } } })
         .catch(e => { if (live) { setSrv(null); setError(e instanceof ApiError ? { code: e.code, message: e.message, field: e.field } : null); } });
     }, 250);
     return () => { live = false; window.clearTimeout(timer); };
   }, [body, cart.length]);
-  const localTotal = Math.round((local.subtotal - local.discount + local.delivery) * 1000) / 1000;
-  const t: Totals = srv ?? { subtotal: local.subtotal, discount: local.discount, delivery: local.delivery, total: localTotal };
-  return { ...t, fromServer: !!srv, error };
+  const localFee = local.delivery ?? (method === 'delivery' ? fees.by[String(governorateId ?? '')] ?? fees.base : 0);
+  const localTotal = Math.round((local.subtotal - local.discount + localFee) * 1000) / 1000;
+  const t: Totals = srv ?? { subtotal: local.subtotal, discount: local.discount, delivery: localFee, total: localTotal };
+  return { ...t, fromServer: !!srv, error, fees };
 }
 
 /** Checks a coupon code with the server (connected site) or the sample list (preview). Resolves to an error message, or null when the code is fine. */

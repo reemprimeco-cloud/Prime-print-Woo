@@ -80,6 +80,21 @@ test('delivery: free over the threshold, pickup is free', { skip }, async () => 
   assert.equal((await q<{ address_snapshot: unknown }>('SELECT address_snapshot FROM orders WHERE id = $1', [pick.orderId]))[0].address_snapshot, null);
 });
 
+test('delivery costs more in the governorates set apart, whatever the browser says', { skip }, async () => {
+  await q(`INSERT INTO settings (key, value) VALUES ('delivery_by_governorate', '{"5": 3, "6": 3}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+  for (let g = 1; g <= 6; g++) { await q('INSERT INTO governorates (id, name_en, name_ar) VALUES ($1, $2, $2) ON CONFLICT DO NOTHING', [g, `G${g}`]); await q('INSERT INTO areas (id, governorate_id, name_en, name_ar) VALUES ($1, $2, $3, $3) ON CONFLICT DO NOTHING', [9000 + g, g, `A${g}`]); }
+  try {
+    for (const [g, fee] of [[1, 2], [2, 2], [3, 2], [4, 2], [5, 3], [6, 3]]) {
+      const areaId = (await q<{ id: number }>('SELECT min(id) AS id FROM areas WHERE governorate_id = $1', [g]))[0].id;
+      const o = await place(base({ delivery: { method: 'delivery', address: { ...address, governorateId: g, areaId } } }));
+      assert.equal(o.delivery, fee, `governorate ${g}`); assert.equal(o.total, o.subtotal + fee);
+    }
+    assert.equal((await place(base({ delivery: { method: 'pickup' } }))).delivery, 0);
+    const jahra = (await q<{ id: number }>('SELECT min(id) AS id FROM areas WHERE governorate_id = 6'))[0].id;
+    assert.equal(await code(() => place(base({ delivery: { method: 'delivery', address: { ...address, governorateId: 1, areaId: jahra } } }))), 'BAD_ADDRESS');   // a Jahra area cannot be sent as Capital
+  } finally { await q("DELETE FROM settings WHERE key = 'delivery_by_governorate'"); }
+});
+
 test('proof is optional: required by the product, or asked for', { skip }, async () => {
   const bag = { productId: 2, qty: 100, bag: { w: 25, h: 32, d: 10, paper: 'p230', handle: 'twisted' } };
   assert.equal((await place(base({ lines: [bag] }))).proofRequired, true);                // the bag product requires one

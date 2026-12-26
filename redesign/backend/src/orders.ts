@@ -78,7 +78,7 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
   const quoted = await applyQuotes(db, input.lines);   // accepted quotes: product, choices and price come from the quote
   input = { ...input, lines: quoted.lines };
   const catalog = await loadCatalog(db, [...new Set(input.lines.map(l => l.productId))]);
-  const rate = input.delivery.method === 'pickup' || input.delivery.method === 'digital' ? 'pickup' as const : await deliveryRate(db);
+  const rate = input.delivery.method === 'pickup' || input.delivery.method === 'digital' ? 'pickup' as const : await deliveryRate(db, input.delivery.method === 'delivery' ? input.delivery.address.governorateId : undefined);
   const coupon = await loadCoupon(db, clean(input.couponCode), input.customerId ?? null, email);
   const priced = priceCart(catalog, input.lines, { coupon, delivery: rate, now, fixed: quoted.fixed });
 
@@ -122,13 +122,21 @@ export async function createOrder(db: Db, input: CreateOrderInput, now = new Dat
 
 const stripArtwork = ({ artwork: _a, ...rest }: OrderLineInput) => rest;
 
-async function deliveryRate(db: Db) {
+/** Delivery in Kuwait: one fee, and the governorates that cost something else (settings 'delivery_by_governorate': {"5": 3}). */
+export async function deliveryFees(db: Db) {
   const r = (await db.query<{ flat_price: number | null; free_over: number | null }>(
     `SELECT r.flat_price, r.free_over FROM shipping_rates r
        JOIN carriers c ON c.id = r.carrier_id JOIN shipping_zone_countries zc ON zc.zone_id = r.zone_id
       WHERE zc.country_code = 'KW' AND c.key = 'own_drivers' AND c.enabled AND r.enabled AND r.mode = 'flat' LIMIT 1`)).rows[0];
-  if (!r || r.flat_price == null) throw new OrderError('NO_DELIVERY_RATE', 'Delivery is not available right now', 'delivery');
-  return { flat: r.flat_price, freeOver: r.free_over };
+  if (!r || r.flat_price == null) return null;
+  const set = (await db.query<{ value: Record<string, unknown> }>("SELECT value FROM settings WHERE key = 'delivery_by_governorate'")).rows[0]?.value ?? {};
+  return { base: Number(r.flat_price), freeOver: r.free_over == null ? null : Number(r.free_over), by: Object.fromEntries(Object.entries(set).filter((x): x is [string, number] => typeof x[1] === 'number' && x[1] >= 0)) };
+}
+export const feeFor = (f: NonNullable<Awaited<ReturnType<typeof deliveryFees>>>, governorateId?: number) => ({ flat: f.by[String(governorateId ?? '')] ?? f.base, freeOver: f.freeOver });
+async function deliveryRate(db: Db, governorateId?: number) {
+  const f = await deliveryFees(db);
+  if (!f) throw new OrderError('NO_DELIVERY_RATE', 'Delivery is not available right now', 'delivery');
+  return feeFor(f, governorateId);
 }
 
 /** Only paid orders use up a code: a customer who left the payment page can order again with the same one. */

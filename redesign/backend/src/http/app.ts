@@ -18,7 +18,7 @@ import { hashPassword, verifyPassword } from '../auth/password.ts';
 import { createSession, destroySession, findSession, tokenHash } from '../auth/sessions.ts';
 import { can, type Role } from '../auth/permissions.ts';
 import { loadCatalog } from '../catalog.ts';
-import { createOrder, OrderError } from '../orders.ts';
+import { createOrder, deliveryFees, feeFor, OrderError } from '../orders.ts';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ALLOWED_EXT, MAX_BYTES, localStore, safeName, type FileStore } from '../storage.ts';
 import { advance, assignDriver, cancelOrder, completeFromPrimeFlow, decideProof, FlowError, markPaid, releaseDownloads, sendProof, simulatePaid, type Actor } from '../orderFlow.ts';
@@ -655,24 +655,23 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   });
   app.post('/price', async c => {
     if (limited(c, 'price', 120)) return tooMany(c);
-    const b = z.object({ lines: z.array(line).min(1).max(50), couponCode: z.string().max(40).optional(), delivery: z.enum(['delivery', 'pickup', 'digital']).default('delivery') }).parse(await c.req.json());
+    const b = z.object({ lines: z.array(line).min(1).max(50), couponCode: z.string().max(40).optional(), delivery: z.enum(['delivery', 'pickup', 'digital']).default('delivery'), governorateId: z.number().int().optional() }).parse(await c.req.json());
     const quoted = await applyQuotes(pool, b.lines as OrderLineInput[]), qLines = quoted.lines, fixed = quoted.fixed;
     const catalog = await loadCatalog(pool, [...new Set(qLines.map(l => l.productId))]);
     const lines = qLines.map((l, k) => { try { const { productId: _p, ...r } = fixed[k] ?? priceLine(catalog.get(l.productId), l); return { ok: true as const, ...r }; } catch (e) { if (e instanceof PricingError) return { ok: false as const, error: { code: e.code, message: e.message, field: e.field } }; throw e; } });
     if (lines.some(l => !l.ok || l.quote)) return c.json({ lines, totals: null });
-    const rate = b.delivery === 'pickup' || b.delivery === 'digital' ? ('pickup' as const) : await pool.query<{ flat_price: number; free_over: number | null }>(
-      `SELECT r.flat_price, r.free_over FROM shipping_rates r JOIN carriers c ON c.id = r.carrier_id JOIN shipping_zone_countries z ON z.zone_id = r.zone_id
-        WHERE z.country_code = 'KW' AND c.key = 'own_drivers' AND c.enabled AND r.enabled AND r.mode = 'flat' LIMIT 1`).then(r => r.rows[0] ? { flat: r.rows[0].flat_price, freeOver: r.rows[0].free_over } : undefined);
+    const fees = b.delivery === 'delivery' ? await deliveryFees(pool) : null;
+    const rate = b.delivery !== 'delivery' ? ('pickup' as const) : fees ? feeFor(fees, b.governorateId) : undefined;
     let coupon;
     if (b.couponCode && limited(c, 'code', 20)) return tooMany(c);   // codes are short: guessing is capped per visitor
-    if (b.couponCode && await isTestCode(b.couponCode)) return c.json({ lines, totals: priceCart(catalog, qLines, { delivery: rate, fixed }), testOrder: true });
+    if (b.couponCode && await isTestCode(b.couponCode)) return c.json({ lines, totals: priceCart(catalog, qLines, { delivery: rate, fixed }), fees, testOrder: true });
     if (b.couponCode) {
       const k = (await pool.query<{ code: string; kind: 'percent' | 'fixed'; amount: number; min_subtotal: number | null; starts_at: Date | null; ends_at: Date | null; active: boolean; scope: 'all' | 'include' | 'exclude'; product_ids: string[] | null; category_ids: string[] | null }>(
         'SELECT code, kind, amount, min_subtotal, starts_at, ends_at, active, scope, product_ids, category_ids FROM coupons WHERE code = $1', [b.couponCode])).rows[0];
       if (!k) throw new PricingError('COUPON_INVALID', 'This code is not valid');
       coupon = { code: k.code, kind: k.kind, amount: k.kind === 'percent' ? k.amount / 100 : k.amount, minSubtotal: k.min_subtotal, startsAt: k.starts_at, endsAt: k.ends_at, active: k.active, scope: k.scope, productIds: (k.product_ids ?? []).map(Number), categoryIds: (k.category_ids ?? []).map(Number) };
     }
-    return c.json({ lines, totals: priceCart(catalog, qLines, { coupon, delivery: rate, fixed }) });
+    return c.json({ lines, totals: priceCart(catalog, qLines, { coupon, delivery: rate, fixed }), fees });
   });
 
   // ───────────── placing and following an order ─────────────

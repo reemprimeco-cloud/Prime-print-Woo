@@ -23,7 +23,6 @@ import { designerSession } from '../designerHost';
 import UvBackground, { needsBackground } from '../UvBackground';
 import { SendLaterBox } from '../SendLater';
 
-const DELIVERY_FEE = 2;
 
 /* ============================== CART ============================== */
 /** The server explains a refused code in English; the customer reads it in their language. */
@@ -222,8 +221,12 @@ export function CheckoutPage() {
   useEffect(() => { if (cart.length) track('InitiateCheckout', { content_ids: cart.map(l => String(l.productId)), content_type: 'product', num_items: cart.length, currency: 'KWD', value: localSub }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const gov = governorates.find(g => g.id === f.gov);
-  const localDelivery = pickup ? 0 : DELIVERY_FEE;
-  const { subtotal, discount, delivery, total } = useDisplayTotals(cart, coupon, digitalOnly ? 'digital' : pickup ? 'pickup' : 'delivery', { subtotal: localSub, discount: localDisc, delivery: localDelivery });
+  // the fee depends on the governorate: the one chosen here, or the saved address's
+  const govAt = governorates.findIndex(g => g.id === (useSaved === 'new' ? f.gov : addresses.find(a => a.id === useSaved)?.governorate));
+  const { subtotal, discount, delivery, total, fees } = useDisplayTotals(cart, coupon, digitalOnly ? 'digital' : pickup ? 'pickup' : 'delivery', { subtotal: localSub, discount: localDisc }, !pickup && govAt >= 0 ? govAt + 1 : undefined);
+  const others = Object.entries(fees.by).filter(([, v]) => v !== fees.base), dearer = new Map<number, string[]>();
+  for (const [id, v] of others) { const g = governorates[Number(id) - 1]; if (g) dearer.set(v, [...(dearer.get(v) ?? []), tx(g.name)]); }
+  const feeNote = [...dearer].map(([v, n]) => t(`${n.join(' and ')}: ${money(v)}`, `${n.join(' و')}: ${money(v)}`)).join(' · ');
 
   /** Connected site: the order is created on the server, which prices it again from the catalogue. */
   const placeOrder = async () => {
@@ -397,7 +400,7 @@ export function CheckoutPage() {
               {!user && <A to="account" className="link small">{t('Log in now', 'سجّل الدخول الآن')}</A>}
             </div></div>}
             {!digitalOnly && <div className="ship-opts" role="radiogroup" aria-label={t('Delivery method', 'طريقة الاستلام')}>
-              <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Delivery', 'التوصيل')}</b><small className="muted">{t('Anywhere in Kuwait, live tracking', 'لكل مناطق الكويت، مع تتبّع مباشر')}</small></span><b className="num">{money(DELIVERY_FEE)}</b></button>
+              <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Delivery', 'التوصيل')}</b><small className="muted">{t('Anywhere in Kuwait, live tracking', 'لكل مناطق الكويت، مع تتبّع مباشر')}{feeNote && <><br />{feeNote}</>}</small></span><b className="num">{!pickup && !delivery ? t('Free', 'مجاناً') : money(!pickup ? delivery : fees.by[String(govAt + 1)] ?? fees.base)}</b></button>
               <button type="button" role="radio" aria-checked={pickup} className={pickup ? 'on' : ''} onClick={() => setPickup(true)}><Store size={20} /><span><b>{t('Pick up from Prime', 'الاستلام من برايم')}</b><small className="muted">{t('We message you when it is ready', 'نراسلك عندما يجهز الطلب')}</small></span><b>{t('Free', 'مجاناً')}</b></button>
             </div>}
 
