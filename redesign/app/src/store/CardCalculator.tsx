@@ -24,7 +24,7 @@ export default function CardCalculator({ card, onChange, initial }: { card: Card
   const how = !r.ok ? '' : card.byPiece ? t(`${money(r.total / i.qty)} per piece`, `${money(r.total / i.qty)} للحبة`) : t(`${r.sheets} sheet(s), ${per} per sheet`, `${r.sheets} شيت، ${per} حبة في الشيت`);
   const [last, setLast] = useState({ total: 0, unit: 0, qty: card.minQty });
   const error = r.ok ? '' : r.code === 'MIN_QTY' ? t(`Minimum order is ${card.minQty} pieces.`, `الحد الأدنى للطلب ${card.minQty} حبة.`)
-    : r.code === 'TOO_MANY' ? t(`For more than ${max} pieces, request a quote below.`, `للكميات فوق ${max} حبة، اطلب عرض سعر من الأسفل.`)
+    : r.code === 'TOO_MANY' ? t(`For more than ${max} pieces, request a quote from the Contact us page.`, `للكميات فوق ${max} حبة، اطلب عرض سعر من صفحة «تواصل معنا».`)
     : t('Enter how many pieces you need (a whole number).', 'أدخل عدد القطع المطلوبة (عدداً صحيحاً).');
   useEffect(() => {
     const now = r.ok ? { total: r.total, unit: r.total / i.qty, qty: i.qty } : last;

@@ -23,7 +23,7 @@ const GoogleMark = () => <svg width="18" height="18" viewBox="0 0 48 48" aria-hi
 
 const AppleMark = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" /></svg>;
 
-function Auth() {
+export function Auth({ back: to }: { back?: 'contact' } = {}) {
   const { t, lang } = useLang();
   const [google, setGoogle] = useState(false);
   const [apple, setApple] = useState(() => connected && hasAppleSheet());   // in the app: only in builds that have Apple's own sheet
@@ -57,7 +57,7 @@ function Auth() {
   };
   const appleInApp = async () => {
     setErr(''); setBusy(true);
-    try { if (await appleSheet()) { await enter('apple'); if (fromCheckout) go('checkout'); } }
+    try { if (await appleSheet()) { await enter('apple'); if (fromCheckout && !to) go('checkout'); } }
     catch (x) { setErr(x instanceof ApiError ? x.message : t('Apple sign-in did not finish. Try again, or use your email.', 'لم يكتمل الدخول بحساب Apple. حاول مرة أخرى أو استخدم إيميلك.')); }
     finally { setBusy(false); }
   };
@@ -113,16 +113,16 @@ function Auth() {
     create: [t('Create your account', 'أنشئ حسابك'), email],
   };
 
-  const back = fromCheckout ? 'checkout' : 'account', onApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent), both = google && apple;   // side by side the names alone fit; screen readers still hear the full sentence
+  const back = to ?? (fromCheckout ? 'checkout' : 'account'), onApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent), both = google && apple;   // side by side the names alone fit; screen readers still hear the full sentence
   const appleFull = t('Continue with Apple', 'المتابعة باستخدام Apple'), googleFull = t('Continue with Google', 'المتابعة باستخدام Google'), appleText = <><AppleMark />{both ? 'Apple' : appleFull}</>;
   const googleBtn = google && <a key="g" className="btn google" aria-label={googleFull} href={`/auth/google/start?lang=${lang}&back=${back}`}><GoogleMark />{both ? 'Google' : googleFull}</a>;
   const appleBtn = apple && (inApp() ? <button key="a" type="button" className="btn apple" aria-label={appleFull} disabled={busy} onClick={() => void appleInApp()}>{appleText}</button> : <a key="a" className="btn apple" aria-label={appleFull} href={`/auth/apple/start?back=${back}`}>{appleText}</a>);
 
   return (
-    <div className="auth">
-      <div className="auth-art" aria-hidden>
+    <div className={`auth ${to ? 'bare' : ''}`}>
+      {!to && <div className="auth-art" aria-hidden>
         {['cat-stickers.jpg', 'luxury-box.jpg', 'cat-stationery.jpg'].map((s, i) => <motion.img key={s} src={img(s)} alt="" initial={{ opacity: 0, rotate: 0, y: 30 }} animate={{ opacity: 1, rotate: (i - 1) * 8, y: 0 }} transition={{ delay: .1 * i, type: 'spring', stiffness: 120, damping: 16 }} />)}
-      </div>
+      </div>}
       <form className="auth-card" onSubmit={next} noValidate>
         {step !== 'email' && <button type="button" className="linkbtn back" onClick={() => { setStep('email'); setErr(''); }}><ArrowLeft size={16} className="flip" />{t('Change email', 'تغيير الإيميل')}</button>}
         <AnimatePresence mode="wait">
@@ -513,7 +513,7 @@ export default function AccountPage({ tab, id }: { tab?: string; id?: string }) 
           {cur === 'quotes' && (quotes?.length ? <div className="ocards">{quotes.map(q => <QuoteCard key={q.token} q={q} />)}</div>
             : qErr ? <p className="field-err" role="alert"><AlertCircle size={14} />{t('Could not load your quotes. Try again.', 'تعذّر تحميل عروض الأسعار. حاول مرة أخرى.')}</p>
             : !quotes ? <p className="muted">{t('Loading…', 'جارٍ التحميل…')}</p>
-            : <p className="muted">{t('No quotes yet. Press “Request a quote” on a product page and the price shows here.', 'لا توجد عروض أسعار بعد. اضغط «اطلب عرض سعر» في صفحة المنتج ويظهر لك السعر هنا.')}</p>)}
+            : <p className="muted">{t('No quotes yet.', 'لا توجد عروض أسعار بعد.')} <A to="contact/quote" className="link">{t('Request a quote', 'اطلب عرض سعر')}</A></p>)}
           {cur === 'addresses' && <Addresses />}
           {cur === 'profile' && <Profile />}
         </motion.div>

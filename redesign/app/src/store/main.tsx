@@ -68,7 +68,7 @@ function Router() {
     case 'reorder': page = <ReorderPage number={r[1]} token={r[2]} key={r[1]} />; break;
     case 'account': page = <AccountPage tab={r[1]} id={r[2]} />; break;
     case 'about': page = <AboutPage />; break;
-    case 'contact': page = <ContactPage />; break;
+    case 'contact': page = <ContactPage tab={r[1]} slug={r[2]} />; break;
     case 'faq': page = <FaqPage />; break;
     case 'review': page = <ReviewFormPage token={r[1] ?? ''} />; break;
     case 'reviews': page = <ReviewsPage />; break;

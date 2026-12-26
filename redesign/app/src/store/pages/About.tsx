@@ -4,7 +4,9 @@ import { Check, Clock, Instagram, Mail, MessageCircle, PenTool, Phone } from 'lu
 import { useLang } from '../../shared/i18n';
 import { INSTAGRAM_URL, SHOP_EMAIL, SHOP_INSTAGRAM, SHOP_PHONE, waUrl } from '../../shared/contact';
 import { img, products } from '../../shared/data';
-import { A, Reveal } from '../ui';
+import { A, Reveal, Segmented } from '../ui';
+import { go } from '../../shared/router';
+import QuoteRequest from './QuoteRequest';
 import { ApiError, api, connected } from '../../shared/api';
 
 export default function AboutPage() {
@@ -34,10 +36,10 @@ export default function AboutPage() {
 }
 
 /** WhatsApp, phone, email, hours and the message form. */
-export function ContactPage() {
+export function ContactPage({ tab, slug }: { tab?: string; slug?: string }) {
   const { t } = useLang();
   const [sent, setSent] = useState(false);
-  const [f, setF] = useState({ name: '', email: '', topic: 'quote', msg: '', website: '' });
+  const [f, setF] = useState({ name: '', email: '', topic: 'order', msg: '', website: '' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const opened = useRef(Date.now());
@@ -55,7 +57,7 @@ export function ContactPage() {
     } finally { setBusy(false); }
   };
   return (
-    <section className="wrap page contact">
+    <section className={`wrap page contact ${tab === 'quote' ? 'asking' : ''}`}>
       <div className="contact-info">
         <h1>{t('Contact us', 'تواصل معنا')}</h1>
         <p className="muted">{t('Quotes, artwork questions or a rush job. We reply the same working day.', 'عروض أسعار أو أسئلة عن الملفات أو طلب مستعجل. نرد في نفس يوم العمل.')}</p>
@@ -67,21 +69,24 @@ export function ContactPage() {
           <li><Instagram size={18} /><span><b>Instagram</b><a href={INSTAGRAM_URL} target="_blank" rel="noreferrer" dir="ltr">@{SHOP_INSTAGRAM}</a></span></li>
         </ul>
       </div>
-      <form className="contact-form" onSubmit={e => { void submit(e); }} noValidate>
+      <div className="contact-form">
+      <Segmented label={t('How can we help?', 'كيف نساعدك؟')} value={tab === 'quote' ? 'quote' : 'message'} onChange={v => go(v === 'quote' ? 'contact/quote' : 'contact')} options={[{ id: 'message', label: t('Send a message', 'أرسل رسالة') }, { id: 'quote', label: t('Request a quote', 'اطلب عرض سعر') }]} />
+      {tab === 'quote' ? <QuoteRequest slug={slug} key={slug ?? ''} /> : <form className="contact-msg" onSubmit={e => { void submit(e); }} noValidate>
         {sent ? (
           <motion.div className="sent" initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }}><span className="tick sm"><Check size={22} /></span><h3>{t('Thanks, message received.', 'شكراً، وصلتنا رسالتك.')}</h3><p className="muted">{t('We will reply by email today.', 'سنرد عليك بالإيميل اليوم.')}</p></motion.div>
         ) : (
           <>
             <div className="field"><label htmlFor="c-n">{t('Name', 'الاسم')}</label><input id="c-n" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></div>
             <div className="field"><label htmlFor="c-e">{t('Email', 'الإيميل')}</label><input id="c-e" type="email" dir="ltr" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></div>
-            <div className="field"><label htmlFor="c-t">{t('Topic', 'الموضوع')}</label><select id="c-t" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}><option value="quote">{t('Custom quote', 'عرض سعر خاص')}</option><option value="order">{t('An existing order', 'طلب حالي')}</option><option value="artwork">{t('Artwork help', 'مساعدة في الملف')}</option></select></div>
+            <div className="field"><label htmlFor="c-t">{t('Topic', 'الموضوع')}</label><select id="c-t" value={f.topic} onChange={e => setF({ ...f, topic: e.target.value })}><option value="order">{t('An existing order', 'طلب حالي')}</option><option value="artwork">{t('Artwork help', 'مساعدة في الملف')}</option><option value="other">{t('Something else', 'موضوع آخر')}</option></select></div>
             <div className="field"><label htmlFor="c-m">{t('Message', 'الرسالة')}</label><textarea id="c-m" rows={4} value={f.msg} onChange={e => setF({ ...f, msg: e.target.value })} /></div>
             <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={e => setF({ ...f, website: e.target.value })} style={{ position: 'absolute', insetInlineStart: 0, width: 1, height: 1, padding: 0, border: 0, opacity: 0, clipPath: 'inset(50%)', pointerEvents: 'none' }} />
             {err && <p className="field-err" role="alert">{err} <a href={waUrl()} target="_blank" rel="noreferrer">WhatsApp</a></p>}
             <button type="submit" className="btn primary block" disabled={!ok || busy}>{busy ? t('Sending…', 'جارٍ الإرسال…') : t('Send message', 'إرسال')}</button>
           </>
         )}
-      </form>
+      </form>}
+      </div>
     </section>
   );
 }

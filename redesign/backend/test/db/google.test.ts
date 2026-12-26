@@ -44,6 +44,7 @@ test('a new customer signs in, returns to the same account, and an existing emai
   assert.ok(asked!.get('code_verifier')!.length >= 43 && asked!.get('client_secret') === 'shh');
   const me = async (c: string) => ((await (await app.request('/me', { headers: { cookie: c } })).json()) as { customer: { id: number; email: string; name: string } }).customer;
   const a = await me(session(r)!); assert.deepEqual([a.email, a.name], ['google.buyer@example.com', 'Google Buyer']);
+  for (const [back, to] of [['contact', 'contact/quote'], ['https://evil.example', 'account']]) { const x = await start(`?back=${encodeURIComponent(back)}`); claims = good(x.nonce); assert.equal((await finish(x)).headers.get('location'), `https://primekw.net/#/${to}`); }   // only our own pages
   const t2 = await start(); claims = good(t2.nonce, { email: 'moved@example.com' });                      // the Google id decides, even if the address changed
   assert.equal((await me(session(await finish(t2))!)).id, a.id);
 

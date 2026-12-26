@@ -12,6 +12,6 @@ export function useFaq(): Record<Topic, [question: string, answer: string]> {
     proof: [t('Will I see it before you print?', 'هل سأرى التصميم قبل الطباعة؟'), t('We check every file. When a proof is needed, it appears on your order page and you approve it or ask for changes with one tap.', 'نراجع كل ملف. وعند الحاجة إلى بروفة، تظهر في صفحة طلبك وتعتمدها أو تطلب تعديلاً بضغطة.')],
     pay: [t('How can I pay?', 'كيف أدفع؟'), t(`KNET, Visa, Mastercard or Apple Pay. Orders of ${money(DEEMA_MIN)} or more can be split into 4 payments with Deema, without interest.`, `كي نت أو فيزا أو ماستركارد أو Apple Pay. والطلبات من ${money(DEEMA_MIN)} فأكثر يمكن تقسيمها على 4 دفعات مع ديما بدون فوائد.`)],
     cancel: [t('Can I cancel?', 'هل يمكنني إلغاء الطلب؟'), t('Yes, from your order page, as long as we have not started on it.', 'نعم، من صفحة طلبك، ما دمنا لم نبدأ العمل عليه.')],
-    quote: [t('Need another size or a large quantity?', 'تحتاج مقاساً آخر أو كمية كبيرة؟'), t('Press “Request a quote” on the product page. We email you the price with a link to pay on the site.', 'اضغط «اطلب عرض سعر» في صفحة المنتج. نرسل لك السعر على الإيميل مع رابط للدفع من الموقع.')],
+    quote: [t('Need another size or a large quantity?', 'تحتاج مقاساً آخر أو كمية كبيرة؟'), t('Open “Contact us”, then “Request a quote”: choose the product and write the details. We email you the price with a link to pay on the site.', 'افتح «تواصل معنا» ثم «اطلب عرض سعر»: اختر المنتج واكتب التفاصيل. نرسل لك السعر على الإيميل مع رابط للدفع من الموقع.')],
   };
 }

@@ -67,7 +67,7 @@ export default function BagCalculator({ onChange, initial }: { onChange: (r: Bag
           <Num id="bag-h" label={t('Height', 'الارتفاع')} value={i.h} onChange={h => set({ h })} lim={BAG_LIMITS.h} err={!!errs.h} />
           <Num id="bag-d" label={t('Depth', 'العمق')} value={i.d} onChange={d => set({ d })} lim={BAG_LIMITS.d} err={!!errs.d} />
         </div>
-        {!valid && (errs.w || errs.h || errs.d) && <p className="field-err" role="alert"><AlertCircle size={14} />{t('Size must be within the limits shown under each box. For other sizes, request a quote.', 'المقاس يجب أن يكون ضمن الحدود تحت كل خانة. لأي مقاس آخر اطلب عرض سعر.')}</p>}
+        {!valid && (errs.w || errs.h || errs.d) && <p className="field-err" role="alert"><AlertCircle size={14} />{t('Size must be within the limits shown under each box. For other sizes, request a quote from the Contact us page.', 'المقاس يجب أن يكون ضمن الحدود تحت كل خانة. لأي مقاس آخر اطلب عرض سعر من صفحة «تواصل معنا».')}</p>}
         <div className="bag-preview">
           <Dieline w={valid ? i.w : 25} h={valid ? i.h : 32} d={valid ? i.d : 10} />
           <p className="muted xsmall">{t(`Flat sheet ${r.sheet.w} × ${r.sheet.h} cm, with 3 mm bleed (extra image past the cut line). We check the flat-sheet layout with your file.`, `الورقة المفرودة ${r.sheet.w} × ${r.sheet.h} سم مع هامش قص 3 مم. نراجع خط القص مع ملفك.`)}</p>

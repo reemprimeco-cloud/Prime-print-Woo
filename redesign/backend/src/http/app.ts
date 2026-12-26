@@ -4,7 +4,7 @@ import { APP_BUNDLE_ID } from '../apns.ts';
 import { appleConsentUrl, appleKeys, appleRevoke, appleToken, readAppleToken, testApple } from '../auth/apple.ts';
 import { createSealer } from '../secrets.ts';
 import { isPhotoSize, photoCopy, safePhotoKey } from '../photo.ts';
-import { consentUrl, newTrip, openTrip, redeemCode, sealTrip, type GoogleKeys } from '../auth/google.ts';
+import { consentUrl, newTrip, openTrip, redeemCode, sealTrip, tripBack, type GoogleKeys } from '../auth/google.ts';
 import { answerQuote, applyQuotes, createQuote, customerQuotes, declineQuote, quoteByToken, staffQuotes } from '../quotes.ts';
 import { nearestStreet, reverseGeocode } from '../geo.ts';
 import { quoteMail, staffQuoteMail, type Mail } from '../mail/templates.ts';
@@ -417,7 +417,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const site = googleSite(), host = c.req.header('host');
     if (host && site.startsWith('https://') && host === `www.${new URL(site).host}`) return c.redirect(`${site}/auth/google/start?${new URL(c.req.url).searchParams}`, 302);   // the answer comes back to the main address, so the trip starts there
     const k = await googleKeys(); if (!k) return c.redirect(`${site}/#/account`, 302);
-    const t = newTrip(c.req.query('back') === 'checkout' ? 'checkout' : 'account');
+    const t = newTrip(tripBack(c.req.query('back')));
     setCookie(c, TRIP_COOKIE, sealTrip(t, config.codePepper), { ...tripCookie, maxAge: 600 });
     c.header('cache-control', 'no-store');
     return c.redirect(consentUrl(k, googleBack(), t, c.req.query('lang') === 'en' ? 'en' : 'ar'), 302);
@@ -484,7 +484,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     const site = googleSite(), host = c.req.header('host');
     if (host && site.startsWith('https://') && host === `www.${new URL(site).host}`) return c.redirect(`${site}/auth/apple/start?${new URL(c.req.url).searchParams}`, 302);
     const k = await appleKeys(config.settings); if (!k?.servicesId) return c.redirect(`${site}/#/account`, 302);
-    const t = newTrip(c.req.query('back') === 'checkout' ? 'checkout' : 'account');
+    const t = newTrip(tripBack(c.req.query('back')));
     setCookie(c, 'ps_apple', sealTrip(t, config.codePepper), { ...appleTrip, maxAge: 600 });
     c.header('cache-control', 'no-store');
     return c.redirect(appleConsentUrl(k.servicesId, appleBack(), t), 302);
@@ -767,16 +767,18 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const quoteMailTo = async (to: string | string[], mail: Mail) => { try { await config.mail?.send?.(to as string, mail); return !!config.mail?.send; } catch (e) { console.error('quote mail failed', e instanceof Error ? e.message : e); return false; } };
   app.post('/quotes', async c => {
     if (limited(c, 'quote', 5)) return tooMany(c);
-    const b = z.object({ name: z.string().trim().min(2).max(100), email, phone, language: z.enum(['ar', 'en']).default('ar'), message: z.string().trim().max(2000).optional(), line, website: z.string().max(200).optional(), elapsedMs: z.number().int().min(0).optional() }).strict().parse(await c.req.json());
+    const who = await requireCustomer(c);   // signed-in customers only; the price goes to the address their sign-in proved is theirs
+    const b = z.object({ name: z.string().trim().min(2).max(100), email: email.optional(), phone, language: z.enum(['ar', 'en']).default('ar'), message: z.string().trim().max(2000).optional(), line, website: z.string().max(200).optional(), elapsedMs: z.number().int().min(0).optional() }).strict().parse(await c.req.json());
     if (b.website || (b.elapsedMs !== undefined && b.elapsedMs < 1500)) return c.json({ quote: { number: 'Q', token: '' } });   // a bot: filled the hidden field or submitted instantly
     if (!/^\+965[2569]\d{7}$/.test(b.phone.replace(/[\s-]/g, ''))) return c.json({ error: 'BAD_CONTACT', message: 'Enter a Kuwait mobile number', field: 'phone' }, 400);
-    const q = await withTx(pool, async db => createQuote(db, { ...b, line: b.line as OrderLineInput, customerId: await customerId(c) }));
+    const mine = (await pool.query<{ email: string }>('SELECT email::text AS email FROM customers WHERE id = $1', [who])).rows[0].email;
+    const q = await withTx(pool, async db => createQuote(db, { ...b, email: mine, line: b.line as OrderLineInput, customerId: who }));
     const view = (await quoteByToken(pool, q.token))!;
     const owners = (await pool.query<{ email: string }>("SELECT email::text AS email FROM staff WHERE active AND role = 'owner'")).rows.map(r => r.email);
     const site = config.marketing?.siteUrl ?? 'https://primekw.net';
     await Promise.all([
-      quoteMailTo(b.email, quoteMail('received', b.language, site, { ...view, token: q.token })),
-      owners.length ? quoteMailTo(owners, staffQuoteMail(site, { ...view, token: q.token, email: b.email, phone: b.phone })) : null,
+      quoteMailTo(mine, quoteMail('received', b.language, site, { ...view, token: q.token })),
+      owners.length ? quoteMailTo(owners, staffQuoteMail(site, { ...view, token: q.token, email: mine, phone: b.phone })) : null,
       tellStaff(role => (can(role, 'offers') ? { title: `Quote request ${q.number}`, body: `${view.product.en} × ${view.qty} · ${b.name}`, url: './#/quotes', tag: q.number } : null)),
     ]);
     return c.json({ quote: { number: q.number, token: q.token } }, 201);
@@ -929,11 +931,11 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     return c.json(await trafficReport(pool, r));
   });
   /** The About page contact form: the message goes by email to the shop, with the customer as the reply address. Nothing is stored. */
-  const CONTACT_TOPICS = { quote: 'Custom quote', order: 'An order', artwork: 'Artwork question' } as const;
+  const CONTACT_TOPICS = { quote: 'Custom quote', order: 'An order', artwork: 'Artwork question', other: 'Question' } as const;
   app.post('/contact', async c => {
     if (limited(c, 'contact', 3)) return tooMany(c);
     const b = z.object({
-      name: z.string().trim().min(1).max(100), email, topic: z.enum(['quote', 'order', 'artwork']),
+      name: z.string().trim().min(1).max(100), email, topic: z.enum(['quote', 'order', 'artwork', 'other']),
       message: z.string().trim().min(5).max(3000), website: z.string().max(200).optional(), elapsedMs: z.number().int().min(0).optional(),
     }).parse(await c.req.json());
     if (b.website || (b.elapsedMs !== undefined && b.elapsedMs < 2500)) return c.json({ ok: true });   // a bot: filled the hidden field or submitted instantly

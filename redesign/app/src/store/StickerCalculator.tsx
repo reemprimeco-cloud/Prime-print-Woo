@@ -131,13 +131,13 @@ export default function StickerCalculator({ model, onChange, initial, list }: { 
   const free = !qtyOk ? 0 : set_ ? fill(set_, i.qty) : !die && sizeOk ? sameTotal(model, { w: i.w, h: i.h, qty: i.qty, extra: i.extra }) : 0;
   const film = (lay: SetLay) => previewPrice('uv_dtf', { w: 1, h: 1, qty: i.qty, set: set_ || undefined, lay });
   const turns = uv && set_ && qtyOk ? { up: film('up'), side: film('side') } : null, best = turns && turns.up.ok && turns.side.ok && Math.abs(turns.up.total - turns.side.total) > .0005 ? (turns.up.total < turns.side.total ? 'up' : 'side') : '';
-  const bigMsg = model === 'pp_sticker' ? t('That size is bigger than our largest sheet (80 × 109 cm to print). Try a smaller sticker, or ask us for a custom quote.', 'هذا المقاس أكبر من أكبر شيت لدينا (منطقة الطباعة 80 × 109 سم). جرّب مقاساً أصغر، أو اطلب عرض سعر خاص.') : model === 'diecut_cards' ? t('That size is bigger than our 33 × 48 cm sheet. Ask us for a custom quote.', 'هذا المقاس أكبر من شيتنا 33 × 48 سم. اطلب عرض سعر خاص.')
-    : t(`That size is bigger than the printing area (${nest.sheetW} × ${nest.sheetH} cm). Try a smaller sticker, or ask us for a custom quote.`, `هذا المقاس أكبر من منطقة الطباعة (${nest.sheetW} × ${nest.sheetH} سم). جرّب مقاساً أصغر، أو اطلب عرض سعر خاص.`);
+  const bigMsg = model === 'pp_sticker' ? t('That size is bigger than our largest sheet (80 × 109 cm to print). Try a smaller sticker, or request a quote from the Contact us page.', 'هذا المقاس أكبر من أكبر شيت لدينا (منطقة الطباعة 80 × 109 سم). جرّب مقاساً أصغر، أو اطلب عرض سعر من صفحة «تواصل معنا».') : model === 'diecut_cards' ? t('That size is bigger than our 33 × 48 cm sheet. Ask us for a custom quote.', 'هذا المقاس أكبر من شيتنا 33 × 48 سم. اطلب عرض سعر خاص.')
+    : t(`That size is bigger than the printing area (${nest.sheetW} × ${nest.sheetH} cm). Try a smaller sticker, or request a quote from the Contact us page.`, `هذا المقاس أكبر من منطقة الطباعة (${nest.sheetW} × ${nest.sheetH} سم). جرّب مقاساً أصغر، أو اطلب عرض سعر من صفحة «تواصل معنا».`);
   const lastSheet = list ? list.upTo[list.upTo.length - 1] : 0;
   const error = res.ok ? '' : res.code === 'SIZE' ? t('Enter a width and height of at least 0.1 cm.', 'أدخل عرضاً وارتفاعاً لا يقلان عن 0.1 سم.')
     : res.code === 'QTY' ? t('Enter how many pieces you need (a whole number).', 'أدخل عدد القطع المطلوبة (عدداً صحيحاً).')
     : res.code === 'MIN_QTY' ? t(`Minimum order is ${DIECUT_MIN_QTY} pieces.`, `الحد الأدنى للطلب ${DIECUT_MIN_QTY} قطعة.`)
-    : res.code === 'TOO_MANY' ? t(`For more than ${(nest.slots * lastSheet).toLocaleString('en-US')} pieces at this size, request a quote below.`, `للكميات فوق ${(nest.slots * lastSheet).toLocaleString('en-US')} حبة بهذا المقاس، اطلب عرض سعر من الأسفل.`) : bigMsg;
+    : res.code === 'TOO_MANY' ? t(`For more than ${(nest.slots * lastSheet).toLocaleString('en-US')} pieces at this size, request a quote from the Contact us page.`, `للكميات فوق ${(nest.slots * lastSheet).toLocaleString('en-US')} حبة بهذا المقاس، اطلب عرض سعر من صفحة «تواصل معنا».`) : bigMsg;
   const shapeList = die ? DIE_SHAPES : SHAPES;
   const shapeEn = shapeList.find(s => s.id === i.shape)?.en ?? '';
 

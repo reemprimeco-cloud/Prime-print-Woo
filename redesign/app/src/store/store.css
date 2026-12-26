@@ -952,9 +952,8 @@ html.designer-open, html.designer-open body { overflow: hidden; overscroll-behav
 .faq details { border-top: 1px solid rgba(16, 37, 74, .1); } .faq summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: 14.5px; } .faq summary::-webkit-details-marker { display: none; }
 .faq summary svg { flex: none; transition: transform .2s; } .faq details[open] summary svg { transform: rotate(180deg); } .faq details p { margin: 0 0 12px; font-size: 14px; line-height: 1.7; color: var(--ink-2); } .faq > p { margin: 10px 0 0; }
 .pdp-help { display: grid; gap: 14px; margin-top: 26px; } .pdp-help > p { margin: 0; }
-.quote-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border-radius: 14px; background: #fff; border: 1px solid rgba(16, 37, 74, .1); } .quote-row > span { display: grid; gap: 2px; flex: 1 1 180px; }
 .quote-p { display: flex; align-items: center; gap: 14px; } .quote-p img { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; flex: none; } .quote-p span { display: grid; gap: 2px; } .quote-p span span { display: inline; }
-.quote-f { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .quote-f .quote-p, .quote-f .span2 { grid-column: 1 / -1; } .quote-box .sent { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 12px 0 6px; } .quote-box .sent > svg { color: var(--ok); }
+.quote-f { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .quote-f .quote-p, .quote-f .span2 { grid-column: 1 / -1; } .contact-form .sent { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 12px 0 6px; } .contact-form .sent > svg { color: var(--ok); }
 @media (max-width: 520px) { .quote-f { grid-template-columns: 1fr; } }
 .quote-v { display: grid; gap: 16px; } .quote-v > p { margin: 0; } .quote-total { display: flex; align-items: baseline; justify-content: space-between; } .quote-total b { font-size: 30px; font-weight: 500; color: var(--navy); } .quote-note { padding: 12px 16px; border-radius: 12px; background: var(--bg-soft); white-space: pre-wrap; }
 .proof { display: grid; gap: 12px; } .proof > p, .proof h2 { margin: 0; } .proof-img { display: block; border-radius: 14px; overflow: hidden; border: 1px solid rgba(16, 37, 74, .12); background: #fff; } .proof-img img { display: block; width: 100%; max-height: 70vh; object-fit: contain; }
@@ -1157,3 +1156,8 @@ button.mm-search { border: 0; width: 100%; font: inherit; cursor: pointer; min-h
 .swatches.long .swc { text-align: center; padding-inline: 8px; }
 .qty-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .qty-grid.three button { padding: 10px 8px; }
+/* contact page: a message or a quote request */
+.contact-form .quote-f { position: relative; } .contact-form .quote-f .span2 { margin: 0; } .quote-login { display: grid; gap: 14px; }
+.auth.bare { display: block; min-height: 0; } .auth.bare .auth-card { max-width: none; } .auth.bare h1 { font-size: 22px; font-weight: 500; }
+.contact-msg { display: grid; gap: 14px; position: relative; }
+@media (max-width: 800px) { .contact.asking .contact-form { order: -1; } }

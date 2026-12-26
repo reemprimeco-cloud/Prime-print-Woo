@@ -64,7 +64,8 @@ export async function staffQuotes(db: Db) {
   const catalog = await loadCatalog(db, [...new Set(rows.flatMap(r => (r.product_id ? [Number(r.product_id)] : [])))]);
   return rows.map(r => {
     let site: number | null = null;   // what the site itself would charge for the same choices, as a reference for staff
-    try { const l = priceLine(catalog.get(Number(r.product_id)), { ...(r.config as object), productId: Number(r.product_id), qty: r.qty }); site = l.quote ? null : l.total; } catch { /* a size or quantity the site does not price */ }
+    const c = catalog.get(Number(r.product_id)), told = !c?.groups.length || !!(r.config as { options?: object }).options;   // asked from the list without choosing the options: there is nothing to compare with
+    if (told) try { const l = priceLine(c, { ...(r.config as object), productId: Number(r.product_id), qty: r.qty }); site = l.quote ? null : l.total; } catch { /* a size or quantity the site does not price */ }
     return { id: Number(r.id), number: quoteNumber(r.id), state: stateOf(r), token: r.token, name: r.name, email: r.email, phone: r.phone, product: { en: r.product_en ?? '', ar: r.product_ar ?? '' }, image: r.image, qty: r.qty, spec: r.spec,
       message: r.message, total: r.quoted_total, note: r.staff_note, validUntil: r.valid_until, createdAt: r.created_at, quotedAt: r.quoted_at, sitePrice: site, order: r.paid_order ? { id: Number(r.paid_order_id), number: r.paid_order } : null };
   });

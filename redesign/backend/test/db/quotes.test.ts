@@ -18,8 +18,15 @@ const sent: { to: string | string[]; mail: Mail }[] = [];
 let app: ReturnType<typeof buildApp>, owner = '', worker = '';
 const call = async (method: string, path: string, body?: unknown, cookie?: string) => { const r = await app.request(path, { method, headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) as any }; };   // eslint-disable-line @typescript-eslint/no-explicit-any
 const contact = { email: 'quote-buyer@example.com', name: 'Quote Buyer', phone: '+96555501234' };
-const ask = (over: object = {}) => call('POST', '/quotes', { ...contact, language: 'en', message: 'Gold foil on the lid', line: { productId: 1, qty: 5000, options: { sides: 's1', finish: 'none' } }, ...over });
+let buyer = '';
+const ask = (over: object = {}, who?: string) => call('POST', '/quotes', { ...contact, language: 'en', message: 'Gold foil on the lid', line: { productId: 1, qty: 5000, options: { sides: 's1', finish: 'none' } }, ...over }, who ?? buyer);
 const order = (lines: unknown[], over: object = {}) => call('POST', '/orders', { contact, paymentMethod: 'knet', lines, delivery: { method: 'pickup' }, ...over });
+
+const signIn = async (mail: string, verified = true) => {
+  const id = (await pool!.query('INSERT INTO customers (email, email_verified) VALUES ($1, $2) ON CONFLICT (email) DO UPDATE SET email_verified = $2 RETURNING id', [mail, verified])).rows[0].id;
+  const r = await app.request('/auth/apple', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identityToken: `t:${id}:${mail}` }) });
+  assert.equal(r.status, 200); return /(?:^|, )(ps=[^;]+)/.exec(r.headers.get('set-cookie')!)![1];
+};
 
 before(async () => {
   if (!pool) return;
@@ -28,7 +35,7 @@ before(async () => {
   const mail = { flush: async () => 0, send: async (to: string | string[], m: Mail) => { sent.push({ to, mail: m }); return 'x'; } };
   app = buildApp({ pool, mailer: { sendLoginCode: async () => {} }, apple: { verify: async (t: string) => { const [, sub, email] = t.split(':'); return { sub: `q-${sub}`, email }; } }, config: { cookieSecure: true, allowedOrigins: [], codePepper: 'p', sessionDays: 30, rateLimit: false, trustProxy: false, orderFileStore: localStore(dir), mail: mail as never, marketing: { siteUrl: 'https://shop.test' } } } as never);
   const login = async (email: string) => (await app.request('/staff/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'a-long-password' }) })).headers.get('set-cookie')!.split(';')[0];
-  owner = await login('q-owner@example.com'); worker = await login('q-staff@example.com');
+  owner = await login('q-owner@example.com'); worker = await login('q-staff@example.com'); buyer = await signIn(contact.email);
 });
 after(async () => { await pool?.query("DELETE FROM staff WHERE email LIKE 'q-%@example.com'").catch(() => undefined); await pool?.end(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -76,14 +83,16 @@ test('an expired or declined quote cannot be bought; a wrong token or a bad phon
   assert.equal((await ask({ phone: '123' })).status, 400);
 });
 
+test('only a signed-in customer can ask; a product chosen from the list needs no options, and staff see no price to compare with', { skip }, async () => {
+  assert.equal((await ask({}, 'x=1')).status, 401);
+  const r = await ask({ email: undefined, message: 'A3 folded to A5, 300 pieces', line: { productId: 1, qty: 300 } }); assert.equal(r.status, 201);
+  const row = (await call('GET', '/staff/quotes', undefined, owner)).body.quotes.find((q: { token: string }) => q.token === r.body.quote.token);
+  assert.deepEqual([row.email, row.qty, row.spec, row.sitePrice], [contact.email, 300, [], null]);
+});
+
 test('the account shows its own quotes, also those asked for before signing in, and nobody else\'s; deleting the account removes them', { skip }, async () => {
-  const signIn = async (mail: string, verified = true) => {
-    const id = (await pool!.query('INSERT INTO customers (email, email_verified) VALUES ($1, $2) ON CONFLICT (email) DO UPDATE SET email_verified = $2 RETURNING id', [mail, verified])).rows[0].id;
-    const r = await app.request('/auth/apple', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identityToken: `t:${id}:${mail}` }) });
-    assert.equal(r.status, 200); return /(?:^|, )(ps=[^;]+)/.exec(r.headers.get('set-cookie')!)![1];
-  };
-  const mail = 'quotes-mine@example.com', token = (await ask({ email: 'Quotes-Mine@example.com' })).body.quote.token as string;   // asked as a guest
-  const foreign = (await ask({ email: 'quotes-other@example.com' })).body.quote.token as string;
+  const mail = 'quotes-mine@example.com', guest = async (email: string, i: number) => { const token = `guest-${i}-${Date.now()}`; await pool!.query("INSERT INTO quote_requests (token, contact, name, email, phone, product_id, qty) VALUES ($1, $2, 'Guest', $2, '+96555501234', 1, 500)", [token, email]); return token; };
+  const token = await guest('Quotes-Mine@example.com', 1), foreign = await guest('quotes-other@example.com', 2);   // asked as a guest, before an account was needed
   assert.equal((await call('GET', '/me/quotes')).status, 401);
   const me = await signIn(mail), mine = async () => (await call('GET', '/me/quotes', undefined, me)).body.quotes as { token: string; state: string; total: number | null }[];
   assert.deepEqual((await mine()).map(q => [q.token, q.state, q.total]), [[token, 'open', null]]);
@@ -91,7 +100,8 @@ test('the account shows its own quotes, also those asked for before signing in, 
   await call('POST', `/staff/quotes/${id}/answer`, { total: 300, days: 14 }, owner);
   assert.deepEqual((await mine()).map(q => [q.state, q.total]), [['quoted', 300]]);
   const inside = (await call('POST', '/quotes', { ...contact, email: 'quotes-third@example.com', language: 'ar', line: { productId: 1, qty: 500, options: { sides: 's1', finish: 'none' } } }, me)).body.quote.token;
-  assert.deepEqual((await mine()).map(q => q.token), [inside, token]);                                       // signed in, answered to another address
+  assert.equal((await pool!.query('SELECT email FROM quote_requests WHERE token = $1', [inside])).rows[0].email, mail);   // whatever address the browser sent, the price goes to the account's
+  assert.deepEqual((await mine()).map(q => q.token), [inside, token]);                                     
   await pool!.query('UPDATE customers SET email_verified = false WHERE email = $1', [mail]);
   assert.deepEqual((await mine()).map(q => q.token), [inside]);                                              // an address nobody has proved is theirs opens nothing
   assert.equal((await call('POST', '/me/delete', { confirm: 'DELETE' }, me)).status, 200);

@@ -6,11 +6,13 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
  */
 export type GoogleKeys = { clientId: string; clientSecret: string };
 export type GoogleUser = { sub: string; email: string; name: string | null };
-export type Trip = { state: string; nonce: string; verifier: string; back: 'account' | 'checkout'; at: number };
+export type Trip = { state: string; nonce: string; verifier: string; back: 'account' | 'checkout' | 'contact/quote'; at: number };
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 const rnd = () => randomBytes(24).toString('base64url');
 const MINUTES = 10;
 
+/** Where the sign-in button was: only these pages can be returned to. */
+export const tripBack = (v: string | undefined): Trip['back'] => (v === 'checkout' ? 'checkout' : v === 'contact' ? 'contact/quote' : 'account');
 export const newTrip = (back: Trip['back']): Trip => ({ state: rnd(), nonce: rnd(), verifier: rnd() + rnd(), back, at: Date.now() });
 const mac = (body: string, secret: string) => createHmac('sha256', secret).update(`google-login:${body}`).digest('base64url');
 /** The trip is kept in a signed, short-lived cookie, so the answer can only be used by the browser that asked. */

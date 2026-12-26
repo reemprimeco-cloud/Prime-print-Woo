@@ -238,7 +238,6 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const packTxt = p.noPrice ? '' : packLine(lang, p, money(price.unit));
   const unitLine = p.noPrice ? '' : unitText(lang, p, price.qty, money(price.unit));
   const quoteLine: QuoteLine = { productId: p.id, qty: Math.max(1, price.qty || 1), ...(calc ? (st?.api ?? {}) : isBag && bag ? { bag: { w: bag.input.w, h: bag.input.h, d: bag.input.d, paper: bag.input.paper, handle: bag.input.handle } } : single ? {} : { options: picks }), ...(Object.keys(exClean).length ? { extras: exClean } : {}) };
-  const bigJob = !quoteMode && kind !== 'digital' && price.total >= 100;   // nobody pays this much without asking first
 
   // ready-made designs: one picture per design, shown as cards and in the gallery
   const designGroup = p.readyMade ? p.options.find(o => o.values.length >= 2 && o.values.some(v => v.image)) : undefined;
@@ -257,7 +256,6 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
   const studio = !!p.nameArt || !noFile && modes.includes('upload') && !!(p.cup || p.wrap || p.box || p.stand || p.photoCal || cardSize || setOf);   // the design is shown on the product, in a wide part of its own under the options
   const help = kind !== 'digital' && <div className="pdp-help">
             {!quoteMode && <p className="small muted only-m">{deemaHint}</p>}
-            {!quoteMode && <div className="quote-row"><span><b>{bigJob ? t('Want to talk numbers first?', 'تريد التأكد من السعر أولاً؟') : t('Another size or a large quantity?', 'مقاس آخر أو كمية كبيرة؟')}</b><small className="muted">{t('We email you a price with a link to pay here.', 'نرسل لك السعر على الإيميل مع رابط للدفع هنا.')}</small></span><QuoteButton p={p} line={quoteLine} spec={specTxt} className="btn ghost sm">{t('Request a quote', 'اطلب عرض سعر')}</QuoteButton></div>}
           </div>;
 
   // on a wide screen the picture stays beside the options and follows the work: the sheet while the size and quantity change, the design while it is placed
@@ -522,7 +520,6 @@ export default function ProductPage({ slug, design: wantsDesign }: { slug: strin
               : <>
                 <button type="button" className="btn primary block lg" disabled={out} onClick={onAdd}>{out ? t('Sold out', 'غير متوفر') : canAdd && uvFile && uvBg === undefined ? t('Confirm the background', 'أكّد الخلفية') : canAdd ? t('Add to cart', 'أضف إلى السلة') : art === 'designer' ? (waiting ? t('Approve your design', 'اعتمد تصميمك') : t('Design and approve first', 'صمّم واعتمد أولاً')) : onSheet && sheetArt?.uploadId ? t('Approve the cut lines', 'اعتمد خطوط القص') : ((onCard || onBox || onWrap) && cardArt?.uploadId) || (onCup && cupArt?.uploadId) || (onStand && standArt?.uploadId) ? t('Approve the shape', 'اعتمد الشكل') : onCal ? (calArt?.full ? t('Check and approve', 'راجع واعتمد') : t('Add your 12 pictures', 'أضف صورك الـ12')) : t('Upload your file to continue', 'ارفع ملفك للمتابعة')}</button>
               </>}
-            {bigJob && <QuoteButton p={p} line={quoteLine} spec={specTxt}>{t('Ask for a quote first', 'اطلب عرض سعر أولاً')}</QuoteButton>}
             {!quoteMode && kind !== 'digital' && price.total < DEEMA_MIN && <p className="xsmall muted">{deemaHint}</p>}
             <ul className="trust"><li><ShieldCheck size={16} />{p.photoCal ? t('Printed exactly as you approve it here', 'تُطبع مثل ما تعتمدها هنا تماماً') : single ? (kind === 'digital' ? t('Secure payment, instant access', 'دفع آمن ووصول فوري') : t('Ready to ship, delivered in Kuwait', 'جاهز للشحن ويصل داخل الكويت')) : p.nameArt ? t('Printed with the name exactly as you see it here', 'تُطبع بالاسم مثل ما تشاهده هنا تماماً') : p.proof ? t('Proof for your approval before printing', 'بروفة لموافقتك قبل الطباعة') : t('We check your file before printing', 'نراجع ملفك قبل الطباعة')}</li><li><Check size={16} />{t('KNET, cards, Apple Pay or Deema', 'كي نت أو البطاقات أو Apple Pay أو ديما')}</li></ul>
           </div>
