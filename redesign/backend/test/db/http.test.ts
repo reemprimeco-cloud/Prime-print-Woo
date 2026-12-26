@@ -282,7 +282,12 @@ test('tracking is stored only with consent, the feed lists products, public conf
   const r = await post('/orders', orderBody('trk@example.com', { tracking: { consent: true, fbp: 'fb.1.1.2', utm: { utm_source: 'meta' } } }));
   assert.equal(r.status, 201);
   const bad = await post('/orders', orderBody('trk2@example.com', { tracking: { consent: false } }));
-  assert.equal(bad.status, 400);                                   // consent can only be "true": without it the browser sends nothing
+  assert.equal(bad.status, 201);                                   // tracking never stops an order; without consent nothing is kept
+  assert.equal((await pool!.query("SELECT tracking FROM orders WHERE guest_email = 'trk2@example.com'")).rows[0].tracking, null);
+  const long = await post('/orders', orderBody('trk3@example.com', { tracking: { consent: true, fbp: 'fb.1.1.2', fbc: `fb.1.1798318222111.${'x'.repeat(260)}`, url: `https://primekw.net/?fbclid=${'x'.repeat(1500)}#/checkout`, utm: { utm_campaign: 'c'.repeat(300), n: 5 }, extra: 1 } }));   // opened from an Instagram ad
+  assert.equal(long.status, 201);
+  const kept = (await pool!.query("SELECT tracking FROM orders WHERE guest_email = 'trk3@example.com'")).rows[0].tracking;
+  assert.deepEqual([kept.fbc.length, kept.url.length, kept.utm.utm_campaign.length, 'n' in kept.utm, 'extra' in kept], [279, 1000, 120, false, false]);
   const cfg = await get('/config/public');
   assert.deepEqual(Object.keys(cfg.body), ['metaPixelId', 'askConsent', 'googleLogin', 'appleLogin', 'googleMapsKey', 'testMode', 'maxUploadMb', 'payments']);   // nothing secret: a pixel id, the browser map key (public by design), on/off facts and the upload size limit
   assert.equal(cfg.body.googleMapsKey, null);

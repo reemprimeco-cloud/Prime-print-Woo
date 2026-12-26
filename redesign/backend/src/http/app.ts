@@ -139,6 +139,9 @@ const address = z.object({
   // the pin the customer dropped on the map (inside Kuwait)
   lat: z.number().min(28.4).max(30.2).optional(), lng: z.number().min(46.4).max(48.8).optional(),
 });
+/** What the browser knows about the ad the customer came from. It must never stop an order: long links are cut (Instagram adds hundreds of characters), and anything else that is not as expected is left out. */
+const cut = (n: number) => z.string().transform(v => v.slice(0, n)).optional().catch(undefined), whole = (n: number) => z.string().max(n).optional().catch(undefined);   // a click id is only good whole
+const orderTracking = z.object({ consent: z.literal(true), fbp: whole(200), fbc: whole(1000), url: cut(1000), utm: z.record(z.string(), z.unknown()).transform(o => Object.fromEntries(Object.entries(o).filter(([k, v]) => k.length <= 40 && typeof v === 'string').slice(0, 10).map(([k, v]) => [k, (v as string).slice(0, 120)]))).optional().catch(undefined) }).optional().catch(undefined);
 const orderBody = z.object({
   contact: z.object({ email, name: z.string().trim().max(100), phone }),
   lines: z.array(line).min(1).max(50),
@@ -148,7 +151,7 @@ const orderBody = z.object({
   /** The owner's test code (admin › Integrations › Test orders): the order is placed without the payment gateway. */
   testCode: z.string().trim().max(60).optional(),
   /** Only sent by the browser when the visitor accepted tracking. */
-  tracking: z.object({ consent: z.literal(true), fbp: z.string().max(120).optional(), fbc: z.string().max(200).optional(), url: z.string().max(500).optional(), utm: z.record(z.string().max(40), z.string().max(120)).optional() }).strict().optional(),
+  tracking: orderTracking,
   company: z.object({ name: z.string().max(150), taxNumber: z.string().max(50).optional() }).optional(),
   gift: z.object({ name: z.string().max(100), phone: phone.optional(), note: z.string().max(300).optional() }).optional(),
 }).strict();
@@ -212,6 +215,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
   const tooMany = (c: Context) => c.json({ error: 'RATE_LIMIT', message: 'Too many requests. Try again in a minute.' }, 429);
 
   app.onError((e, c) => {
+    if (e instanceof ZodError && c.req.method === 'POST' && ['/orders', '/price', '/quotes'].includes(c.req.path)) console.error('refused', c.req.path, e.issues.slice(0, 8).map(i => `${i.path.join('.')}:${i.code}`).join(' '));   // which field, never what was in it
     if (e instanceof ZodError) return c.json({ error: 'BAD_REQUEST', message: 'Check the fields and try again', issues: e.issues.map(i => ({ path: i.path.join('.'), message: i.message })) }, 400);
     if (e instanceof SyntaxError) return c.json({ error: 'BAD_REQUEST', message: 'Invalid JSON' }, 400);
     if (e instanceof PricingError || e instanceof OrderError) return c.json({ error: e.code, message: e.message, field: e.field }, 422);
@@ -324,7 +328,7 @@ export function buildApp({ pool, mailer, apple, config }: AppDeps) {
     if (limited(c, 'mkt', 120)) return tooMany(c);
     const b = z.object({
       name: z.enum(BROWSER_EVENTS), id: z.string().regex(/^[\w.-]{8,80}$/), url: z.string().max(600).optional(),
-      fbp: z.string().regex(/^fb\.[\w.-]{5,120}$/).optional(), fbc: z.string().regex(/^fb\.[\w.-]{5,400}$/).optional(),
+      fbp: z.string().regex(/^fb\.[\w.-]{5,120}$/).optional(), fbc: z.string().regex(/^fb\.[\w.-]{5,1000}$/).optional(),
       data: z.object({ value: z.number().min(0).max(100000).optional(), content_ids: z.array(z.string().max(20)).max(50).optional(), content_name: z.string().max(200).optional(), num_items: z.number().int().min(0).max(10000).optional() }).strict().optional(),
     }).strict().parse(await c.req.json());
     const m = await marketingNow();

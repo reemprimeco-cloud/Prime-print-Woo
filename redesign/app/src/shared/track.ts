@@ -54,7 +54,7 @@ function captured(): Record<string, string> {
 function captureUtm() {
   const q = new URLSearchParams(location.search); const out = captured();
   UTM.forEach(k => { const v = q.get(k); if (v) out[k] = v.slice(0, 120); });
-  const fbclid = q.get('fbclid'); if (fbclid) out.fbclid = fbclid.slice(0, 200);
+  const fbclid = q.get('fbclid'); if (fbclid) out.fbclid = fbclid.slice(0, 900);
   try { sessionStorage.setItem('prime-utm', JSON.stringify(out)); } catch { /* optional */ }
 }
 
@@ -118,5 +118,5 @@ export function trackingForOrder() {
   if (!loaded) return undefined;
   const utm = captured(); const fbclid = utm.fbclid; delete utm.fbclid;
   const fbc = cookie('_fbc') ?? (fbclid ? `fb.1.${Date.now()}.${fbclid}` : undefined);
-  return { consent: true as const, fbp: cookie('_fbp'), fbc, url: location.href.split('#')[0] + location.hash, utm: Object.keys(utm).length ? utm : undefined };
+  return { consent: true as const, fbp: cookie('_fbp'), fbc, url: (location.href.split('#')[0] + location.hash).slice(0, 1000), utm: Object.keys(utm).length ? utm : undefined };
 }

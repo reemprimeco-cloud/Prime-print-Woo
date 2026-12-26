@@ -303,7 +303,7 @@ export function CheckoutPage() {
       setBusy(false); setStep('');
       const err = e as ApiError, map: Record<string, keyof Errors> = { email: 'email', name: 'name', phone: 'phone', recipientPhone: 'phone', block: 'block', street: 'street', area: 'area', pay: 'pay' };
       const k = map[err.field ?? ''];
-      setErrors(k ? { [k]: err.message } : { pay: stockError(err, t, tx) ?? err.message });
+      setErrors(k ? { [k]: err.message } : { pay: stockError(err, t, tx) ?? (err.code === 'BAD_REQUEST' ? t('We could not place this order, and it is not something you typed. Please message us on WhatsApp +965 6506 8000 and we will finish it with you.', 'تعذّر إتمام الطلب، والسبب ليس في بياناتك. راسلنا على واتساب +965 6506 8000 ونكمله معك.') : err.message) });
       document.getElementById(`f-${k ?? 'pay'}`)?.scrollIntoView({ block: 'center' });
     }
   };
