@@ -400,7 +400,7 @@ export function CheckoutPage() {
               {!user && <A to="account" className="link small">{t('Log in now', 'سجّل الدخول الآن')}</A>}
             </div></div>}
             {!digitalOnly && <div className="ship-opts" role="radiogroup" aria-label={t('Delivery method', 'طريقة الاستلام')}>
-              <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Delivery', 'التوصيل')}</b><small className="muted">{t('Anywhere in Kuwait, live tracking', 'لكل مناطق الكويت، مع تتبّع مباشر')}{feeNote && <><br />{feeNote}</>}</small></span><b className="num">{!pickup && !delivery ? t('Free', 'مجاناً') : money(!pickup ? delivery : fees.by[String(govAt + 1)] ?? fees.base)}</b></button>
+              <button type="button" role="radio" aria-checked={!pickup} className={!pickup ? 'on' : ''} onClick={() => setPickup(false)}><Truck size={20} /><span><b>{t('Delivery', 'التوصيل')}</b><small className="muted">{t('Anywhere in Kuwait', 'لكل مناطق الكويت')}{feeNote && <><br />{feeNote}</>}</small></span><b className="num">{!pickup && !delivery ? t('Free', 'مجاناً') : money(!pickup ? delivery : fees.by[String(govAt + 1)] ?? fees.base)}</b></button>
               <button type="button" role="radio" aria-checked={pickup} className={pickup ? 'on' : ''} onClick={() => setPickup(true)}><Store size={20} /><span><b>{t('Pick up from Prime', 'الاستلام من برايم')}</b><small className="muted">{t('We message you when it is ready', 'نراسلك عندما يجهز الطلب')}</small></span><b>{t('Free', 'مجاناً')}</b></button>
             </div>}
 
